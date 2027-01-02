@@ -19,6 +19,13 @@ nonisolated enum Palette {
     static let inactive = adaptive(0xE9E9E9, 0x262626)
     static let error = adaptive(0xD02C2A, 0xFA686A)
 
+    /// What the ends of the sliders for the white of a photo stand for, and between them no colour.
+    static let cold = Color(uiColor: UIColor(hex: 0x2A74DD))
+    static let warm = Color(uiColor: UIColor(hex: 0xE8B51C))
+    static let green = Color(uiColor: UIColor(hex: 0x38D138))
+    static let magenta = Color(uiColor: UIColor(hex: 0xD138D1))
+    static let uncoloured = Color(uiColor: UIColor(hex: 0x8C8C8C))
+
     /// What is drawn on a photo, and its edge, so that it shows on any.
     static let mark = Color(uiColor: UIColor(hex: 0xFCFCFC))
     static let markEdge = Color.black.opacity(0.6)

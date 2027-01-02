@@ -9,6 +9,8 @@ struct Dial: Equatable {
     var step = 1.0
     /// Where it goes when it is set back.
     var neutral = 0.0
+    /// What the places along it stand for; without any it shows how far it is from 0.
+    var track: [Color] = []
 
     /// Steps from one mark to the next: a finger feels that it moves, and no humming.
     private static let stepsPerMark = 5.0
@@ -81,9 +83,18 @@ extension Amount {
     /// Exposure is in stops, the rest in percent.
     private var step: Double { self == .exposure ? 0.05 : 1 }
 
+    private var track: [Color] {
+        switch self {
+        case .temperature: [Palette.cold, Palette.uncoloured, Palette.warm]
+        case .tint: [Palette.green, Palette.uncoloured, Palette.magenta]
+        default: []
+        }
+    }
+
     func dial(at value: Double) -> Dial {
         let scale = scaleOf(amount: self)
-        return Dial(name: name, value: value, range: scale.least...scale.greatest, step: step, neutral: scale.neutral)
+        let range = scale.least...scale.greatest
+        return Dial(name: name, value: value, range: range, step: step, neutral: scale.neutral, track: track)
     }
 
     private var name: LocalizedStringResource {

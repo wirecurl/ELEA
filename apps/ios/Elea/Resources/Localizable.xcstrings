@@ -2406,6 +2406,23 @@
         }
       }
     },
+    "edit_colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colour"
+          }
+        }
+      }
+    },
     "edit_compare_colour" : {
       "extractionState" : "manual",
       "localizations" : {

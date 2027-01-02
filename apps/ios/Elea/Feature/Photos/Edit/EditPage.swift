@@ -65,7 +65,7 @@ struct EditPage: View {
     private func controls(isBeside: Bool) -> some View {
         switch part {
         case .looks: LookControls(desk: desk, isGrid: isBeside) { isKeeping = true }
-        case .light: AmountControls(desk: desk, amounts: part.amounts, isList: isBeside, chosen: $chosen[part])
+        case .light, .colour: AmountControls(desk: desk, amounts: part.amounts, isList: isBeside, chosen: $chosen[part])
         }
     }
 

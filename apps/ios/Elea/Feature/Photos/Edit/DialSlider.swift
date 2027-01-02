@@ -10,6 +10,7 @@ struct DialSlider: View {
     /// Only a finger feels the marks, not what else moves the slider, such as VoiceOver.
     @State private var isHeld = false
     @State private var resets = 0
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Slider(
@@ -29,7 +30,15 @@ struct DialSlider: View {
             isHeld = isEditing
             if !isEditing { onLetGo() }
         }
-        .tint(Palette.accent)
+        .tint(dial.track.isEmpty ? Palette.accent : .clear)
+        .background {
+            if !dial.track.isEmpty {
+                LinearGradient(colors: dial.track, startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 6)
+                    .clipShape(.capsule)
+                    .opacity(isEnabled ? 1 : 0.5)
+            }
+        }
         .simultaneousGesture(TapGesture(count: 2).onEnded(reset))
         .sensoryFeedback(trigger: dial.value) { isHeld ? dial.marks.tick(from: $0, to: $1)?.feedback : nil }
         .sensoryFeedback(Marks.Tick.stop.feedback, trigger: resets)

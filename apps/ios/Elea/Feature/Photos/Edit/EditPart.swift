@@ -3,12 +3,13 @@ import SwiftUI
 
 /// What can be changed of a photo, each with its own controls.
 nonisolated enum EditPart: TabPlace, CaseIterable {
-    case looks, light
+    case looks, light, colour
 
     var title: LocalizedStringResource {
         switch self {
         case .looks: .looks
         case .light: .editLight
+        case .colour: .editColour
         }
     }
 
@@ -16,6 +17,7 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
         switch self {
         case .looks: .lucideSwatchBook
         case .light: .lucideSun
+        case .colour: .lucidePalette
         }
     }
 
@@ -26,6 +28,7 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
         switch self {
         case .looks: []
         case .light: [.exposure, .contrast, .highlights, .shadows, .whites, .blacks, .evenLight]
+        case .colour: [.temperature, .tint, .vibrance, .saturation]
         }
     }
 }
