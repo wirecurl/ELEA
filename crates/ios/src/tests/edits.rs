@@ -154,6 +154,8 @@ fn an_edit_is_changed_and_saved_offline() {
     assert_eq!(status(&app), EditStatus::Pending, "nothing happens before it is saved");
 
     server.runtime.block_on(server.mock.reset());
+    // Else it says that it knows no such thing, which takes the change back.
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
     let saved = editor.save().expect("saved");
     assert_eq!((saved.count, status(&app)), (1, EditStatus::None));
     app.engine.undo_edits(saved.undo).expect("undone");
