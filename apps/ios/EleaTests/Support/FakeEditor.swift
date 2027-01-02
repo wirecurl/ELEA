@@ -27,6 +27,8 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var strengths: [Double] = []
         var drags = 0
         var amounts: [Amount: Double] = [:]
+        /// The points of the tone curves that are bent.
+        var curves: [Channel: [CurvePoint]] = [:]
         /// How the photo lies, and what was done to that, one after the other.
         var crop = SampleSettings(name: "plain", adjustments: "").edit.crop(width: 4000, height: 3000)
         var reshapes: [String] = []
@@ -82,12 +84,13 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     }
 
     override func state() -> EditState { now.state }
-    override func moment() -> EditMoment { FakeMoment(now.amounts, now.crop) }
+    override func moment() -> EditMoment { FakeMoment(now.amounts, now.crop, now.curves) }
     override func returnTo(moment: EditMoment) {
         guard let moment = moment as? FakeMoment else { return }
         change {
             $0.amounts = moment.amounts
             $0.crop = moment.crop
+            $0.curves = moment.curves
             $0.reshapes.append("back")
         }
     }
@@ -131,6 +134,34 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
             $0.ground += 1
         }
     }
+    override func curve(channel: Channel) -> Curve {
+        let points = now.points(of: channel)
+        let middles = zip(points, points.dropFirst()).map { CurvePoint(from: ($0.from + $1.from) / 2, to: ($0.to + $1.to) / 2) }
+        return Curve(points: points, line: (points + middles).sorted { $0.from < $1.from })
+    }
+    override func addCurvePoint(channel: Channel, at: CurvePoint) -> UInt32? {
+        var points = now.points(of: channel)
+        guard let index = points.firstIndex(where: { $0.from > at.from }), index > 0 else { return nil }
+        points.insert(at.inWholeNumbers, at: index)
+        change { $0.curves[channel] = points }
+        return UInt32(index)
+    }
+    override func canSplitCurve(channel: Channel) -> Bool { true }
+    override func splitCurve(channel: Channel) -> UInt32? { addCurvePoint(channel: channel, at: CurvePoint(from: 128, to: 128)) }
+    /// A point may go anywhere but below 0.
+    override func moveCurvePoint(channel: Channel, index: UInt32, to: CurvePoint) {
+        var points = now.points(of: channel)
+        points[Int(index)] = CurvePoint(from: max(to.from, 0), to: max(to.to, 0)).inWholeNumbers
+        change { $0.curves[channel] = points }
+    }
+    override func removeCurvePoint(channel: Channel, index: UInt32) {
+        var points = now.points(of: channel)
+        points.remove(at: Int(index))
+        change { $0.curves[channel] = points }
+    }
+    override func hasSection(section: EditSection) -> Bool { section == .curves && !now.curves.isEmpty }
+    override func resetSection(section: EditSection) { change { $0.curves = [:] } }
+
     override func letGo() { change { $0.drags += 1 } }
 
     override func crop() -> CropState { now.crop }
@@ -212,11 +243,22 @@ nonisolated private final class FakeLook: FittedLook, @unchecked Sendable {
 nonisolated private final class FakeMoment: EditMoment, @unchecked Sendable {
     let amounts: [Amount: Double]
     let crop: CropState
+    let curves: [Channel: [CurvePoint]]
 
-    init(_ amounts: [Amount: Double], _ crop: CropState) {
-        (self.amounts, self.crop) = (amounts, crop)
+    init(_ amounts: [Amount: Double], _ crop: CropState, _ curves: [Channel: [CurvePoint]]) {
+        (self.amounts, self.crop, self.curves) = (amounts, crop, curves)
         super.init(noHandle: NoHandle())
     }
 
     required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
+}
+
+nonisolated extension FakeEditor.Answers {
+    fileprivate func points(of channel: Channel) -> [CurvePoint] {
+        curves[channel] ?? [CurvePoint(from: 0, to: 0), CurvePoint(from: 255, to: 255)]
+    }
+}
+
+nonisolated extension CurvePoint {
+    fileprivate var inWholeNumbers: CurvePoint { CurvePoint(from: from.rounded(), to: to.rounded()) }
 }

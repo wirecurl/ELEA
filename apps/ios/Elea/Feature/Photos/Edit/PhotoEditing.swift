@@ -60,6 +60,9 @@ final class EditDesk {
     /// Whether the photo is being cropped, straightened or tilted.
     private(set) var isReshaping = false
     private var amounts: [Amount: Double] = [:]
+    private(set) var curves: ToneCurves
+    /// What there is to set back.
+    private(set) var changedSections: Set<EditSection> = []
     /// Nothing changes meanwhile, as it would not be saved with the rest.
     private(set) var isSaving = false { didSet { looks.isHeld = isSaving } }
     /// Why the edit was not saved.
@@ -71,7 +74,7 @@ final class EditDesk {
     init(_ editor: PhotoEditor, session: Session, developer: Developer, side: UInt32) {
         self.editor = editor
         self.session = session
-        (state, crop) = (editor.state(), editor.crop())
+        (state, crop, curves) = (editor.state(), editor.crop(), ToneCurves(of: editor))
         drawsPerspective = editor.drawsPerspective()
         preview = EditPreview(of: editor, by: developer)
         looks = Looks(for: editor, session: session, side: side)
@@ -86,9 +89,8 @@ final class EditDesk {
             onChange: { value in
                 if EditPart.crop.amounts.contains(amount) {
                     self.reshape { $0.setAmount(amount: amount, value: value) }
-                } else if !self.isSaving {
-                    self.editor.setAmount(amount: amount, value: value)
-                    self.changed()
+                } else {
+                    self.recolour { $0.setAmount(amount: amount, value: value) }
                 }
             },
             onLetGo: letGo,
@@ -145,6 +147,18 @@ final class EditDesk {
         readState()
     }
 
+    /// Changes light or colour, until `letGo` in one step.
+    func recolour(_ act: (PhotoEditor) -> Void) {
+        guard !isSaving else { return }
+        act(editor)
+        changed()
+    }
+
+    /// Whether there is room for a point more on a tone curve.
+    func canSplit(_ channel: Channel) -> Bool { editor.canSplitCurve(channel: channel) }
+
+    func reset(_ section: EditSection) { step { $0.resetSection(section: section) } }
+
     /// The end of a drag.
     func letGo() {
         editor.letGo()
@@ -156,7 +170,8 @@ final class EditDesk {
     }
 
     private func readState() {
-        (state, crop) = (editor.state(), editor.crop())
+        (state, crop, curves) = (editor.state(), editor.crop(), ToneCurves(of: editor))
+        changedSections = Set(EditPart.allCases.flatMap(\.sections).filter { editor.hasSection(section: $0) })
         for amount in EditPart.allCases.flatMap(\.amounts) { amounts[amount] = editor.amount(amount: amount) }
     }
 
@@ -208,5 +223,29 @@ final class EditDesk {
     func close() {
         preview.close()
         looks.close()
+    }
+}
+
+/// The tone curve of each channel.
+struct ToneCurves: Equatable {
+    private let all: Curve
+    private let red: Curve
+    private let green: Curve
+    private let blue: Curve
+
+    init(of editor: PhotoEditor) {
+        all = editor.curve(channel: .all)
+        red = editor.curve(channel: .red)
+        green = editor.curve(channel: .green)
+        blue = editor.curve(channel: .blue)
+    }
+
+    subscript(channel: Channel) -> Curve {
+        switch channel {
+        case .all: all
+        case .red: red
+        case .green: green
+        case .blue: blue
+        }
     }
 }

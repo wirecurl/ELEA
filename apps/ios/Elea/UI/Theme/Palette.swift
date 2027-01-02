@@ -26,6 +26,11 @@ nonisolated enum Palette {
     static let magenta = Color(uiColor: UIColor(hex: 0xD138D1))
     static let uncoloured = Color(uiColor: UIColor(hex: 0x8C8C8C))
 
+    /// The tone curves of the single channels.
+    static let redChannel = adaptive(0xCB3A36, 0xF75D59)
+    static let greenChannel = adaptive(0x2B8038, 0x57C665)
+    static let blueChannel = adaptive(0x1F6DB9, 0x539AF2)
+
     /// What is drawn on a photo, and its edge, so that it shows on any.
     static let mark = Color(uiColor: UIColor(hex: 0xFCFCFC))
     static let markEdge = Color.black.opacity(0.6)

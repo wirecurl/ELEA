@@ -1,34 +1,64 @@
 import EleaEngine
 import SwiftUI
 
-/// The numbers of a part: below the photo one of them with the others to choose from, and beside it all.
+/// The numbers and sections of a part: below the photo one of them with the others to choose from, and beside it all.
 struct AmountControls: View {
     let desk: EditDesk
-    let amounts: [Amount]
+    let part: EditPart
+    let curve: CurveTable
     let isList: Bool
-    @Binding var chosen: Amount?
+    @Binding var chosen: EditChoice?
 
-    private var shown: Amount { chosen ?? amounts[0] }
+    private var shown: EditChoice? { chosen ?? part.first }
 
     var body: some View {
         if isList {
             ScrollView {
-                VStack(spacing: 4) { ForEach(amounts, id: \.self, content: slider) }.padding(.vertical, 8)
+                VStack(spacing: 4) {
+                    ForEach(part.amounts, id: \.self, content: slider)
+                    ForEach(part.sections, id: \.self) { section in
+                        Text(section.name)
+                            .type(.labelLarge)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, Metrics.titleMargin)
+                            .padding(.top, 16)
+                            .accessibilityAddTraits(.isHeader)
+                        controls(of: section)
+                    }
+                }
+                .padding(.vertical, 8)
             }
         } else {
             VStack(spacing: 4) {
-                slider(shown)
-                AmountChips(desk: desk, amounts: amounts, shown: shown) { chosen = $0 }
+                switch shown {
+                case .amount(let amount): slider(amount)
+                case .section(let section): controls(of: section)
+                case nil: EmptyView()
+                }
+                AmountChips(desk: desk, part: part, shown: shown) { chosen = $0 }
             }
             .padding(.vertical, 8)
         }
     }
 
     private func slider(_ amount: Amount) -> some View {
-        AmountSlider(grip: desk.grip(of: amount), isList: isList, isChosen: amount == shown) { chosen = amount }
-            .padding(.horizontal, Metrics.titleMargin)
-            // Each has its own finger and place.
-            .id(amount)
+        AmountSlider(
+            grip: desk.grip(of: amount),
+            isList: isList,
+            isChosen: .amount(amount) == shown,
+            onChoose: { chosen = .amount(amount) }
+        )
+        .padding(.horizontal, Metrics.titleMargin)
+        // Each has its own finger and place.
+        .id(amount)
+    }
+
+    @ViewBuilder
+    private func controls(of section: EditSection) -> some View {
+        switch section {
+        case .curves: ToneCurve(desk: desk, table: curve, isList: isList)
+        case .ranges, .grading: EmptyView()
+        }
     }
 }
 
@@ -85,17 +115,19 @@ struct AmountSlider: View {
 /// What there is to set, in a row to swipe through, and what is set already.
 private struct AmountChips: View {
     let desk: EditDesk
-    let amounts: [Amount]
-    let shown: Amount
-    let onChoose: (Amount) -> Void
+    let part: EditPart
+    let shown: EditChoice?
+    let onChoose: (EditChoice) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var choices: [EditChoice] { part.amounts.map(EditChoice.amount) + part.sections.map(EditChoice.section) }
 
     var body: some View {
         ScrollViewReader { row in
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
-                    ForEach(amounts, id: \.self) { amount in
-                        Chip(icon: nil, text: Text(verbatim: text(of: amount)), isSet: amount == shown) { onChoose(amount) }
+                    ForEach(choices, id: \.self) { choice in
+                        Chip(icon: nil, text: Text(verbatim: text(of: choice)), isSet: choice == shown) { onChoose(choice) }
                     }
                 }
             }
@@ -107,9 +139,13 @@ private struct AmountChips: View {
     }
 
     /// Without the value of the one that shows: it stands above, and here would move the others while it changes.
-    private func text(of amount: Amount) -> String {
-        let dial = desk.grip(of: amount).dial
-        let name = String(localized: dial.name)
-        return amount == shown || dial.isNeutral ? name : "\(name) \(dial.told)"
+    private func text(of choice: EditChoice) -> String {
+        switch choice {
+        case .section(let section): return String(localized: section.name)
+        case .amount(let amount):
+            let dial = desk.grip(of: amount).dial
+            let name = String(localized: dial.name)
+            return choice == shown || dial.isNeutral ? name : "\(name) \(dial.told)"
+        }
     }
 }

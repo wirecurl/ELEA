@@ -34,4 +34,31 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
         case .colour: [.temperature, .tint, .vibrance, .saturation]
         }
     }
+
+    /// What it sets in another way.
+    var sections: [EditSection] {
+        switch self {
+        case .looks, .crop, .colour: []
+        case .light: [.curves]
+        }
+    }
+
+    /// What is chosen before anybody chose.
+    var first: EditChoice? { amounts.first.map(EditChoice.amount) }
+}
+
+/// One thing among the controls of a part.
+nonisolated enum EditChoice: Hashable {
+    case amount(Amount)
+    case section(EditSection)
+}
+
+extension EditSection {
+    var name: LocalizedStringResource {
+        switch self {
+        case .curves: .editCurve
+        case .ranges: .editRanges
+        case .grading: .editGrading
+        }
+    }
 }
