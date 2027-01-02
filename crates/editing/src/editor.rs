@@ -11,7 +11,6 @@ use elea_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::Settings;
 use crate::colour::{Channel, ColorPart, Colour, Section, Setting};
 use crate::darkroom::Darkroom;
 use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
@@ -22,6 +21,7 @@ use crate::masks::{Joining, MaskMap, ShapePlace, begun_at, joined_as, shape_at, 
 use crate::raster::{Image, SizeMismatch};
 use crate::settings::is_same;
 use crate::spots::Retouching;
+use crate::{Settings, Subjects};
 
 /// Pauses this short between two changes of the same thing, as with an arrow key, do not make two steps.
 const PAUSE: Duration = Duration::from_secs(1);
@@ -908,6 +908,15 @@ impl Editor {
         (steps.last().and_then(|step| step.edit.clone()), steps)
     }
 
+    /// Whether [`Self::result`] over `now` would lose what a later version than one that draws these `subjects` wrote into
+    /// the edit of the photo since it was opened.
+    #[must_use]
+    pub fn overlooks(&self, now: Option<&Settings>, subjects: Subjects) -> bool {
+        let unknown = |edit: Option<&Settings>| edit.and_then(|edit| edit.unknown(subjects));
+        let is_new = unknown(now).filter(|now| unknown(self.saved.as_ref()).as_ref() != Some(now));
+        is_new.is_some_and(|new| unknown(self.result(now).0.as_ref()) != Some(new))
+    }
+
     fn work(&self) -> &Work {
         &self.steps[self.at].work
     }
@@ -1049,7 +1058,6 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::Subjects;
     use crate::history::Phrase;
     use crate::masks::{
         MaskKind, MaskName, joining_of, mask_amount, middle_of, moved_to, new_circle, new_gradient, with_mask_amount,
@@ -1697,6 +1705,28 @@ mod tests {
         editor.go_back_to(&first);
         assert_eq!((editor.masks(), editor.stage()), (std::slice::from_ref(&circle), 2));
         assert!(!editor.state().unsaved);
+    }
+
+    #[test]
+    fn what_a_later_version_wrote_since_the_photo_was_opened_is_not_overlooked() {
+        let edit = |adjustments: Value, lens: Option<i32>| {
+            let mut edit = json!(PhotoEdit::none().turned_by(1));
+            edit["adjustments"] = adjustments;
+            edit.as_object_mut().expect("an object").extend(lens.map(|lens| ("lens".to_owned(), json!(lens))));
+            Settings::of(edit)
+        };
+        let hazy = |haze: i32| edit(json!({ "contrast": 5.0, "haze": haze }), None);
+        let mut editor = Editor::new(SIZE, hazy(1), false);
+        editor.turn(1);
+        let overlooks = |editor: &Editor, now: Option<Settings>| editor.overlooks(now.as_ref(), Subjects::All);
+        assert!(!overlooks(&editor, hazy(2)), "light and colour nobody touched stay as they are by now");
+        editor.set_amount(Setting::Tint, 3.0);
+        assert!(overlooks(&editor, hazy(2)));
+        assert!(!overlooks(&editor, hazy(1)) && !overlooks(&editor, None), "nothing of it is new");
+        assert!(!overlooks(&editor, edit(json!({ "contrast": 9.0 }), None)), "all of it is known");
+        assert!(!overlooks(&editor, edit(json!({ "haze": 1 }), Some(3))), "it goes along");
+        editor.reset();
+        assert!(overlooks(&editor, hazy(2)) && !overlooks(&editor, hazy(1)));
     }
 
     #[test]

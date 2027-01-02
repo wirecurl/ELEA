@@ -116,6 +116,26 @@ fn what_another_device_did_while_a_photo_opened_counts() {
 }
 
 #[test]
+fn what_a_newer_app_did_while_a_photo_was_open_is_not_overwritten() {
+    let server = with_edited(&edit(&json!({ "adjustments": { "haze": 3 } }), "pending"));
+    let app = refreshed(&server);
+    let (key, library) = (only_photo(&app), &app.engine.library);
+    let before = library.shown_state(key).expect("the edit");
+    // As it was opened before that came.
+    let mut editor = elea_library::Editor::new((400, 200), None, false);
+    editor.set_amount(elea_library::Setting::Contrast, 5.0);
+    let refused = library.save_edit(key, &editor, None).expect_err("it would be lost");
+    assert!(matches!(refused, elea_library::Error::LaterEdit), "{refused}");
+    assert_eq!(library.shown_state(key).expect("the edit"), before);
+
+    let mut turned = elea_library::Editor::new((400, 200), None, false);
+    turned.turn(1);
+    library.save_edit(key, &turned, None).expect("saved");
+    let after = library.shown_state(key).expect("the edit");
+    assert_eq!(after.map(|edit| edit.colour()), before.map(|edit| edit.colour()), "nobody touched that here");
+}
+
+#[test]
 fn a_photo_without_its_picture_does_not_open() {
     let server = with_photo();
     let app = refreshed(&server);

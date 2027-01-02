@@ -97,10 +97,14 @@ impl Library {
         self.edit(keys, |_, _| (None, EditRequest::Reset))
     }
 
-    /// Saves an edit and, with `names`, keeps the photo under them as [versions](Self::versions).
+    /// Saves an edit and, with `names`, keeps the photo under them as [versions](Self::versions). Refused with
+    /// [`Error::LaterEdit`] when that would lose what a later version did to the photo since it was opened.
     pub fn save_edit(&self, key: i64, editor: &Editor, names: Option<&VersionNames>) -> Result<Edited> {
         if self.inner.store.is_trashed(key)?.unwrap_or(true) {
             return Err(Error::Trashed);
+        }
+        if editor.overlooks(self.shown_state(key)?.as_ref(), self.inner.subjects) {
+            return Err(Error::LaterEdit);
         }
         let next = |edit: Option<&Settings>| {
             let (edit, steps) = editor.result(edit);
