@@ -1,3 +1,4 @@
+import CoreGraphics
 import EleaEngine
 import Observation
 
@@ -33,6 +34,17 @@ final class EditPreview {
         self.editor = editor
         self.developer = developer
         darkroom = Darkroom(editor: editor, developer: developer)
+    }
+
+    /// What part of the picture is at a point of its view of a size, 0 to 1 across and down; nil beside it.
+    func part(at point: CGPoint, on size: CGSize) -> CGPoint? {
+        guard let scene, size.width > 0, stage.width > 0 else { return nil }
+        let (place, density) = (scene.place(on: stage), Double(stage.width) / size.width)
+        let part = CGPoint(
+            x: (point.x * density - Double(place.left)) / Double(place.size.width),
+            y: (point.y * density - Double(place.top)) / Double(place.size.height)
+        )
+        return CGRect(x: 0, y: 0, width: 1, height: 1).contains(part) ? part : nil
     }
 
     /// To be told of every change of the edit.

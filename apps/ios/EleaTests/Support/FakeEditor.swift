@@ -1,3 +1,4 @@
+import CoreGraphics
 import EleaEngine
 import Foundation
 import Synchronization
@@ -29,6 +30,12 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var amounts: [Amount: Double] = [:]
         /// The points of the tone curves that are bent.
         var curves: [Channel: [CurvePoint]] = [:]
+        /// Where the white balance was taken, and what comes of it.
+        var picked: [CGPoint] = []
+        var picking = Picking.picked
+        /// What colour ranges there are in the photo, and what is held of them: a number and what it was.
+        var ranges: [ColourRange] = []
+        var aimed: (amount: Amount, from: Double)?
         /// How the photo lies, and what was done to that, one after the other.
         var crop = SampleSettings(name: "plain", adjustments: "").edit.crop(width: 4000, height: 3000)
         var reshapes: [String] = []
@@ -159,6 +166,24 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         points.remove(at: Int(index))
         change { $0.curves[channel] = points }
     }
+    override func pickWhite(x: Double, y: Double) -> Picking {
+        change { $0.picked.append(CGPoint(x: x, y: y)) }
+        return now.picking
+    }
+    override func aim(part: ColourPart, x: Double, y: Double) -> [ColourRange] {
+        change { now in
+            now.aimed = now.ranges.first.map {
+                let amount = Amount.range(range: $0, part: part)
+                return (amount, now.amounts[amount] ?? 0)
+            }
+        }
+        return now.ranges
+    }
+    override func moveAimed(by: Double) {
+        guard let (amount, from) = now.aimed else { return }
+        setAmount(amount: amount, value: min(max((from + by).rounded(), -100), 100))
+    }
+
     override func hasSection(section: EditSection) -> Bool { section == .curves && !now.curves.isEmpty }
     override func resetSection(section: EditSection) { change { $0.curves = [:] } }
 

@@ -15,6 +15,7 @@ struct StageFingersTests {
             return hasStroke ? self : nil
         }
         func hold(_ isHeld: Bool) { told.append(isHeld ? "hold" : "lift") }
+        func tap(at point: CGPoint) { told.append("tap \(Int(point.x))") }
         func begin(at point: CGPoint) { told.append("begin \(Int(point.x))") }
         func move(to point: CGPoint, isSure: Bool) { told.append("move \(Int(point.x))" + (isSure ? "" : "?")) }
         func end() { told.append("end") }
@@ -50,6 +51,18 @@ struct StageFingersTests {
         fingers.move(to: at(300), of: 1, at: 11)
         fingers.leave(isLost: false)
         #expect(log.told == ["hold", "lift"], "then it is no stroke, however far it goes")
+    }
+
+    @Test func `a finger that only touches taps, unless another one comes or it is lost`() {
+        let once = fingers()
+        once.move(to: at(104), of: 1, at: 10.1)
+        once.leave(isLost: false)
+        #expect(log.told == ["tap 100"])
+        fingers().leave(isLost: true)
+        let two = fingers()
+        two.move(to: at(100), of: 2, at: 10.1)
+        two.leave(isLost: false)
+        #expect(log.told == ["tap 100"])
     }
 
     @Test func `a second finger takes a stroke back that has just begun, and only ends a longer one`() {

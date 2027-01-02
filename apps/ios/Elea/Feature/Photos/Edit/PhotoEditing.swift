@@ -162,6 +162,17 @@ final class EditDesk {
     /// Whether there is room for a point more on a tone curve.
     func canSplit(_ channel: Channel) -> Bool { editor.canSplitCurve(channel: channel) }
 
+    /// Makes grey what is at a place, 0 to 1 across and down the photo.
+    func pickWhite(at place: CGPoint) -> Picking {
+        var came = Picking.beside
+        recolour { came = $0.pickWhite(x: place.x, y: place.y) }
+        letGo()
+        return came
+    }
+
+    /// Takes hold of the colour ranges that change what is at a place.
+    func aim(_ part: ColourPart, at place: CGPoint) -> [ColourRange] { editor.aim(part: part, x: place.x, y: place.y) }
+
     func reset(_ section: EditSection) { step { $0.resetSection(section: section) } }
 
     /// The end of a drag.

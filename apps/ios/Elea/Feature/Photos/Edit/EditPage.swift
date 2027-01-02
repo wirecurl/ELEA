@@ -11,7 +11,7 @@ struct EditPage: View {
     @State private var part = EditPart.looks
     @State private var chosen: [EditPart: EditChoice] = [:]
     @State private var sections: SectionTables
-    @State private var stageWidth: CGFloat = 0
+    @State private var stageSize = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let low: CGFloat = 480
@@ -62,6 +62,8 @@ struct EditPage: View {
             await desk.preview.widen()
         }
         .task(id: desk.session.presetChanges) { await desk.looks.read() }
+        .onChange(of: part) { sections.tools.stop() }
+        .onChange(of: chosen) { sections.tools.stop() }
         .accessibilityAction(.escape, close)
     }
 
@@ -97,10 +99,10 @@ struct EditPage: View {
 
     private var stage: some View {
         CropStage(desk: desk, table: table, isCropping: part == .crop)
-            .onGeometryChange(for: CGFloat.self) {
-                $0.size.width
+            .onGeometryChange(for: CGSize.self) {
+                $0.size
             } action: {
-                stageWidth = $0
+                stageSize = $0
             }
             .overlay { touched }
             .padding(.horizontal, 8)
@@ -114,7 +116,7 @@ struct EditPage: View {
         if part == .crop {
             TouchSurface { CropRecognizer(table) }.accessibilityHidden(true)
         } else {
-            let touches = EditTouches(desk: desk, grip: turned, width: stageWidth)
+            let touches = EditTouches(desk: desk, tools: sections.tools, grip: turned, size: stageSize)
             TouchSurface {
                 StageRecognizer(touches)
             } update: {
@@ -129,6 +131,10 @@ struct EditPage: View {
     private var notes: some View {
         VStack(spacing: 8) {
             NoticePill(notices: desk.session.notices)
+            if let told = sections.tools.told {
+                FloatingNote(text: Text(verbatim: told))
+                    .onChange(of: told, initial: true) { AccessibilityNotification.Announcement(told).post() }
+            }
             if desk.preview.problem != nil { FloatingNote(text: Text(.editNotDrawn)) { desk.preview.changed() } }
             if let problem = desk.problem { FloatingNote(text: Text(verbatim: problem.message)) }
         }

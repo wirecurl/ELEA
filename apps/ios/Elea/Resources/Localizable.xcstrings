@@ -2423,6 +2423,57 @@
         }
       }
     },
+    "edit_aim" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Farbe im Foto ändern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change a colour in the photo"
+          }
+        }
+      }
+    },
+    "edit_aim_about" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zieh eine Farbe im Foto nach oben oder unten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag a colour in the photo up or down."
+          }
+        }
+      }
+    },
+    "edit_aim_colourless" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dort ist zu wenig Farbe."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is too little colour there."
+          }
+        }
+      }
+    },
     "edit_automatic" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3898,6 +3949,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vibrance"
+          }
+        }
+      }
+    },
+    "edit_white_about" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe auf etwas, das grau sein soll."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap something that should be grey."
+          }
+        }
+      }
+    },
+    "edit_white_bright" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dort ist es zu hell, die Farbe ist verloren. Versuch eine dunklere Stelle."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too bright there: its colour is lost. Try somewhere darker."
+          }
+        }
+      }
+    },
+    "edit_white_colourful" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dort ist es zu farbig. Versuch etwas Graues oder Weißes."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too colourful there. Try something grey or white."
+          }
+        }
+      }
+    },
+    "edit_white_dark" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dort ist es zu dunkel, um die Farbe zu erkennen. Versuch eine hellere Stelle."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too dark there to tell its colour. Try somewhere brighter."
+          }
+        }
+      }
+    },
+    "edit_white_pick" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weißabgleich aus dem Foto nehmen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take the white balance from the photo"
           }
         }
       }

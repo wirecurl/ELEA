@@ -5,10 +5,10 @@ import SwiftUI
 @Observable
 final class SectionTables {
     let curve: CurveTable
-    var range = ColourRange.red
+    let tools: PhotoTools
     var tone = Tone.shadows
 
-    init(_ desk: EditDesk) { curve = CurveTable(desk) }
+    init(_ desk: EditDesk) { (curve, tools) = (CurveTable(desk), PhotoTools(desk)) }
 }
 
 /// The numbers and sections of a part: below the photo one of them with the others to choose from, and beside it all.
@@ -56,6 +56,7 @@ struct AmountControls: View {
             grip: desk.grip(of: amount),
             isList: isList,
             isChosen: .amount(amount) == shown,
+            tool: tool(for: amount),
             onChoose: { chosen = .amount(amount) }
         )
         .padding(.horizontal, Metrics.titleMargin)
@@ -63,12 +64,16 @@ struct AmountControls: View {
         .id(amount)
     }
 
+    private func tool(for amount: Amount) -> ToolSwitch? {
+        amount == .temperature ? ToolSwitch(tools: tables.tools, tool: .white, icon: .lucidePipette, name: .editWhitePick) : nil
+    }
+
     @ViewBuilder
     private func controls(of section: EditSection) -> some View {
         @Bindable var tables = tables
         switch section {
         case .curves: ToneCurve(desk: desk, table: tables.curve, isList: isList)
-        case .ranges: RangeControls(desk: desk, range: $tables.range)
+        case .ranges: RangeControls(desk: desk, tools: tables.tools)
         case .grading: GradingControls(desk: desk, tone: $tables.tone)
         }
     }
@@ -80,6 +85,8 @@ struct AmountSlider: View {
     let grip: DialGrip
     let isList: Bool
     var isChosen = false
+    /// What sets it by the photo.
+    var tool: ToolSwitch?
     var onChoose: () -> Void = {}
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 104
     @ScaledMetric(relativeTo: .subheadline) private var numberWidth: CGFloat = 46
@@ -87,7 +94,7 @@ struct AmountSlider: View {
     private static let least: CGFloat = 130
 
     var body: some View {
-        if isList {
+        if isList, tool == nil {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     name.lineLimit(1).frame(width: nameWidth, alignment: .leading)
@@ -106,6 +113,8 @@ struct AmountSlider: View {
             HStack(spacing: 12) {
                 name
                 Spacer(minLength: 0)
+                // As high as the number, so that the slider stays where it is.
+                tool.padding(.vertical, -1)
                 number
             }
             slider
@@ -159,5 +168,19 @@ private struct AmountChips: View {
             let name = String(localized: dial.name)
             return choice == shown || dial.isNeutral ? name : "\(name) \(dial.told)"
         }
+    }
+}
+
+/// Turns a tool for the photo on and off.
+struct ToolSwitch: View {
+    let tools: PhotoTools
+    let tool: PhotoTools.Tool
+    let icon: ImageResource
+    let name: LocalizedStringResource
+
+    private var isOn: Bool { tools.tool == tool }
+
+    var body: some View {
+        IconAction(icon: icon, name: name, isOn: isOn) { tools.turn(tool, isOn: !isOn) }
     }
 }

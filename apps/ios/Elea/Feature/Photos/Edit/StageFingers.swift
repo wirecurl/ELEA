@@ -17,6 +17,8 @@ protocol StageTouches {
     func stroke(at point: CGPoint) -> Stroke?
     /// Whether a finger lies still.
     func hold(_ isHeld: Bool)
+    /// A finger that did nothing else lifts.
+    func tap(at point: CGPoint)
 }
 
 /// Makes out what fingers want on the photo, with times in seconds.
@@ -63,7 +65,7 @@ final class StageFingers {
     /// So many fingers are on the photo now, and the first one is at a point.
     func move(to point: CGPoint, of count: Int, at now: TimeInterval) {
         if count > 1, meaning != .many {
-            leave(isLost: meaning == .stroke && !isSure(now))
+            leave(isLost: meaning == .open || (meaning == .stroke && !isSure(now)))
             meaning = .many
         } else if meaning == .open, distance(point, start) > Self.slop {
             meaning = .stroke
@@ -79,6 +81,7 @@ final class StageFingers {
     /// Ends what they do, as if it had never begun if that is lost.
     func leave(isLost: Bool) {
         if meaning == .hold { touches.hold(false) }
+        if meaning == .open, !isLost { touches.tap(at: start) }
         if isLost { stroke?.cancel() } else { stroke?.end() }
         stroke = nil
     }

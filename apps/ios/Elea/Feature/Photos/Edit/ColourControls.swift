@@ -1,18 +1,38 @@
 import EleaEngine
 import SwiftUI
 
-/// The sliders for the colours of some hues.
+/// The sliders for the colours of some hues, which a finger on the photo finds as well.
 struct RangeControls: View {
     let desk: EditDesk
-    @Binding var range: ColourRange
+    @Bindable var tools: PhotoTools
 
     private static let choices = ColourRange.all.map { SectionChoice(value: $0, name: $0.name, mark: $0.colour) }
 
     var body: some View {
         VStack(spacing: 4) {
-            SectionBar(desk: desk, section: .ranges, choices: Self.choices, chosen: $range)
-            AmountLines(desk: desk, amounts: range.amounts)
+            SectionBar(
+                desk: desk,
+                section: .ranges,
+                choices: Self.choices,
+                chosen: $tools.range,
+                tool: ToolSwitch(tools: tools, tool: .ranges, icon: .lucideMoveVertical, name: .editAim)
+            )
+            if tools.tool == .ranges { parts }
+            AmountLines(desk: desk, amounts: tools.range.amounts)
         }
+    }
+
+    /// What of a colour a finger on the photo changes.
+    private var parts: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(ColourPart.all, id: \.self) { part in
+                    Chip(icon: nil, text: Text(part.name), isSet: part == tools.part) { tools.part = part }
+                }
+            }
+        }
+        .contentMargins(.horizontal, Metrics.titleMargin, for: .scrollContent)
+        .scrollIndicators(.hidden)
     }
 }
 

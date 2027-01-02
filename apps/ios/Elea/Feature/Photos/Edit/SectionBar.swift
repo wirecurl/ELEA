@@ -14,6 +14,7 @@ struct SectionBar<Value: Hashable>: View {
     let section: EditSection
     let choices: [SectionChoice<Value>]
     @Binding var chosen: Value
+    var tool: ToolSwitch?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -33,6 +34,7 @@ struct SectionBar<Value: Hashable>: View {
                 .onAppear { row.scrollTo(chosen) }
                 .onChange(of: chosen) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { row.scrollTo(chosen) } }
             }
+            tool
             IconAction(icon: .lucideRotateCcw, name: .editNeutral(String(localized: section.name))) { desk.reset(section) }
                 .disabled(!desk.changedSections.contains(section))
                 .padding(.trailing, 8)
