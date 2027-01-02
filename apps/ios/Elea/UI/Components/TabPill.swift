@@ -1,0 +1,99 @@
+import SwiftUI
+
+/// Somewhere a pill of tabs leads to.
+nonisolated protocol TabPlace: Hashable {
+    var title: LocalizedStringResource { get }
+    @MainActor var icon: ImageResource { get }
+    var shortcut: KeyboardShortcut? { get }
+}
+
+private nonisolated let space = "pill"
+
+/// Tabs as a pill of glass, the open one inverted and named. Slide along the pill, and the tab under the finger opens on
+/// letting go.
+struct TabPill<Place: TabPlace>: View {
+    let places: [Place]
+    let selected: Place
+    let onSelect: (Place) -> Void
+
+    @State private var frames: [Place: CGRect] = [:]
+    @GestureState private var hovered: Place?
+    @State private var chosenBySliding = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        pill
+            .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hovered ?? selected)
+            // As the system's own bars: they keep their size and show what is held in large.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .sensoryFeedback(.selection, trigger: hovered) { _, new in new != nil }
+            .sensoryFeedback(.impact, trigger: chosenBySliding)
+    }
+
+    private var pill: some View {
+        HStack(spacing: 2) {
+            ForEach(places, id: \.self) { place in
+                TabButton(place: place, isActive: place == (hovered ?? selected), isSelected: place == selected) { onSelect(place) }
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(space))
+                    } action: {
+                        frames[place] = $0
+                    }
+            }
+        }
+        .padding(6)
+        .coordinateSpace(.named(space))
+        .contentShape(.capsule)
+        .highPriorityGesture(slide)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(.tabs))
+        .accessibilityAddTraits(.isTabBar)
+    }
+
+    private var slide: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .named(space))
+            .updating($hovered) { value, hovered, _ in hovered = place(at: value.location.x) ?? hovered }
+            .onEnded { value in
+                guard let place = place(at: value.location.x) else { return }
+                if place != selected { chosenBySliding += 1 }
+                onSelect(place)
+            }
+    }
+
+    private func place(at x: CGFloat) -> Place? {
+        frames.first { $0.value.minX <= x && x < $0.value.maxX }?.key
+    }
+}
+
+private struct TabButton<Place: TabPlace>: View {
+    let place: Place
+    /// Shows as the one to open: the open one, or while sliding the one under the finger.
+    let isActive: Bool
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Lucide(place.icon)
+                if isActive {
+                    Text(place.title).type(.labelLarge).lineLimit(1).transition(.opacity)
+                }
+            }
+            .foregroundStyle(isActive ? Palette.inverseText : Palette.secondaryText)
+            .padding(.horizontal, isActive ? 16 : 12)
+            .frame(minWidth: 46, minHeight: 46)
+            .background(isActive ? Palette.text : .clear, in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(place.title))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer {
+            Image(place.icon)
+            Text(place.title)
+        }
+        .keyboardShortcut(place.shortcut)
+    }
+}

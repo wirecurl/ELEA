@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The places the floating bar leads to.
-enum AppTab: CaseIterable {
+nonisolated enum AppTab: TabPlace, CaseIterable {
     case photos, albums, search, library
 
     var title: LocalizedStringResource {
@@ -13,7 +13,7 @@ enum AppTab: CaseIterable {
         }
     }
 
-    var icon: ImageResource {
+    @MainActor var icon: ImageResource {
         switch self {
         case .photos: .lucideImages
         case .albums: .lucideSquareLibrary
@@ -22,7 +22,7 @@ enum AppTab: CaseIterable {
         }
     }
 
-    var shortcut: KeyboardShortcut {
+    var shortcut: KeyboardShortcut? {
         switch self {
         case .photos: KeyboardShortcut("1")
         case .albums: KeyboardShortcut("2")

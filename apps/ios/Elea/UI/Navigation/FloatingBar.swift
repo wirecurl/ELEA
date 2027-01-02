@@ -13,96 +13,14 @@ extension EdgeInsets {
     var floatingOffset: CGFloat { max(bottom - 12, 16) - bottom }
 }
 
-/// The tabs float above the content as a pill of glass, the open one inverted
-/// and named. Slide along the pill, and the tab under the finger opens on
-/// letting go.
+/// The tabs of the app, which float above the content.
 struct FloatingBar: View {
     static let height: CGFloat = 58
-    private nonisolated static let space = "pill"
 
     let selected: AppTab
     let onSelect: (AppTab) -> Void
 
-    @State private var frames: [AppTab: CGRect] = [:]
-    @GestureState private var hovered: AppTab?
-    @State private var chosenBySliding = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        pill
-            .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hovered ?? selected)
-            // As the system's own bars: they keep their size and show what is held in large.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .sensoryFeedback(.selection, trigger: hovered) { _, new in new != nil }
-            .sensoryFeedback(.impact, trigger: chosenBySliding)
-    }
-
-    private var pill: some View {
-        HStack(spacing: 2) {
-            ForEach(AppTab.allCases, id: \.self) { tab in
-                TabButton(tab: tab, isActive: tab == (hovered ?? selected), isSelected: tab == selected) { onSelect(tab) }
-                    .onGeometryChange(for: CGRect.self) {
-                        $0.frame(in: .named(Self.space))
-                    } action: {
-                        frames[tab] = $0
-                    }
-            }
-        }
-        .padding(6)
-        .coordinateSpace(.named(Self.space))
-        .contentShape(.capsule)
-        .highPriorityGesture(slide)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(.tabs))
-        .accessibilityAddTraits(.isTabBar)
-    }
-
-    private var slide: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .named(Self.space))
-            .updating($hovered) { value, hovered, _ in hovered = tab(at: value.location.x) ?? hovered }
-            .onEnded { value in
-                guard let tab = tab(at: value.location.x) else { return }
-                if tab != selected { chosenBySliding += 1 }
-                onSelect(tab)
-            }
-    }
-
-    private func tab(at x: CGFloat) -> AppTab? {
-        frames.first { $0.value.minX <= x && x < $0.value.maxX }?.key
-    }
-}
-
-private struct TabButton: View {
-    let tab: AppTab
-    /// Shows as the one to open: the open one, or while sliding the one under the finger.
-    let isActive: Bool
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Lucide(tab.icon)
-                if isActive {
-                    Text(tab.title).type(.labelLarge).lineLimit(1).transition(.opacity)
-                }
-            }
-            .foregroundStyle(isActive ? Palette.inverseText : Palette.secondaryText)
-            .padding(.horizontal, isActive ? 16 : 12)
-            .frame(minWidth: 46, minHeight: 46)
-            .background(isActive ? Palette.text : .clear, in: .capsule)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(tab.title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityShowsLargeContentViewer {
-            Image(tab.icon)
-            Text(tab.title)
-        }
-        .keyboardShortcut(tab.shortcut)
-    }
+    var body: some View { TabPill(places: AppTab.allCases, selected: selected, onSelect: onSelect) }
 }
 
 extension View {
