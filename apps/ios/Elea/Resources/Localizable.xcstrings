@@ -3256,6 +3256,23 @@
         }
       }
     },
+    "edit_locked_light_away" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Bearbeitung beruht auf den RAW-Daten des Fotos, und die kann dein Server gerade nicht liefern."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This edit is based on the RAW data of the photo, which your server can’t provide right now."
+          }
+        }
+      }
+    },
     "edit_locked_look_away" : {
       "extractionState" : "manual",
       "localizations" : {

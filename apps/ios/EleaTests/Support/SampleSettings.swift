@@ -13,11 +13,15 @@ nonisolated struct SampleSettings: CustomTestStringConvertible, Sendable {
     var geometry = #""mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1}"#
     /// Whether it depends on what is where.
     var needsPlaces = false
+    /// Whether it starts from the light behind the photo.
+    var isLit = false
     var table: String?
 
     var testDescription: String { name }
 
-    var edit: SampleEdit { SampleEdit(settings: "{\(geometry),\"adjustments\":{\(adjustments)}}", table: table) }
+    var edit: SampleEdit {
+        SampleEdit(settings: "{\(geometry),\(isLit ? "\"raw\":1," : "")\"adjustments\":{\(adjustments)}}", table: table)
+    }
 
     static let looks = [
         "clear", "portrait", "golden", "soft", "faded", "deep", "dusk", "nordic", "meadow", "slate", "ember", "silver",
@@ -48,6 +52,20 @@ nonisolated struct SampleSettings: CustomTestStringConvertible, Sendable {
                 geometry: #""mirrored":true,"quarterTurns":1,"straighten":0,"crop":{"left":0.1,"top":0.2,"width":0.5,"height":0.6}"#
             ),
         ]
+
+    static let lit = [
+        Self(name: "nothing", adjustments: "", isLit: true),
+        Self(name: "warm", adjustments: #""temperature":60"#, isLit: true),
+        Self(name: "cold", adjustments: #""temperature":-100,"tint":20,"contrast":15"#, isLit: true),
+        Self(name: "dark", adjustments: #""exposure":-2,"process":2"#, isLit: true),
+        Self(name: "bright", adjustments: #""exposure":0.7,"process":2,"temperature":-40,"saturation":20"#, isLit: true),
+        Self(
+            name: "all at once",
+            adjustments: #""exposure":-1,"process":2,"temperature":20,"evenLight":40,"clarity":30,"dehaze":25"#,
+            needsPlaces: true,
+            isLit: true
+        ),
+    ]
 
     /// As the editor of the app puts it together.
     func scene(of negative: Negative, by developer: Developer, _ detail: Detailing = .fine) async throws -> DevelopScene {

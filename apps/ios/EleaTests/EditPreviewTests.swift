@@ -30,7 +30,7 @@ struct EditPreviewTests {
         preview.changed()
         #expect(editor.now.drawn.isEmpty, "there is no stage yet")
         preview.stage = PixelSize(width: 360, height: 360)
-        try await settled { editor.now.drawn == [.coarse, .fine] && preview.scene?.look.development.size == 65 }
+        try await settled { editor.now.drawn == [.coarse, .fine] && preview.scene?.look.development.table.size == 65 }
         #expect(preview.scene?.place(on: preview.stage) == PixelPlace(left: 0, top: 45, size: PixelSize(width: 360, height: 270)))
     }
 
@@ -82,6 +82,23 @@ struct EditPreviewTests {
         #expect((grain.width, grain.height) == (360, 270), "as large as it shows")
         preview.stage = PixelSize(width: 720, height: 720)
         try await settled { preview.scene?.grain?.texture.width == 720 }
+    }
+
+    @Test
+    func keepsTheLightBehindAPhotoThatIsSharpened() async throws {
+        let lit = Negative.of(picture: .scene, isWide: false).lit(codes: .colours)
+        editor.change { $0.negative = lit }
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { preview.scene != nil }
+        #expect(preview.scene?.photo.codes == nil, "nothing asks for other light")
+        editor.change { $0.edit = SampleSettings(name: "warm", adjustments: #""temperature":40"#, isLit: true).edit }
+        preview.changed()
+        try await settled { preview.scene?.photo.codes?.texture.width == 512 }
+        let codes = preview.scene?.photo.codes?.texture
+        editor.change { $0.needsNegative = true }
+        preview.changed()
+        try await settled { editor.now.negatives == 2 && preview.scene?.look.development.table.size == 65 }
+        #expect(codes != nil && preview.scene?.photo.codes?.texture === codes)
     }
 
     @Test

@@ -2110,6 +2110,8 @@ retouching and red eyes, the light of a RAW, versions and the history are still 
 - **In full screen**, and on a narrow phone also without it, the icon to compare is missing: a finger that lies still
   does the same, and VoiceOver has an action for it. An iPad stays as it is held, as iOS turns no window there. iOS
   forgets how an app turned the screen, so nothing has to be given back at the next start.
+- **An edit from the light of a RAW** opens only with that light. Where the server cannot say whether there is some, the
+  photo stays closed and says so, as it would look different here from everywhere else.
 - **Close up** what shows is read from the file with some of what is around it, in no more detail than the screen has.
   It takes at most 32 MB, less on a device with less memory, and is let go of ten seconds after all of the photo shows or
   when iOS wants memory back. While the sharpness or the noise changes only what is in sight is drawn anew.

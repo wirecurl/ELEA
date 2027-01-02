@@ -49,6 +49,9 @@ actor Darkroom {
         if let negative {
             if development.evenLight > 0, photo.light == nil { photo.light = try developer.map(negative.light()) }
             if development.needsDetail, photo.areas == nil { try developer.tell(negative.detail(), to: &photo) }
+            if development.relight != nil, photo.codes == nil, let codes = negative.codes() {
+                photo.codes = try developer.picture(codes)
+            }
         }
         self.photo = photo
         var scene = DevelopScene(photo: photo, look: try developer.look(development), framing: drawing.framing)
@@ -100,7 +103,9 @@ actor Darkroom {
     private func ready(anew: Bool) throws(DrawingProblem) -> DevelopPhoto {
         if !anew, let photo { return photo }
         let negative = editor.negative()
-        let photo = try developer.photo(negative.picture(), isWide: negative.isWide())
+        var photo = try developer.photo(negative.picture(), isWide: negative.isWide())
+        // The same light is behind it, however sharp it is.
+        photo.codes = self.photo?.codes
         self.negative = negative
         return photo
     }

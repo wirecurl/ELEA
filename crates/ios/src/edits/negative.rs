@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use elea_editing::Image;
 use elea_library::{Darkroom, Development as Developed, GrainPattern, Lut, Projection, Space};
 use elea_protocol::{Grain, PhotoEdit, Vignette};
 use half::f16;
@@ -32,15 +33,25 @@ pub struct Detail {
     pub haze: Vec<f32>,
 }
 
-/// Light and colour, ready to be drawn with.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct Development {
-    /// How many samples the table has along each side.
+/// What becomes of each colour.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Table {
+    /// How many samples it has along each side.
     pub size: u32,
     /// The places along a side for even steps of a channel, as floats.
     pub shaper: Vec<u8>,
-    /// Its samples, red going fastest, each four floats: in halves, Display P3 comes out steps away from the core.
-    pub table: Vec<u8>,
+    /// Red going fastest, each four floats: in halves, Display P3 comes out steps away from the core.
+    pub samples: Vec<u8>,
+}
+
+/// Light and colour, ready to be drawn with.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Development {
+    pub table: Table,
+    /// Whether it starts from the light behind the photo, of which a darker exposure is one then.
+    pub is_lit: bool,
+    /// What the light of the photo is multiplied with by the [code](Negative::codes) behind it; `None` for nothing.
+    pub relight: Option<Table>,
     /// 0 to 1.
     pub even_light: f32,
     /// -1 to 1.
@@ -84,8 +95,12 @@ impl Negative {
 #[uniffi::export]
 impl Negative {
     pub fn picture(&self) -> Picture {
-        let image = self.room.picture();
-        Picture { width: image.width, height: image.height, pixels: image.pixels.clone(), version: 0, stands_in: false }
+        picture(self.room.picture())
+    }
+
+    /// The light on the sensor behind all of the photo, if it is here: codes, and no colours.
+    pub fn codes(&self) -> Option<Picture> {
+        self.room.codes().map(picture)
     }
 
     /// Whether its numbers are in Display P3 and not in sRGB.
@@ -114,6 +129,10 @@ impl Negative {
     }
 }
 
+fn picture(image: &Image) -> Picture {
+    Picture { width: image.width, height: image.height, pixels: image.pixels.clone(), version: 0, stands_in: false }
+}
+
 fn texels((width, height): (usize, usize), cells: impl Iterator<Item = [f32; 4]>) -> Texels {
     Texels { width: count(width), height: count(height), halves: halves(cells) }
 }
@@ -127,19 +146,25 @@ fn count(cells: usize) -> u32 {
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
-impl From<&Developed> for Development {
-    fn from(developed: &Developed) -> Self {
-        let lut: &Lut = developed.lut();
-        let [texture, clarity, dehaze] = developed.detail().map(|amount| amount as f32);
+impl From<&Lut> for Table {
+    fn from(lut: &Lut) -> Self {
+        let samples = lut.values().iter().flat_map(|[red, green, blue]| [*red, *green, *blue, 1.0]);
         Self {
             size: count(lut.size()),
             shaper: lut.shaper().iter().flat_map(|place| (*place as f32).to_ne_bytes()).collect(),
-            table: lut
-                .values()
-                .iter()
-                .flat_map(|[red, green, blue]| [*red, *green, *blue, 1.0])
-                .flat_map(f32::to_ne_bytes)
-                .collect(),
+            samples: samples.flat_map(f32::to_ne_bytes).collect(),
+        }
+    }
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
+impl From<&Developed> for Development {
+    fn from(developed: &Developed) -> Self {
+        let [texture, clarity, dehaze] = developed.detail().map(|amount| amount as f32);
+        Self {
+            table: developed.lut().into(),
+            is_lit: developed.is_lit(),
+            relight: developed.relight().map(Table::from),
             even_light: developed.even_light() as f32,
             texture,
             clarity,
@@ -188,12 +213,12 @@ pub(super) fn grain(grain: &Grain, width: u32, height: u32) -> Option<Vec<u8>> {
 #[cfg(any(test, feature = "comparison"))]
 mod comparison {
     use elea_color::Cube;
-    use elea_editing::{Image, Lighting, draw};
+    use elea_editing::{SensorLight, draw};
     use elea_library::{Editor, Lut, Settings};
     use elea_protocol::Adjustments;
 
-    use super::{Arc, Corners, Darkroom, Developed, Development, Framing, Negative, PhotoEdit, Picture};
-    use super::{Grain, Space, corners, grain};
+    use super::{Arc, Corners, Darkroom, Developed, Development, Framing, Image, Negative, PhotoEdit, Picture};
+    use super::{Grain, Space, corners, grain, picture};
     use crate::{CropState, GrainShape};
 
     /// An edit that is none of a library.
@@ -251,7 +276,8 @@ mod comparison {
                 let look = self.look.clone().filter(|_| adjustments.look.is_some());
                 draw::lut(adjustments, look, space, size).map(Arc::new)
             };
-            Developed::new(&self.edit.adjustments, Lighting::default(), table)
+            let base = self.settings.as_ref().map(Settings::base).unwrap_or_default();
+            Developed::new(&self.edit.adjustments, negative.room.lighting(base, size), table)
         }
     }
 
@@ -259,9 +285,20 @@ mod comparison {
     impl Negative {
         #[uniffi::constructor]
         pub fn of(picture: Picture, is_wide: bool) -> Arc<Self> {
-            let image = Image { width: picture.width, height: picture.height, pixels: picture.pixels };
             let space = if is_wide { Space::DisplayP3 } else { Space::Srgb };
-            Arc::new(Self::new(Arc::new(Darkroom::scaled(image, 1.0, space))))
+            Arc::new(Self::new(Arc::new(Darkroom::scaled(image(picture), 1.0, space))))
+        }
+
+        /// With these codes of light behind it, of which the camera in the cases of the core made the photo.
+        ///
+        /// # Panics
+        /// When the cases are broken.
+        pub fn lit(&self, codes: Picture) -> Arc<Self> {
+            let cases: serde_json::Value =
+                serde_json::from_str(include_str!("../../../color/raw-cases.json")).expect("the cases");
+            let light =
+                SensorLight::told(image(codes), cases["rendering"].to_string().as_bytes()).expect("a rendering");
+            Arc::new(Self::new(Arc::new(self.room.lit(Some(light)))))
         }
 
         /// Coarse is how it is drawn while a slider moves.
@@ -275,7 +312,11 @@ mod comparison {
             let whole = self.room.drawn_whole(&edit.developed(self, Lut::SIZE));
             let mut shown = draw::cropped(whole, &edit.edit).expect("a whole picture");
             draw::finish(&mut shown, &edit.edit.adjustments);
-            Picture { width: shown.width, height: shown.height, pixels: shown.pixels, version: 0, stands_in: false }
+            picture(&shown)
         }
+    }
+
+    fn image(Picture { width, height, pixels, .. }: Picture) -> Image {
+        Image { width, height, pixels }
     }
 }

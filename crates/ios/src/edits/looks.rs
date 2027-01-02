@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use elea_library::{Base, Fitting, FittingProblem, Ground, Offer, PresetNote, PresetNoteKind, Sitting};
+use elea_library::{Fitting, FittingProblem, Ground, Offer, PresetNote, PresetNoteKind, Sitting};
 use elea_protocol::EditStyle;
 
 use super::editor::{PhotoEditor, lock};
@@ -209,10 +209,10 @@ impl PhotoEditor {
     /// Keeps light and colour as a preset of the user, with exposure and white balance only if `is_whole`: they are right for
     /// this one photo.
     pub fn create_preset(&self, name: String, group: Option<String>, is_whole: bool) -> Result<(), Problem> {
-        let adjustments = lock(&self.editor).adjustments().clone();
+        let editor = lock(&self.editor).clone();
         let server = self.library.account().map(|account| account.server).unwrap_or_default();
         self.library
-            .create_preset(Base::Picture, &adjustments, &name, group.as_deref(), is_whole)
+            .create_preset(editor.base(), editor.adjustments(), &name, group.as_deref(), is_whole)
             .map_err(|error| Problem::of(&error, &server))
     }
 }

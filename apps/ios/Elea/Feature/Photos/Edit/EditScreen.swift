@@ -98,8 +98,7 @@ private struct LockedPage: View {
                         .foregroundStyle(Palette.text)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    // The one reason that goes away by itself.
-                    if lock == .lookAway { QuietButton(title: .retry, action: onRetry) }
+                    if lock.mayPass { QuietButton(title: .retry, action: onRetry) }
                     QuietButton(title: .editReset) { isAsking = true }
                 }
                 .padding(.horizontal, 24)
@@ -122,6 +121,17 @@ private struct LockedPage: View {
         case .later: .editLockedLater
         case .notYet: .editLockedNotYet
         case .lookAway: .editLockedLookAway
+        case .lightAway: .editLockedLightAway
+        }
+    }
+}
+
+extension EditLock {
+    /// Whether it may be gone the next time.
+    var mayPass: Bool {
+        switch self {
+        case .later, .notYet: false
+        case .lookAway, .lightAway: true
         }
     }
 }

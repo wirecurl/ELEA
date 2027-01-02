@@ -17,8 +17,10 @@ nonisolated struct DevelopNumbers {
     var evenLight: Float = 0
     var grain: Float = 0
     var samples: UInt32 = 0
+    var relightSamples: UInt32 = 0
     var shapes: UInt32 = 0
     var isWide = false
+    var isLit = false
     var isOpen = false
 }
 

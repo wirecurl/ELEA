@@ -38,6 +38,19 @@ struct PhotoEditingTests {
         #expect(same === desk, "what was changed is not lost")
     }
 
+    @Test func `waits for the light of the sensor while the server makes it, but not for ever`() async throws {
+        let openings: [Int64: Opening] = [1: .ready(editor: FakeEditor())]
+        let (session, engine) = await session(.init(account: FakeEngine.anna, openings: openings, makings: 1000))
+        let editing = PhotoEditing(.sample(1), session: session, side: 2, pause: .zero)
+        await editing.open()
+        guard case .locked(.lightAway) = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
+        #expect(EditLock.lightAway.mayPass && !EditLock.notYet.mayPass)
+        engine.change { $0.makings = 3 }
+        await editing.open()
+        guard case .ready = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
+        #expect(engine.now.makings == 0)
+    }
+
     @Test func `saves an edit, which can be taken back`() async throws {
         let editor = FakeEditor()
         let (desk, session, engine) = try await desk(editor)

@@ -62,15 +62,17 @@ nonisolated final class Developer: Sendable {
         )
         var numbers = scene.numbers(at: place)
         encoder.setFragmentBytes(&numbers, length: MemoryLayout<DevelopNumbers>.stride, index: 0)
-        scene.look.development.shaper.withUnsafeBytes { shaper in
-            if let start = shaper.baseAddress { encoder.setFragmentBytes(start, length: shaper.count, index: 1) }
+        for (index, table) in [(1, scene.look.development.table), (2, scene.look.development.relight)] {
+            table?.shaper.withUnsafeBytes { shaper in
+                if let start = shaper.baseAddress { encoder.setFragmentBytes(start, length: shaper.count, index: index) }
+            }
         }
         encoder.setFragmentTextures(
             [
                 scene.photo.picture, scene.look.table, scene.photo.light, scene.photo.areas, scene.photo.fine, scene.grain,
-                scene.closeUp?.picture,
+                scene.closeUp?.picture, scene.look.relight, scene.photo.codes,
             ].map { $0?.texture },
-            range: 0..<7
+            range: 0..<9
         )
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
@@ -97,6 +99,8 @@ nonisolated struct DevelopPhoto: Sendable {
     var areas: FilledTexture?
     var fine: FilledTexture?
     var haze = SIMD4<Float>()
+    /// The light on the sensor behind the photo, in codes.
+    var codes: FilledTexture?
 }
 
 /// A part of a photo in more pixels than its picture has.
@@ -111,6 +115,8 @@ nonisolated struct DevelopCloseUp: Sendable {
 /// Light and colour, where the graphics chip finds them.
 nonisolated struct DevelopLook: Sendable {
     let table: FilledTexture
+    /// What changes the light behind the photo.
+    let relight: FilledTexture?
     let development: Development
 }
 
@@ -150,19 +156,25 @@ nonisolated struct DevelopScene: Sendable {
             numbers.closeUpOrigin = SIMD2(Float(closeUp.place.minX), Float(closeUp.place.minY))
             numbers.closeUpTimes = SIMD2(Float(1 / closeUp.place.width), Float(1 / closeUp.place.height))
         }
-        numbers.samples = development.size
-        numbers.shapes = UInt32(development.shaper.count / MemoryLayout<Float>.stride - 1)
+        numbers.samples = development.table.size
+        numbers.relightSamples = photo.codes == nil ? 0 : development.relight?.size ?? 0
+        numbers.shapes = UInt32(development.table.shaper.count / MemoryLayout<Float>.stride - 1)
+        numbers.isLit = development.isLit
         return numbers
     }
 }
 
 nonisolated extension Developer {
-    /// With smaller copies of it, for when it is shown smaller than it is.
     func photo(_ picture: Picture, isWide: Bool) throws(DrawingProblem) -> DevelopPhoto {
+        DevelopPhoto(picture: try self.picture(picture), space: isWide ? .displayP3 : .srgb)
+    }
+
+    /// With smaller copies of it, for when it is shown smaller than it is.
+    func picture(_ picture: Picture) throws(DrawingProblem) -> FilledTexture {
         let texture = try texture(.rgba8Unorm, Int(picture.width), Int(picture.height), isMipmapped: true)
         texture.fill(with: picture.pixels, rowBytes: Int(picture.width) * 4)
         try makeSmallerCopies(of: texture)
-        return DevelopPhoto(picture: FilledTexture(texture), space: isWide ? .displayP3 : .srgb)
+        return FilledTexture(texture)
     }
 
     /// Of bands of rows, each made when it is its turn. Nil if one is not to be had, or nobody waits any more.
@@ -207,14 +219,19 @@ nonisolated extension Developer {
     }
 
     func look(_ development: Development) throws(DrawingProblem) -> DevelopLook {
-        let side = Int(development.size)
+        let relight: FilledTexture? = if let table = development.relight { try samples(of: table) } else { nil }
+        return DevelopLook(table: try samples(of: development.table), relight: relight, development: development)
+    }
+
+    private func samples(of table: Table) throws(DrawingProblem) -> FilledTexture {
+        let side = Int(table.size)
         let descriptor = MTLTextureDescriptor()
         descriptor.textureType = .type3D
         descriptor.pixelFormat = .rgba32Float
         (descriptor.width, descriptor.height, descriptor.depth) = (side, side, side)
-        guard let table = device.makeTexture(descriptor: descriptor) else { throw .noChip }
-        table.fill(with: development.table, rowBytes: side * 16)
-        return DevelopLook(table: FilledTexture(table), development: development)
+        guard let texture = device.makeTexture(descriptor: descriptor) else { throw .noChip }
+        texture.fill(with: table.samples, rowBytes: side * 16)
+        return FilledTexture(texture)
     }
 
     private func texture(

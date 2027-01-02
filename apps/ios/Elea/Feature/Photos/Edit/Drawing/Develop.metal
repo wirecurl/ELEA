@@ -1,11 +1,12 @@
 // An edit while it is made: what crates/color does, whose numbers a test compares. First what depends on the place, as in
-// its local.rs and even.rs, then the table of lut.rs, and last the corners of vignette.rs and the grain of grain.rs.
+// its local.rs, even.rs and raw.rs, then the table of lut.rs, and last the corners of vignette.rs and the grain of grain.rs.
 
 #include <metal_stdlib>
 using namespace metal;
 
 constant float MIDDLE = -2.47;
 constant float BLACK = 0.002;
+constant float LEAST = 0.002;
 constant float LIFT = 1.9;
 constant float HOLD = 0.7;
 constant float DEEP = 4.2;
@@ -48,10 +49,14 @@ struct Numbers {
     float2 closeUpTimes;
     float evenLight;
     float grain;
-    // Of the table.
+    // Of the table, and of the one that changes the light behind the photo: 0 if none does.
     uint samples;
+    uint relightSamples;
+    // Of both of them.
     uint shapes;
     bool isWide;
+    // Whether a darker exposure is one of that light.
+    bool isLit;
     // Whether the photo shows up to its edges, and nothing beside it.
     bool isOpen;
 };
@@ -125,11 +130,11 @@ static float shaped(float channel, constant float *shaper, uint shapes)
 }
 
 // Between the four corners of the tetrahedron of a cell that a colour lies in.
-static float3 lookedUp(float3 color, texture3d<float> table, constant float *shaper, constant Numbers &numbers)
+static float3 lookedUp(float3 color, texture3d<float> table, uint samples, constant float *shaper, uint shapes)
 {
-    float3 place = float3(shaped(color.r, shaper, numbers.shapes), shaped(color.g, shaper, numbers.shapes),
-                          shaped(color.b, shaper, numbers.shapes)) * float(numbers.samples - 1);
-    uint3 start = min(uint3(place), uint3(numbers.samples - 2));
+    float3 place = float3(shaped(color.r, shaper, shapes), shaped(color.g, shaper, shapes), shaped(color.b, shaper, shapes))
+        * float(samples - 1);
+    uint3 start = min(uint3(place), uint3(samples - 2));
     float3 p = place - float3(start);
     bool3 ahead = p >= p.gbr;
     // The side that is furthest along comes first, the one that is least last.
@@ -213,7 +218,9 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
                                 constant float *shaper [[buffer(1)]], texture2d<float> photo [[texture(0)]],
                                 texture3d<float> table [[texture(1)]], texture2d<float> lightMap [[texture(2)]],
                                 texture2d<float> areas [[texture(3)]], texture2d<float> fine [[texture(4)]],
-                                texture2d<float> pattern [[texture(5)]], texture2d<float> closeUp [[texture(6)]])
+                                texture2d<float> pattern [[texture(5)]], texture2d<float> closeUp [[texture(6)]],
+                                constant float *relightShaper [[buffer(2)]], texture3d<float> relight [[texture(7)]],
+                                texture2d<float> codes [[texture(8)]])
 {
     float3 spot = float3(in.position.xy, 1.0);
     float2 place = (numbers.placing * spot).xy;
@@ -222,7 +229,8 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
     float3 pixel = photographed(at, photo, closeUp, numbers);
     float3 detail = numbers.amounts.xyz;
     bool hasDetail = any(detail != 0.0);
-    if (hasDetail || numbers.evenLight > 0.0) {
+    bool isRelit = numbers.relightSamples > 0;
+    if (hasDetail || numbers.evenLight > 0.0 || isRelit) {
         float3 light = decode(pixel);
         float own = log2(dot(light, numbers.luminance) + BLACK) - MIDDLE;
         float stops = 0.0;
@@ -234,9 +242,15 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
         }
         if (numbers.evenLight > 0.0)
             stops += evened(own, numbers.amounts.w, lightMap.sample(smooth, at).rgb, numbers.evenLight);
-        pixel = lit(light, stops, numbers.amounts.w);
+        if (isRelit) {
+            // In whole steps, as the core has it: where little light was behind a place, half a one changes a lot.
+            float3 code = round(codes.sample(shrunk, at).rgb * 255.0) / 255.0;
+            float3 change = lookedUp(code, relight, numbers.relightSamples, relightShaper, numbers.shapes);
+            light = saturate((light + LEAST) * change - LEAST);
+        }
+        pixel = lit(light, stops, numbers.isLit ? max(numbers.amounts.w, 0.0) : numbers.amounts.w);
     }
-    float3 color = saturate(lookedUp(pixel, table, shaper, numbers));
+    float3 color = saturate(lookedUp(pixel, table, numbers.samples, shaper, numbers.shapes));
     // In whole steps, as the core hands it on. In the dark one step of Display P3 is many of sRGB.
     if (numbers.isWide)
         color = saturate(encode(saturate(numbers.toSrgb * decode(round(color * 255.0) / 255.0))));

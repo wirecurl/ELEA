@@ -22,6 +22,24 @@ nonisolated struct DevelopTests {
         }
     }
 
+    @Test(arguments: SampleSettings.lit)
+    func `draws from the light behind a photo as the core does`(_ sample: SampleSettings) async throws {
+        for isWide in [false, true] {
+            // Of half its size, as the server has it behind a large one.
+            let negative = Negative.of(picture: .scene, isWide: isWide).lit(codes: Picture.scene.halved)
+            let drawn = try await developer.picture(of: sample.scene(of: negative, by: developer))
+            let core = negative.drawnAs(edit: sample.edit)
+            let gap = try Gap(between: drawn, and: core)
+            // At the edge of sRGB a step of Display P3, which a hair decides, is up to seven of a channel.
+            let isClose = gap.most <= 3 || isWide && gap.beyond < 0.0001
+            #expect(gap.mean < 0.35 && isClose, "\(sample.name)\(isWide ? " wide" : ""): \(gap)")
+            guard !sample.adjustments.isEmpty else { continue }
+            var plain = sample
+            plain.isLit = false
+            #expect(try Gap(between: negative.drawnAs(edit: plain.edit), and: core).mean > 1, "\(sample.name) is another from the picture")
+        }
+    }
+
     @Test func `beside a smaller picture there is nothing`() async throws {
         let scene = try await SampleSettings(name: "plain", adjustments: "")
             .scene(of: Negative.of(picture: .colours, isWide: false), by: developer)

@@ -125,7 +125,7 @@ struct CloseUpTests {
 
     private func show(_ place: CGRect = place) async throws {
         preview.stage = Self.stage
-        try await settled { preview.scene?.look.development.size == 65 }
+        try await settled { preview.scene?.look.development.table.size == 65 }
         preview.look(at: place)
     }
 
@@ -143,6 +143,21 @@ struct CloseUpTests {
         try await show()
         try await settled { preview.scene?.closeUp != nil }
         let core = Negative.of(picture: .scene, isWide: false).drawnAs(edit: Self.edit)
+        let gap = try Gap(between: seen(drawn), and: core.part(PixelArea(left: 100, top: 60, right: 460, bottom: 420)))
+        #expect(gap.mean < 0.35 && gap.most <= 3, "\(gap)")
+    }
+
+    @Test func `its pixels are drawn from the light of the sensor where the edit starts from that`() async throws {
+        let edit = SampleSettings(name: "warm", adjustments: #""temperature":60,"exposure":-1,"process":2"#, isLit: true).edit
+        let codes = Picture.scene.halved
+        editor.change {
+            $0.edit = edit
+            $0.negative = Negative.of(picture: Picture.scene.halved, isWide: false).lit(codes: codes)
+            $0.files = [.file(bytes: file)]
+        }
+        try await show()
+        try await settled { preview.scene?.closeUp != nil && preview.scene?.look.development.relight?.size == 65 }
+        let core = Negative.of(picture: .scene, isWide: false).lit(codes: codes).drawnAs(edit: edit)
         let gap = try Gap(between: seen(drawn), and: core.part(PixelArea(left: 100, top: 60, right: 460, bottom: 420)))
         #expect(gap.mean < 0.35 && gap.most <= 3, "\(gap)")
     }
@@ -361,7 +376,7 @@ nonisolated extension Picture {
     }
 
     /// Each pixel the mean of four.
-    fileprivate var halved: Picture { mean(width: Int(width) / 2, height: Int(height) / 2, step: 2, reach: 2) }
+    var halved: Picture { mean(width: Int(width) / 2, height: Int(height) / 2, step: 2, reach: 2) }
 
     /// Without what is finer than every other pixel can show.
     fileprivate var smoothed: Picture { mean(width: Int(width), height: Int(height), step: 1, reach: 6) }

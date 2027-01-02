@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use elea_library::{Amounts, Base, Darkroom, Editor, Library, Settings, Subjects, WideRoom};
-use elea_protocol::{Adjustments, Grain, MAX_AMOUNT};
+use elea_library::{Amounts, Base, Darkroom, Editor, Library, LightBehind, Settings, Subjects, WideRoom};
+use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, PhotoEdit};
 
 use super::Edited;
 use super::close_up::Refinement;
@@ -18,13 +18,21 @@ pub enum EditLock {
     NotYet,
     /// The look of the edit is not kept here and cannot be fetched now.
     LookAway,
+    /// The same for the light on the sensor that the edit starts from.
+    LightAway,
 }
 
 /// What comes of opening a photo to edit it.
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum Opening {
-    Ready { editor: Arc<PhotoEditor> },
-    Locked { lock: EditLock },
+    Ready {
+        editor: Arc<PhotoEditor>,
+    },
+    Locked {
+        lock: EditLock,
+    },
+    /// The server is making the light that the edit starts from: it can be asked for again in a moment.
+    Making,
 }
 
 /// What an editor shows now and what can be done with it.
@@ -99,7 +107,7 @@ fn lock_of(edit: &Settings) -> Option<EditLock> {
     if !edit.is_all_known(Subjects::All) {
         return Some(EditLock::Later);
     }
-    let is_drawn = edit.masks().is_empty() && edit.retouching().is_empty() && edit.base() == Base::Picture;
+    let is_drawn = edit.masks().is_empty() && edit.retouching().is_empty();
     (!is_drawn).then_some(EditLock::NotYet)
 }
 
@@ -112,18 +120,23 @@ pub(super) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Engine {
     /// Opens a photo to be edited, or says why it does not open here.
     pub fn open_editor(&self, key: i64) -> Result<Opening, Problem> {
-        let (editor, room) = loop {
+        let opened = loop {
             let edit = self.ask(|library| library.shown_state(key))?;
             if let Some(lock) = edit.as_ref().and_then(lock_of) {
                 return Ok(Opening::Locked { lock });
             }
             let opened = self.ask(|library| Ok((library.editor(key)?, library.darkroom(key)?)));
+            let opened = opened.map(|(editor, room)| self.lit(key, editor, room));
             // Pictures may have been fetched for that, and another device may have edited the photo in the meantime.
             if self.ask(|library| library.shown_state(key))? == edit {
                 break opened?;
             }
         };
-        if !self.library.development(&room, Base::Picture, editor.adjustments(), &[], false).complete {
+        let (editor, room) = match opened {
+            Ok(opened) => opened,
+            Err(instead) => return Ok(instead),
+        };
+        if !self.library.development(&room, editor.base(), editor.adjustments(), &[], false).complete {
             return Ok(Opening::Locked { lock: EditLock::LookAway });
         }
         let negative = Arc::new(Negative::new(Arc::new(room)));
@@ -131,6 +144,28 @@ impl Engine {
         let (editor, negative) = (Mutex::new(editor), Mutex::new(negative));
         let editor = PhotoEditor { library, key, editor, negative, making: Mutex::default(), seated: Mutex::default() };
         Ok(Opening::Ready { editor: Arc::new(editor) })
+    }
+}
+
+impl Engine {
+    /// With the light behind the photo if the edit starts from it, or what comes of opening the photo without.
+    fn lit(&self, key: i64, mut editor: Editor, room: Darkroom) -> Result<(Editor, Darkroom), Opening> {
+        if editor.base() == Base::Picture {
+            return Ok((editor, room));
+        }
+        let kept = self.library.kept_light(key).map(LightBehind::Ready);
+        match kept.unwrap_or_else(|| self.library.light_behind(key, false)) {
+            LightBehind::Ready(light) => {
+                editor.start_from_light();
+                Ok((editor, room.lit(Some(light))))
+            }
+            LightBehind::Refused => {
+                editor.leave_light();
+                Ok((editor, room))
+            }
+            LightBehind::Making => Err(Opening::Making),
+            LightBehind::Same | LightBehind::Unknown => Err(Opening::Locked { lock: EditLock::LightAway }),
+        }
     }
 }
 
@@ -200,17 +235,14 @@ impl PhotoEditor {
 
     /// The edit as it is now, coarsely unless `is_fine`, which takes several times as long.
     pub fn drawing(&self, is_fine: bool) -> Drawing {
-        let (edit, adjustments) = {
-            let editor = lock(&self.editor);
-            (editor.geometry(), editor.adjustments().clone())
-        };
-        self.drawn(&edit, &adjustments, is_fine)
+        let editor = lock(&self.editor).clone();
+        self.drawn(&editor.geometry(), editor.base(), editor.adjustments(), is_fine)
     }
 
     /// What of the edit shows while the user compares: how the photo lies, without light and colour.
     pub fn plain_drawing(&self) -> Drawing {
         let edit = lock(&self.editor).geometry();
-        self.drawn(&edit, &Adjustments::default(), true)
+        self.drawn(&edit, Base::Picture, &Adjustments::default(), true)
     }
 
     /// The grain of a picture of this size at its strongest, four bytes a pixel, of which the first two count: 256th parts
@@ -234,21 +266,23 @@ impl PhotoEditor {
         Amounts::from(lock(&self.editor).adjustments())
     }
 
-    /// Goes on with the photo of `room`.
+    /// Goes on with the photo of `room`, and with the light there is behind it.
     fn hold(&self, room: &Darkroom, amounts: Amounts) -> Arc<Negative> {
-        let negative = Arc::new(Negative::new(Arc::new(room.redone(room.retouching(), amounts))));
-        *lock(&self.negative) = Arc::clone(&negative);
+        let room = room.redone(room.retouching(), amounts);
+        let mut held = lock(&self.negative);
+        let negative = Arc::new(Negative::new(Arc::new(room.lit(held.room.light().cloned()))));
+        *held = Arc::clone(&negative);
         negative
     }
 
     #[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
-    fn drawn(&self, edit: &elea_protocol::PhotoEdit, adjustments: &Adjustments, is_fine: bool) -> Drawing {
+    fn drawn(&self, edit: &PhotoEdit, base: Base, adjustments: &Adjustments, is_fine: bool) -> Drawing {
         let room = Arc::clone(&lock(&self.negative).room);
         let picture = room.picture();
         let framing = Framing::of(edit, (picture.width, picture.height));
         let Grain { amount, size, roughness } = adjustments.grain;
         Drawing {
-            development: (&self.library.development(&room, Base::Picture, adjustments, &[], is_fine)).into(),
+            development: (&self.library.development(&room, base, adjustments, &[], is_fine)).into(),
             corners: corners(&adjustments.vignette, framing.width, framing.height),
             framing,
             grain: (amount > 0.0).then_some(GrainShape { size, roughness }),
@@ -261,7 +295,6 @@ impl PhotoEditor {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::PhotoEdit;
     use serde_json::{Value, json};
 
     use super::*;
@@ -284,6 +317,7 @@ mod tests {
             json!({ "adjustments": { "exposure": 1, "temperature": 10 } }),
             json!({ "adjustments": detail }),
             json!({ "adjustments": finish }),
+            json!({ "raw": elea_protocol::RAW_PROCESS, "adjustments": { "exposure": -1, "process": 2 } }),
         ] {
             assert_eq!(lock_with(&further), None, "{further}");
         }
@@ -305,7 +339,6 @@ mod tests {
             json!({ "masks": [found("everyone")] }),
             json!({ "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }] }),
             json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2 }] }),
-            json!({ "raw": elea_protocol::RAW_PROCESS, "adjustments": { "exposure": 1, "process": 2 } }),
         ] {
             assert_eq!(lock_with(&further), Some(EditLock::NotYet), "{further}");
         }

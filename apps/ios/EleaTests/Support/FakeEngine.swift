@@ -48,6 +48,8 @@ nonisolated final class FakeEngine: EngineProtocol {
         var edits: [Int64: EditStatus] = [:]
         /// What comes of opening a photo in the editor.
         var openings: [Int64: Opening] = [:]
+        /// How often the server is not ready for them yet.
+        var makings = 0
         var looks = LookOffers(offers: [], later: 0)
         /// Of the page to sign in on; the sign-in waits until it is cancelled.
         var page: String?
@@ -242,6 +244,10 @@ nonisolated final class FakeEngine: EngineProtocol {
 
     func openEditor(key: Int64) throws -> Opening {
         try fail()
+        if now.makings > 0 {
+            change { $0.makings -= 1 }
+            return .making
+        }
         guard let opening = now.openings[key] else { throw Problem.Unreachable }
         return opening
     }

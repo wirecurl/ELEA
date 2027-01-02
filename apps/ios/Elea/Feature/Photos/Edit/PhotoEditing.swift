@@ -22,22 +22,32 @@ final class PhotoEditing {
     /// Pixels along each side of the picture of a look.
     @ObservationIgnored private let side: UInt32
 
-    init(_ photo: Photo, session: Session, side: UInt32) {
+    /// How long the server has for what it is making before it is asked again, and how often it is.
+    @ObservationIgnored private let pause: Duration
+    private static let patience = 20
+
+    init(_ photo: Photo, session: Session, side: UInt32, pause: Duration = .seconds(1)) {
         self.photo = photo
         self.session = session
         self.side = side
+        self.pause = pause
     }
 
     func open() async {
         if case .ready = state { return }
         state = .opening
         do throws(Problem) {
-            switch try await session.openEditor(of: photo.key) {
-            case .locked(let lock): state = .locked(lock)
-            case .ready(let editor):
-                guard let developer = try? Developer.shared else { return state = .undrawn }
-                state = .ready(EditDesk(editor, session: session, developer: developer, side: side))
+            for _ in 0..<Self.patience {
+                switch try await session.openEditor(of: photo.key) {
+                case .making:
+                    guard (try? await Task.sleep(for: pause)) != nil else { return }
+                case .locked(let lock): return state = .locked(lock)
+                case .ready(let editor):
+                    guard let developer = try? Developer.shared else { return state = .undrawn }
+                    return state = .ready(EditDesk(editor, session: session, developer: developer, side: side))
+                }
             }
+            state = .locked(.lightAway)
         } catch {
             state = .failed(error)
         }

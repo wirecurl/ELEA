@@ -76,7 +76,7 @@ fn making() -> ResponseTemplate {
 fn opened(app: &App) -> Arc<PhotoEditor> {
     match app.engine.open_editor(only_photo(app)).expect("an answer") {
         Opening::Ready { editor } => editor,
-        Opening::Locked { lock } => panic!("{lock:?}"),
+        instead => panic!("{instead:?}"),
     }
 }
 
@@ -84,6 +84,7 @@ fn lock_in(app: &App) -> Option<EditLock> {
     match app.engine.open_editor(only_photo(app)).expect("an answer") {
         Opening::Ready { .. } => None,
         Opening::Locked { lock } => Some(lock),
+        Opening::Making => panic!("nothing is made"),
     }
 }
 
@@ -92,8 +93,8 @@ fn a_photo_that_cannot_be_edited_here_says_why() {
     let mask = json!({ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": 1 } });
     for (further, lock) in [
         (json!({ "masks": [mask] }), EditLock::NotYet),
-        // Another app made it from the sensor data of the file.
-        (json!({ "raw": 1, "adjustments": { "temperature": 30 } }), EditLock::NotYet),
+        // Another app made it from the sensor data of a file that is not there any more.
+        (json!({ "raw": 1, "adjustments": { "temperature": 30 } }), EditLock::LightAway),
         (json!({ "adjustments": { "haze": 3 } }), EditLock::Later),
         (json!({ "adjustments": { "contrast": { "low": 5 } } }), EditLock::Later),
         // The server of the test has no table of it.
@@ -783,10 +784,10 @@ fn a_drawing_tells_all_of_an_edit() {
     let server = with_pictures(&json!({ "adjustments": adjustments, "crop": crop }));
     let app = refreshed(&server);
     let editor = opened(&app);
-    assert_eq!(editor.drawing(false).development.size, 33, "while something moves");
+    assert_eq!(editor.drawing(false).development.table.size, 33, "while something moves");
     let drawing = editor.drawing(true);
-    let Development { size, exposure, clarity, even_light, .. } = drawing.development;
-    assert_eq!((size, exposure, clarity, even_light), (65, 1.0, 0.5, 0.0));
+    let Development { table, exposure, clarity, even_light, .. } = drawing.development;
+    assert_eq!((table.size, exposure, clarity, even_light), (65, 1.0, 0.5, 0.0));
     assert_eq!((drawing.framing.width, drawing.framing.height), (4, 4), "half of eight by four");
     assert!(drawing.corners.is_some_and(|corners| corners.depth > 0.0));
     let shape = GrainShape { size: 60.0, roughness: 50.0 };
@@ -815,6 +816,81 @@ fn a_photo_gets_all_its_colours_when_the_server_has_them() {
     assert_eq!((editor.widen(), editor.negative().is_wide()), (Widening::Widened, true));
     assert_eq!(editor.widen(), Widening::Done);
     assert!(!editor.drawing(false).needs_negative, "it is as sharp as the edit wants");
+}
+
+/// The server with a photo whose file came with a RAW, edited from the light on the sensor.
+fn with_raw(adjustments: &Value) -> Server {
+    let mut photo = photo_with(&edit(&json!({ "raw": 1, "adjustments": adjustments }), "ready"));
+    let mut raw = photo["resources"][0].clone();
+    (raw["id"], raw["cameraRaw"]) = (json!("0197a5f2-7c1b-7000-8000-000000000009"), json!(true));
+    (photo["takenByContributor"], photo["traits"]) = (json!(true), json!({}));
+    photo["resources"].as_array_mut().expect("resources").push(raw);
+    let server = with_pictures(&json!({}));
+    let info =
+        json!({ "version": "0.9.0", "needsSetup": false, "passkeys": true, "editing": elea_protocol::RAW_SINCE });
+    for (address, answer) in [("server", info), ("sync", synced(&photo, &[], &[]))] {
+        let answer = ResponseTemplate::new(200).set_body_json(answer);
+        let given = Mock::given(path(format!("/api/{address}"))).respond_with(answer).with_priority(1);
+        server.runtime.block_on(given.mount(&server.mock));
+    }
+    server.answers("GET", &format!("{}/picture", light()), drawn([60; 3]));
+    server
+}
+
+fn light() -> String {
+    format!("/api/assets/{PHOTO}/sensor-light")
+}
+
+/// How the camera of the cases of the core makes its pictures.
+fn rendered() -> ResponseTemplate {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../color/raw-cases.json");
+    let cases: Value = serde_json::from_str(&std::fs::read_to_string(file).expect("the cases")).expect("cases");
+    let told = json!({ "state": "ready", "process": 1, "rendering": cases["rendering"] });
+    ResponseTemplate::new(200).set_body_json(told)
+}
+
+#[test]
+fn an_edit_from_the_light_of_the_sensor_opens_with_that_alone() {
+    let server = with_raw(&json!({ "temperature": 40, "exposure": -1, "process": 2, "sharpness": { "amount": 40 } }));
+    let app = refreshed(&server);
+    answers_once(&server, &light(), ResponseTemplate::new(503));
+    assert_eq!(lock_in(&app), Some(EditLock::LightAway), "nobody can say whether there is light");
+    answers_once(&server, &light(), making());
+    assert!(matches!(app.engine.open_editor(only_photo(&app)), Ok(Opening::Making)));
+    answers_once(&server, &light(), rendered());
+
+    for from in ["the server", "what is kept"] {
+        let editor = opened(&app);
+        assert!(!editor.state().is_changed, "{from}");
+        let development = editor.drawing(true).development;
+        let relight = development.relight.expect("a change of the light");
+        assert!(development.is_lit && relight.size == 65 && relight != development.table, "{from}");
+        let codes = editor.negative().codes().expect("the light");
+        assert_eq!((codes.width, codes.height), (8, 4), "{from}");
+
+        editor.set_amount(Amount::Sharpness, 80.0);
+        editor.let_go();
+        assert_eq!(editor.negative().codes(), Some(codes.clone()), "behind a sharper photo");
+        server.answers("GET", &format!("/api/assets/{PHOTO}/unedited/preview"), drawn([90; 3]));
+        editor.widen();
+        assert!(editor.negative().is_wide() && editor.negative().codes() == Some(codes), "and behind a wider one");
+        assert!(editor.drawing(false).development.is_lit && !editor.plain_drawing().development.is_lit);
+    }
+}
+
+#[test]
+fn an_edit_from_light_that_is_of_no_use_goes_on_from_the_picture() {
+    let server = with_raw(&json!({ "temperature": 40 }));
+    let app = refreshed(&server);
+    let refused = ResponseTemplate::new(200).set_body_json(json!({ "state": "refused", "reason": "unlike" }));
+    server.answers("GET", &light(), refused);
+    let editor = opened(&app);
+    assert!(editor.negative().codes().is_none() && !editor.drawing(true).development.is_lit);
+    assert!(editor.amount(Amount::Temperature) > 40.0, "its steps are shorter there");
+    editor.set_amount(Amount::Contrast, 10.0);
+    editor.save().expect("saved");
+    let saved = json!(app.engine.library.shown_state(only_photo(&app)).expect("the edit"));
+    assert!(saved.get("raw").is_none(), "{saved}");
 }
 
 #[test]
