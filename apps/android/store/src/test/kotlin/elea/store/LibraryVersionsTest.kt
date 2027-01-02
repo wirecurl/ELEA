@@ -4,6 +4,9 @@ import elea.core.ApiClient
 import elea.core.ApiException
 import elea.core.Area
 import elea.core.PhotoEdit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -26,6 +29,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 
@@ -34,7 +38,9 @@ class LibraryVersionsTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val cache by lazy { folder.newFolder() }
+    @get:Rule
+    val others = TemporaryFolder()
+
     private val server = MockWebServer()
 
     /** The level of editing the server tells. */
@@ -107,11 +113,17 @@ class LibraryVersionsTest {
         .body("""{"error":"$code","message":""}""")
         .build()
 
-    private fun test(block: suspend (Library) -> Unit) =
-        runBlocking {
-            val api = ApiClient(OkHttpClient(), server.url("/"), "secret")
-            Library.open(folder.root, cache, ME, api, WritingPainter).use { withTimeout(20.seconds) { block(it) } }
+    private fun test(block: suspend (Library) -> Unit) = runBlocking { start(folder.root, block) }
+
+    private suspend fun start(
+        files: File,
+        block: suspend (Library) -> Unit,
+    ) {
+        val api = ApiClient(OkHttpClient(), server.url("/"), "secret")
+        Library.open(files, files.resolve("cache"), ME, api, WritingPainter).use {
+            withTimeout(20.seconds) { block(it) }
         }
+    }
 
     private suspend fun Library.key() = timeline(TimelineView.LIBRARY).first().key(0)
 
@@ -148,6 +160,21 @@ class LibraryVersionsTest {
                 ),
                 told.distinct(),
             )
+        }
+    }
+
+    @Test
+    fun `an edit that waited goes out at every start`() {
+        commands = { refusal(503, "unavailable") }
+        test { library ->
+            library.refresh()
+            library.edit(EditChange.Set(turned, "{}"), longArrayOf(library.key()))
+        }
+        commands = { answer("{}") }
+        // Many at once, since what one needs to send was missing only now and then.
+        val phones = List(60) { others.newFolder().also { folder.root.copyRecursively(it, overwrite = true) } }
+        runBlocking(Dispatchers.IO) {
+            phones.map { async { start(it) { library -> library.settle() } } }.awaitAll()
         }
     }
 

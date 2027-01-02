@@ -221,12 +221,6 @@ public class Library private constructor(
             }
         }
 
-    init {
-        scope.launch { send() }
-        scope.launch { pictures.dropGone() }
-        scope.launch { for (wanted in outdated) readOutdated() }
-    }
-
     /** What [view] shows of [scope], as far as it is about the [subject], and again whenever that may have changed. */
     public fun timeline(
         view: TimelineView,
@@ -2065,6 +2059,13 @@ public class Library private constructor(
         }
     }
 
+    /** Not in the constructor, where what this needs may not be there yet. */
+    private fun start() {
+        scope.launch { send() }
+        scope.launch { pictures.dropGone() }
+        scope.launch { for (wanted in outdated) readOutdated() }
+    }
+
     /** Stops everything. The files stay for the next time the user is signed in. */
     override fun close() {
         scope.cancel()
@@ -2106,6 +2107,7 @@ public class Library private constructor(
                 val database = openDatabase(directory)
                 val media = MediaCache(directories(cache).resolve(name))
                 Library(userId, database, media, api, painter, directory, shares(cache).resolve(name))
+                    .also { it.start() }
             }
 
         private fun openDatabase(directory: File): Database {
