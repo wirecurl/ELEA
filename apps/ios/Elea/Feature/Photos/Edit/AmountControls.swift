@@ -50,13 +50,18 @@ struct AmountControls: View {
                 case .section(let section): controls(of: section)
                 case nil: EmptyView()
                 }
-                AmountChips(
-                    desk: desk,
-                    choices: amounts.map(EditChoice.amount) + part.sections.map(EditChoice.section),
-                    shown: shown
-                ) { chosen = $0 }
+                ChipRow(values: amounts.map(EditChoice.amount) + part.sections.map(EditChoice.section), chosen: shown) { choice in
+                    Chip(icon: nil, text: Text(verbatim: text(of: choice)), isSet: choice == shown) { chosen = choice }
+                }
             }
             .padding(.vertical, place == .low ? 0 : 8)
+        }
+    }
+
+    private func text(of choice: EditChoice) -> String {
+        switch choice {
+        case .section(let section): String(localized: section.name)
+        case .amount(let amount): desk.grip(of: amount).dial.chip(isOpen: choice == shown)
         }
     }
 
@@ -148,7 +153,7 @@ struct AmountControls: View {
 }
 
 /// What is not chosen in a list, with its value, or without one what leads on.
-private struct ListedChoice: View {
+struct ListedChoice: View {
     let name: LocalizedStringResource
     let value: Dial?
     let action: () -> Void
@@ -247,44 +252,30 @@ struct AmountSlider: View {
     private var number: some View { DialNumber(grip: grip) }
 }
 
-/// What there is to set, in a row to swipe through, and what is set already.
-private struct AmountChips: View {
-    let desk: EditDesk
-    let choices: [EditChoice]
-    let shown: EditChoice?
-    let onChoose: (EditChoice) -> Void
+/// Chips to choose one of some values by, in a row to swipe through.
+struct ChipRow<Value: Hashable>: View {
+    let values: [Value]
+    let chosen: Value?
+    @ViewBuilder let chip: (Value) -> Chip
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollViewReader { row in
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(choices, id: \.self) { choice in
-                        Chip(icon: nil, text: Text(verbatim: text(of: choice)), isSet: choice == shown) { onChoose(choice) }
-                    }
-                }
+                HStack(spacing: 8) { ForEach(values, id: \.self, content: chip) }
             }
             .contentMargins(.horizontal, Metrics.titleMargin, for: .scrollContent)
             .scrollIndicators(.hidden)
             .onAppear { show(in: row) }
-            .onChange(of: shown) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { show(in: row) } }
+            .onChange(of: chosen) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { show(in: row) } }
+            // Others before it push it on.
+            .onChange(of: values) { show(in: row) }
         }
     }
 
     /// In the middle, for the chip that was open may get its value and push this one on.
     private func show(in row: ScrollViewProxy) {
         // Unwrapped: an optional is another identity, which no chip has.
-        if let shown { row.scrollTo(shown, anchor: .center) }
-    }
-
-    /// Without the value of the one that shows: it stands above, and here would move the others while it changes.
-    private func text(of choice: EditChoice) -> String {
-        switch choice {
-        case .section(let section): return String(localized: section.name)
-        case .amount(let amount):
-            let dial = desk.grip(of: amount).dial
-            let name = String(localized: dial.name)
-            return choice == shown || dial.isNeutral ? name : "\(name) \(dial.told)"
-        }
+        if let chosen { row.scrollTo(chosen, anchor: .center) }
     }
 }

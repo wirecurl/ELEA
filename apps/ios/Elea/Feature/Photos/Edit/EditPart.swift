@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What can be changed of a photo, each with its own controls.
 nonisolated enum EditPart: TabPlace, CaseIterable {
-    case looks, crop, light, colour, detail
+    case looks, crop, light, colour, detail, masks
 
     var title: LocalizedStringResource {
         switch self {
@@ -12,6 +12,7 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
         case .light: .editLight
         case .colour: .editColour
         case .detail: .editDetail
+        case .masks: .editMasks
         }
     }
 
@@ -22,6 +23,7 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
         case .light: .lucideSun
         case .colour: .lucidePalette
         case .detail: .lucideSparkles
+        case .masks: .lucideCircleDashed
         }
     }
 
@@ -30,7 +32,7 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
     /// The numbers it sets, in the order they are usually set.
     var amounts: [Amount] {
         switch self {
-        case .looks: []
+        case .looks, .masks: []
         case .crop: [.straighten, .vertical, .horizontal]
         case .light: [.exposure, .contrast, .highlights, .shadows, .whites, .blacks, .evenLight]
         case .colour: [.temperature, .tint, .vibrance, .saturation]
@@ -41,7 +43,7 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
     /// What it sets in another way.
     var sections: [EditSection] {
         switch self {
-        case .looks, .crop, .detail: []
+        case .looks, .crop, .detail, .masks: []
         case .light: [.curves]
         case .colour: [.ranges, .grading]
         }

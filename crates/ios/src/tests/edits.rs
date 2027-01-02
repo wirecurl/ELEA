@@ -142,6 +142,190 @@ fn masks_are_drawn_with_the_light_and_colour_of_the_photo() {
     assert_eq!(red.halves.len(), (red.width * red.height * 8) as usize);
 }
 
+/// The photo of 400 x 200 with such an edit, open.
+fn opened_with(further: &Value) -> Arc<PhotoEditor> {
+    opened(&refreshed(&with_pictures(further)))
+}
+
+fn handle(editor: &PhotoEditor, index: u32, grip: MaskGrip) -> [f64; 2] {
+    let outline = editor.mask_outline(index, 0).expect("a shape");
+    let MaskPoint { x, y } = outline.handles.iter().find(|handle| handle.grip == grip).expect("a handle").at;
+    [x, y]
+}
+
+fn assert_at(editor: &PhotoEditor, grip: MaskGrip, expected: [f64; 2]) {
+    let at = handle(editor, 0, grip);
+    assert!(at.iter().zip(expected).all(|(one, other)| (one - other).abs() < 1e-3), "{grip:?}: {at:?}, {expected:?}");
+}
+
+#[test]
+fn a_mask_is_made_changed_copied_and_removed_step_by_step() {
+    let editor = opened_with(&json!({}));
+    assert_eq!(editor.masks(), MaskList { masks: Vec::new(), limit: None });
+    assert_eq!((editor.add_mask(NewMask::Gradient), editor.add_mask(NewMask::Circle)), (Some(0), Some(1)));
+    let all = editor.masks().masks;
+    assert_eq!([all[0].kind, all[1].kind], [MaskKind::Gradient, MaskKind::Circle]);
+    assert_eq!((all[0].circle, all[1].circle), (None, Some(MaskCircle { feather: 50.0, angle: 0.0 })));
+    assert!(!editor.state().has_colour && editor.state().is_changed);
+    assert!(mask_amounts().iter().all(|amount| all[1].amounts[amount] == 0.0));
+
+    for value in [10.0, 30.0] {
+        editor.set_mask_feather(1, value);
+    }
+    editor.let_go();
+    for value in [1.0, 99.0] {
+        editor.set_mask_amount(1, Amount::Exposure, value);
+    }
+    editor.let_go();
+    editor.set_mask_amount(1, Amount::Straighten, 5.0);
+    editor.set_mask_amount(1, Amount::Vignette, 5.0);
+    let changed = editor.masks().masks.remove(1);
+    assert_eq!(changed.amounts[&Amount::Exposure], scale_of(Amount::Exposure).greatest);
+    assert_eq!(changed.circle.map(|circle| circle.feather), Some(30.0));
+
+    editor.invert_mask(1);
+    assert_eq!(editor.copy_mask(1), Some(2));
+    let all = editor.masks().masks;
+    assert!(all[1].is_inverted && all[2] == MaskState { number: 2, ..all[1].clone() });
+    editor.remove_mask(0);
+    assert_eq!(editor.masks().masks.len(), 2);
+    for _ in 0..4 {
+        editor.undo();
+    }
+    assert_eq!(editor.masks().masks[1].amounts[&Amount::Exposure], 0.0, "all of the slider was one step");
+    assert_eq!(editor.masks().masks[1].circle.map(|circle| circle.feather), Some(30.0));
+}
+
+#[test]
+fn there_is_an_end_to_masks_and_to_their_shapes() {
+    let editor = opened_with(&json!({}));
+    for index in 0..8 {
+        assert_eq!((editor.masks().limit, editor.add_mask(NewMask::Circle)), (None, Some(index)));
+    }
+    assert_eq!(editor.masks().limit, Some(MaskLimit::Masks { most: 8 }));
+    assert!(editor.masks().masks.iter().all(|mask| !mask.can_copy));
+    assert_eq!((editor.add_mask(NewMask::Circle), editor.copy_mask(0)), (None, None));
+
+    let shape = json!({ "gradient": { "from": [0, 0], "to": [0, 1] } });
+    let large = json!({ "gradient": { "from": [0, 0], "to": [1, 0] }, "parts": vec![shape; 7] });
+    let small = json!({ "gradient": { "from": [0, 0], "to": [1, 0] } });
+    let editor = opened_with(&json!({ "masks": [large, large, small] }));
+    let all = editor.masks();
+    assert_eq!((all.limit, all.masks[0].shapes), (None, 8));
+    assert!(!all.masks[0].can_copy && all.masks[2].can_copy);
+    assert_eq!(editor.copy_mask(0), None, "24 is the most of them");
+    for _ in 0..5 {
+        editor.add_mask(NewMask::Circle).expect("room");
+    }
+    assert_eq!(editor.masks().limit, Some(MaskLimit::Masks { most: 8 }));
+    let editor = opened_with(&json!({ "masks": [large, large, large] }));
+    assert_eq!(editor.masks().limit, Some(MaskLimit::Shapes { most: 24 }));
+}
+
+#[test]
+fn a_mask_is_dragged_by_its_handles_where_the_crop_shows_it() {
+    let crop = json!({ "left": 0.5, "top": 0, "width": 0.5, "height": 1 });
+    for turns in 0..4 {
+        let editor = opened_with(&json!({ "crop": crop, "quarterTurns": turns, "mirrored": turns == 2 }));
+        editor.add_mask(NewMask::Circle);
+        assert_at(&editor, MaskGrip::Middle, [0.5, 0.5]);
+        editor.drag_mask(0, MaskGrip::Middle, 0.4, 0.6);
+        editor.drag_mask(0, MaskGrip::Middle, 0.25, 0.5);
+        assert_at(&editor, MaskGrip::Middle, [0.25, 0.5]);
+        editor.let_go();
+        editor.undo();
+        assert_at(&editor, MaskGrip::Middle, [0.5, 0.5]);
+
+        let [x, y] = handle(&editor, 0, MaskGrip::Right);
+        editor.drag_mask(0, MaskGrip::Right, 0.5 + (x - 0.5) * 1.5, 0.5 + (y - 0.5) * 1.5);
+        assert_at(&editor, MaskGrip::Right, [0.5 + (x - 0.5) * 1.5, 0.5 + (y - 0.5) * 1.5]);
+        assert_at(&editor, MaskGrip::Left, [0.5 - (x - 0.5) * 1.5, 0.5 - (y - 0.5) * 1.5]);
+        let before = handle(&editor, 0, MaskGrip::Bottom);
+        editor.drag_mask(0, MaskGrip::Edge, 0.5 + (x - 0.5) * 3.0, 0.5 + (y - 0.5) * 3.0);
+        assert_at(&editor, MaskGrip::Right, [0.5 + (x - 0.5) * 3.0, 0.5 + (y - 0.5) * 3.0]);
+        assert_at(&editor, MaskGrip::Bottom, before.map(|side| 0.5 + (side - 0.5) * 2.0));
+        editor.drag_mask(0, MaskGrip::Turn, 0.9, 0.5);
+        let [x, y] = handle(&editor, 0, MaskGrip::Turn);
+        assert!(x > 0.55 && (y - 0.5).abs() < 2e-3, "its top is to the right now: {x}, {y}");
+        editor.let_go();
+        let angle = |editor: &PhotoEditor| editor.masks().masks[0].circle.expect("a circle").angle;
+        let before = angle(&editor);
+        editor.turn_mask(0, 15.0);
+        assert_eq!((angle(&editor) - before).rem_euclid(360.0), 15.0);
+    }
+}
+
+#[test]
+fn a_gradient_has_lines_across_what_shows_of_the_photo() {
+    let editor = opened_with(&json!({ "straighten": 10, "perspective": { "vertical": 30, "horizontal": 0 } }));
+    editor.add_mask(NewMask::Gradient);
+    assert_at(&editor, MaskGrip::From, [0.5, 0.15]);
+    assert_at(&editor, MaskGrip::To, [0.5, 0.6]);
+    editor.drag_mask(0, MaskGrip::From, 0.2, 0.3);
+    editor.drag_mask(0, MaskGrip::To, 0.7, 0.9);
+    assert_at(&editor, MaskGrip::From, [0.2, 0.3]);
+    assert_at(&editor, MaskGrip::To, [0.7, 0.9]);
+    let MaskOutline { handles, lines, is_closed } = editor.mask_outline(0, 0).expect("an outline");
+    assert!(!is_closed && lines.len() == 3);
+    for (MaskHandle { at, .. }, line) in handles.iter().zip(&lines) {
+        let [from, to] = line[..] else { panic!("{line:?}") };
+        let off = (to.x - from.x) * (at.y - from.y) - (to.y - from.y) * (at.x - from.x);
+        assert!(off.abs() < 1e-3 * (to.x - from.x).hypot(to.y - from.y), "the line leads through the handle");
+        assert!([from, to].iter().all(|end| !(0.0..1.0).contains(&end.x) || !(0.0..1.0).contains(&end.y)));
+    }
+}
+
+#[test]
+fn what_is_painted_or_found_has_no_outline_and_stays_where_it_is() {
+    let strokes = json!([{ "radius": 0.1, "softness": 50, "points": [[0.5, 0.25]] }]);
+    let gradient = json!({ "gradient": { "from": [0, 0], "to": [0, 0.5] }, "subtracts": true });
+    let painted = json!({ "strokes": strokes, "parts": [gradient], "adjustments": { "exposure": 1 } });
+    let editor = opened_with(&json!({ "masks": [painted] }));
+    let before = editor.masks();
+    assert_eq!((before.masks[0].kind, before.masks[0].shapes), (MaskKind::Brush, 2));
+    assert!(editor.mask_outline(0, 0).is_none() && editor.mask_outline(0, 1).is_some());
+    assert!(editor.mask_outline(0, 2).is_none() && editor.mask_outline(1, 0).is_none());
+    editor.drag_mask(0, MaskGrip::Middle, 0.1, 0.1);
+    for act in [PhotoEditor::remove_mask, PhotoEditor::invert_mask] {
+        act(&editor, 1);
+    }
+    editor.set_mask_amount(1, Amount::Exposure, 1.0);
+    editor.turn_mask(1, 15.0);
+    assert_eq!((editor.masks(), editor.copy_mask(1), editor.mask_area(1)), (before, None, None));
+    assert!(!editor.state().is_changed);
+}
+
+/// How much of a mask is at a place.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "places among a few cells")]
+fn part_at(area: &MaskArea, x: f64, y: f64) -> u8 {
+    let cell = |part: f64, count: u32| (part * f64::from(count)) as usize;
+    area.bytes[cell(y, area.height) * area.width as usize + cell(x, area.width)]
+}
+
+#[test]
+fn the_area_of_a_mask_lies_as_the_crop_shows_it() {
+    let crop = json!({ "left": 0.5, "top": 0, "width": 0.5, "height": 0.5 });
+    for turns in 0..4 {
+        let editor = opened_with(&json!({ "crop": crop, "quarterTurns": turns }));
+        editor.add_mask(NewMask::Gradient);
+        editor.drag_mask(0, MaskGrip::From, 0.25, 0.5);
+        editor.drag_mask(0, MaskGrip::To, 0.75, 0.5);
+        let area = editor.mask_area(0).expect("an area");
+        let CropBox { width: across, height: down, .. } = editor.crop().crop;
+        assert_eq!(f64::from(area.width) / f64::from(area.height), across / down);
+        assert_eq!((area.width.max(area.height), area.bytes.len()), (1024, (area.width * area.height) as usize));
+        for y in [0.0, 0.5, 0.99] {
+            assert_eq!([0.1, 0.9].map(|x| part_at(&area, x, y)), [255, 0], "{turns} turns");
+            let middle = part_at(&area, 0.5, y);
+            assert!((120..=135).contains(&middle), "{turns} turns: {middle}");
+        }
+    }
+    let dark = json!({ "circle": { "centre": [0.5, 0.25], "radii": [0.1, 0.1], "angle": 0, "feather": 0 },
+        "brightness": { "low": 0, "high": 10 } });
+    let editor = opened_with(&json!({ "masks": [dark] }));
+    assert!(editor.mask_area(0).expect("an area").bytes.iter().all(|cell| *cell == 0), "nothing there is so dark");
+}
+
 #[test]
 fn what_another_device_did_while_a_photo_opened_counts() {
     let server = with_edited(&edit(&json!({}), "pending"));
@@ -559,6 +743,7 @@ fn what_an_older_server_does_not_draw_is_told_and_stays_in_the_edit() {
         assert!(grain.iter().all(|&amount| editor.draws(amount) == grains), "grain at {level}");
         assert!(refining.iter().all(|&amount| editor.draws(amount) == refines), "sharpness and noise at {level}");
         assert_eq!(editor.draws(Amount::Vertical), tilts);
+        assert_eq!(editor.draws_masks(), level >= 4, "masks at {level}");
         assert!([Amount::Exposure, Amount::Dehaze, Amount::Vignette].iter().all(|&amount| editor.draws(amount)));
     }
 

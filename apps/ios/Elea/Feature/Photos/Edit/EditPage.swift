@@ -12,6 +12,7 @@ struct EditPage: View {
     @State private var part = EditPart.looks
     @State private var chosen: [EditPart: EditChoice] = [:]
     @State private var sections: SectionTables
+    @State private var masking: Masking
     @State private var zoom: StageZoom
     @State private var isFull = false
     /// How the screen is turned for that, which waits while the photo is cropped.
@@ -29,6 +30,7 @@ struct EditPage: View {
         (self.desk, self.onClose) = (desk, onClose)
         _table = State(initialValue: CropTable(desk))
         _sections = State(initialValue: SectionTables(desk))
+        _masking = State(initialValue: Masking(desk))
         _zoom = State(initialValue: StageZoom(desk))
         _isAcross = State(initialValue: desk.crop.crop.width > desk.crop.crop.height)
     }
@@ -113,6 +115,7 @@ struct EditPage: View {
     private var isWide: Bool {
         switch part {
         case .looks, .crop: true
+        case .masks: false
         case .light, .colour, .detail: if case .section = chosen[part] { true } else { false }
         }
     }
@@ -138,6 +141,7 @@ struct EditPage: View {
         case .looks: LookControls(desk: desk, isGrid: place.isBeside) { isKeeping = true }
         case .crop: CropControls(desk: desk, table: table, isList: place.isBeside)
         case .light, .colour, .detail: AmountControls(desk: desk, part: part, tables: sections, place: place, chosen: $chosen[part])
+        case .masks: MaskControls(desk: desk, masking: masking, place: place)
         }
     }
 
@@ -146,12 +150,13 @@ struct EditPage: View {
         switch part {
         case .looks: desk.looks.laid?.isMixable == true ? desk.strength : nil
         case .crop: nil
+        case .masks: masking.grip
         case .light, .colour, .detail: if case .amount(let amount) = chosen[part] ?? part.first { desk.grip(of: amount) } else { nil }
         }
     }
 
     private func parts(isRail: Bool) -> some View {
-        TabPill(places: EditPart.allCases, selected: part, isRail: isRail) { next in
+        TabPill(places: desk.parts, selected: part, isRail: isRail) { next in
             withAnimation(motion) { part = next }
         }
     }
@@ -160,7 +165,9 @@ struct EditPage: View {
 
     private var stage: some View {
         CropStage(desk: desk, table: table, zoom: zoom, isCropping: part == .crop)
+            .overlay { if part == .masks, let place = zoom.shown { MaskStage(masking: masking, place: place) } }
             .overlay { touched }
+            .overlay { if part == .masks, let place = zoom.shown { MaskForReaders(masking: masking, place: place) } }
             .padding(.horizontal, isFull ? 0 : 8)
             .padding(.vertical, isFull ? 0 : 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -177,7 +184,15 @@ struct EditPage: View {
         if part == .crop {
             TouchSurface { CropRecognizer(table) }.accessibilityHidden(true)
         } else {
-            let touches = EditTouches(desk: desk, tools: sections.tools, grip: turned, zoom: zoom, onTurn: follow, motion: motion)
+            let touches = EditTouches(
+                desk: desk,
+                tools: sections.tools,
+                masking: part == .masks ? masking : nil,
+                grip: turned,
+                zoom: zoom,
+                onTurn: follow,
+                motion: motion
+            )
             TouchSurface {
                 StageRecognizer(touches)
             } update: {

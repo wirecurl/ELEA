@@ -4,6 +4,7 @@ mod crop;
 mod curve;
 mod editor;
 mod looks;
+mod masking;
 mod masks;
 mod negative;
 mod pick;
@@ -18,6 +19,10 @@ pub use editor::{
     Drawing, EditLock, EditMoment, EditState, GrainShape, Light, LightSearch, Opening, PhotoEditor, Widening,
 };
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
+pub use masking::{
+    MaskArea, MaskCircle, MaskGrip, MaskHandle, MaskKind, MaskLimit, MaskList, MaskOutline, MaskPoint, MaskState,
+    NewMask, mask_amounts,
+};
 pub use masks::{BrightnessLeft, Cells, Cover, Found, Layer, TintsLeft};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Table, Texels};
 pub use pick::Picking;

@@ -116,6 +116,7 @@ struct PhotoToolsTests {
         let touches = EditTouches(
             desk: desk,
             tools: tools,
+            masking: nil,
             grip: desk.grip(of: .contrast),
             zoom: StageZoom(desk),
             onTurn: { _ in },

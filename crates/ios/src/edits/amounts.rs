@@ -98,7 +98,7 @@ pub enum Amount {
     Horizontal,
 }
 
-enum Place {
+pub(super) enum Place {
     Colour(Setting),
     Straighten,
     Tilt(Tilt),

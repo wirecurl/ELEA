@@ -49,9 +49,57 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var crop = SampleSettings(name: "plain", adjustments: "").edit.crop(width: 4000, height: 3000)
         var reshapes: [String] = []
         var levelling = Levelling.changed
+        var drawsMasks = true
+        var masks: [FakeMask] = []
+        /// How many there can be.
+        var mostMasks = 8
         var saves = 0
         var problem: Problem?
         var presets: [String] = []
+    }
+
+    /// A mask in the middle of what shows: a circle as wide and high as half of that, or a gradient down a half.
+    struct FakeMask: Equatable {
+        var state: MaskState
+        var middle = CGPoint(x: 0.5, y: 0.5)
+
+        init(_ kind: MaskKind, number: UInt32 = 1, shapes: UInt32 = 1) {
+            state = MaskState(
+                kind: kind,
+                number: number,
+                isInverted: false,
+                shapes: shapes,
+                circle: kind == .circle ? MaskCircle(feather: 50, angle: 0) : nil,
+                amounts: [:],
+                canCopy: true
+            )
+        }
+
+        func outline(shape: UInt32) -> MaskOutline? {
+            func point(_ across: Double, _ down: Double) -> MaskPoint { MaskPoint(x: middle.x + across, y: middle.y + down) }
+            guard shape < state.shapes else { return nil }
+            switch state.kind {
+            case .circle:
+                let edge = (0..<72).map { Double($0) * .pi / 36 }
+                return MaskOutline(
+                    handles: [
+                        MaskHandle(grip: .middle, at: point(0, 0)), MaskHandle(grip: .left, at: point(-0.25, 0)),
+                        MaskHandle(grip: .right, at: point(0.25, 0)), MaskHandle(grip: .bottom, at: point(0, 0.25)),
+                        MaskHandle(grip: .turn, at: point(0, -0.25)),
+                    ],
+                    lines: [0.25, 0.125].map { radius in edge.map { point(radius * cos($0), radius * sin($0)) } },
+                    isClosed: true
+                )
+            case .gradient:
+                let downs = [0, -0.25, 0.25]
+                return MaskOutline(
+                    handles: zip([.middle, .from, .to], downs).map { MaskHandle(grip: $0, at: point(0, $1)) },
+                    lines: downs.map { [point(-2, $0), point(2, $0)] },
+                    isClosed: false
+                )
+            default: return nil
+            }
+        }
     }
 
     /// Holds up each fitting and each saving until it is signalled.
@@ -115,13 +163,14 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     }
 
     override func state() -> EditState { now.state }
-    override func moment() -> EditMoment { FakeMoment(now.amounts, now.crop, now.curves) }
+    override func moment() -> EditMoment { FakeMoment(now.amounts, now.crop, now.curves, now.masks) }
     override func returnTo(moment: EditMoment) {
         guard let moment = moment as? FakeMoment else { return }
         change {
             $0.amounts = moment.amounts
             $0.crop = moment.crop
             $0.curves = moment.curves
+            $0.masks = moment.masks
             $0.reshapes.append("back")
         }
     }
@@ -241,6 +290,38 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         }
     }
 
+    override func drawsMasks() -> Bool { now.drawsMasks }
+    override func masks() -> MaskList {
+        let now = now
+        let isFull = now.masks.count >= now.mostMasks
+        return MaskList(masks: now.masks.map(\.state), limit: isFull ? .masks(most: UInt32(now.mostMasks)) : nil)
+    }
+    override func addMask(new: NewMask) -> UInt32? { add(FakeMask(new == .circle ? .circle : .gradient)) }
+    override func copyMask(index: UInt32) -> UInt32? { add(now.masks[Int(index)]) }
+    private func add(_ mask: FakeMask) -> UInt32? {
+        guard now.masks.count < now.mostMasks else { return nil }
+        change { $0.masks.append(mask) }
+        return UInt32(now.masks.count - 1)
+    }
+    override func removeMask(index: UInt32) { change { $0.masks.remove(at: Int(index)) } }
+    override func invertMask(index: UInt32) { change { $0.masks[Int(index)].state.isInverted.toggle() } }
+    override func setMaskAmount(index: UInt32, amount: Amount, value: Double) {
+        change { $0.masks[Int(index)].state.amounts[amount] = value }
+    }
+    override func setMaskFeather(index: UInt32, feather: Double) { change { $0.masks[Int(index)].state.circle?.feather = feather } }
+    override func maskOutline(index: UInt32, shape: UInt32) -> MaskOutline? { now.masks[Int(index)].outline(shape: shape) }
+    override func dragMask(index: UInt32, grip: MaskGrip, x: Double, y: Double) {
+        change {
+            $0.reshapes.append("\(grip) to \((x * 100).rounded() / 100) \((y * 100).rounded() / 100)")
+            if grip == .middle { $0.masks[Int(index)].middle = CGPoint(x: x, y: y) }
+        }
+    }
+    override func turnMask(index: UInt32, degrees: Double) { change { $0.masks[Int(index)].state.circle?.angle += degrees } }
+    override func maskArea(index: UInt32) -> MaskArea? {
+        gate?.wait()
+        return MaskArea(width: 2, height: 1, bytes: Data([0, UInt8(index) + 1]))
+    }
+
     override func setStrength(strength: Double) {
         change {
             $0.strengths.append(strength)
@@ -301,9 +382,10 @@ nonisolated private final class FakeMoment: EditMoment, @unchecked Sendable {
     let amounts: [Amount: Double]
     let crop: CropState
     let curves: [Channel: [CurvePoint]]
+    let masks: [FakeEditor.FakeMask]
 
-    init(_ amounts: [Amount: Double], _ crop: CropState, _ curves: [Channel: [CurvePoint]]) {
-        (self.amounts, self.crop, self.curves) = (amounts, crop, curves)
+    init(_ amounts: [Amount: Double], _ crop: CropState, _ curves: [Channel: [CurvePoint]], _ masks: [FakeEditor.FakeMask]) {
+        (self.amounts, self.crop, self.curves, self.masks) = (amounts, crop, curves, masks)
         super.init(noHandle: NoHandle())
     }
 

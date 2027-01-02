@@ -73,6 +73,11 @@ final class EditDesk {
     private(set) var curves: ToneCurves
     /// What there is to set back.
     private(set) var changedSections: Set<EditSection> = []
+    private(set) var masks: MaskList
+    /// How often anything changed, for what is asked of the editor anew each time.
+    private(set) var changes = 0
+    /// What the server draws.
+    let parts: [EditPart]
     /// Nothing changes meanwhile, as it would not be saved with the rest.
     private(set) var isSaving = false {
         didSet {
@@ -102,7 +107,9 @@ final class EditDesk {
     init(_ editor: PhotoEditor, session: Session, developer: Developer, side: UInt32) {
         self.editor = editor
         self.session = session
-        (state, crop, curves) = (editor.state(), editor.crop(), ToneCurves(of: editor))
+        (state, crop, curves, masks) = (editor.state(), editor.crop(), ToneCurves(of: editor), editor.masks())
+        let drawsMasks = editor.drawsMasks()
+        parts = EditPart.allCases.filter { $0 != .masks || drawsMasks }
         undrawn = Set(EditPart.allAmounts.filter { !editor.draws(amount: $0) })
         preview = EditPreview(of: editor, by: developer)
         looks = Looks(for: editor, session: session, side: side)
@@ -245,6 +252,19 @@ final class EditDesk {
     /// Takes hold of the colour ranges that change what is at a place.
     func aim(_ part: ColourPart, at place: CGPoint) -> [ColourRange] { editor.aim(part: part, x: place.x, y: place.y) }
 
+    /// A shape of a mask in what the crop leaves of the photo; nil for what is only painted or found.
+    func outline(of mask: Int, shape: Int) -> MaskOutline? {
+        // Only that says when it is another one.
+        _ = changes
+        return editor.maskOutline(index: UInt32(mask), shape: UInt32(shape))
+    }
+
+    /// Where a mask is.
+    func area(of mask: Int) async -> MaskArea? {
+        let editor = editor
+        return (try? await blocking { editor.maskArea(index: UInt32(mask)) }) ?? nil
+    }
+
     func reset(_ section: EditSection) { step { $0.resetSection(section: section) } }
 
     /// The end of a drag.
@@ -259,7 +279,8 @@ final class EditDesk {
     }
 
     private func readState() {
-        (state, crop, curves) = (editor.state(), editor.crop(), ToneCurves(of: editor))
+        changes += 1
+        (state, crop, curves, masks) = (editor.state(), editor.crop(), ToneCurves(of: editor), editor.masks())
         changedSections = Set(EditPart.allCases.flatMap(\.sections).filter { editor.hasSection(section: $0) })
         for amount in EditPart.allAmounts { amounts[amount] = editor.amount(amount: amount) }
     }

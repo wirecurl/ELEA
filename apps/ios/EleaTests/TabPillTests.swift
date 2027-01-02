@@ -10,10 +10,11 @@ struct TabPillTests {
         return UIHostingController(rootView: pill).sizeThatFits(in: CGSize(width: room, height: 200)).width
     }
 
+    /// A small iPhone that shows all in large has 320 points.
     @Test(arguments: EditPart.allCases)
     func `the open tab goes without its name where there is no room for it`(_ open: EditPart) {
-        let (narrow, wide) = (width(of: open, in: 290), width(of: open, in: 700))
-        #expect(narrow <= 290 && wide > 290, "\(narrow) \(wide)")
+        let (narrow, wide) = (width(of: open, in: 300), width(of: open, in: 700))
+        #expect(narrow <= 300 && wide > 300, "\(narrow) \(wide)")
     }
 
     @Test func `beside something the tabs stand below each other, all as wide as an icon`() {

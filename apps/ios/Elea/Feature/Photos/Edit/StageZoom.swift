@@ -103,11 +103,10 @@ final class StageZoom {
     var isEnlarged: Bool { scale > 1 }
 
     /// Where on the stage the photo is; nil while it fits.
-    var place: CGRect? {
-        guard let room else { return nil }
-        let zoom = room.clamped(wanted)
-        return zoom.scale == 1 ? nil : room.place(of: zoom)
-    }
+    var place: CGRect? { isEnlarged ? shown : nil }
+
+    /// The same, also while it fits; nil where there is no room.
+    var shown: CGRect? { room.map { $0.place(of: $0.clamped(wanted)) } }
 
     func follow(_ pinch: Pinch) { change { $0.moved($0.enlarged($1, by: pinch.factor, at: pinch.centre), by: pinch.distance) } }
 

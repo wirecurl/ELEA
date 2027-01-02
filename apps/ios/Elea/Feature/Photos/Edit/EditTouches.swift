@@ -6,6 +6,8 @@ import SwiftUI
 struct EditTouches: StageTouches {
     let desk: EditDesk
     let tools: PhotoTools
+    /// Nil while its controls do not show.
+    let masking: Masking?
     /// Nil while the controls have no number.
     let grip: DialGrip?
     let zoom: StageZoom
@@ -20,6 +22,11 @@ struct EditTouches: StageTouches {
     func stroke(at point: CGPoint) -> Stroke? {
         if tools.tool == .ranges {
             return place(at: point).flatMap { tools.stroke(at: $0, onTick: Self.feel) }.flatMap(told)
+        }
+        if let masking, masking.showsLines, let outline = masking.outline, let photo = zoom.shown,
+            let held = MaskShape(outline, in: photo).held(at: point)
+        {
+            return MaskStroke(masking, held, in: photo)
         }
         return grip.map { DialStroke($0, across: zoom.size.width, onTick: Self.feel) }.flatMap(told)
     }

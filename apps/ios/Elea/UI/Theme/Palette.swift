@@ -41,6 +41,8 @@ nonisolated enum Palette {
     /// What is drawn on a photo, and its edge, so that it shows on any.
     static let mark = Color(uiColor: UIColor(hex: 0xFCFCFC))
     static let markEdge = Color.black.opacity(0.6)
+    /// Over the photo where a mask is.
+    static let masked = Color(uiColor: UIColor(hex: 0xEE0B2A)).opacity(0.55)
 
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
