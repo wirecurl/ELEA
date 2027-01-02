@@ -83,6 +83,8 @@ struct EditPage: View {
             desk.session.refreshPresets()
             await desk.preview.widen()
         }
+        .task { await desk.followLight() }
+        .gesture(TouchWatch { desk.isTouched = $0 })
         .task(id: desk.session.presetChanges) { await desk.looks.read() }
         .onChange(of: zoom.scale) { desk.preview.enlargement = zoom.scale }
         .onChange(of: part) {

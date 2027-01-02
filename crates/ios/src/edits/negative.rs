@@ -11,6 +11,8 @@ use crate::Picture;
 #[derive(Debug, uniffi::Object)]
 pub struct Negative {
     pub(super) room: Arc<Darkroom>,
+    /// Another number for each other light behind it.
+    pub(super) sensor: u32,
 }
 
 /// A map of a photo in rows, each cell four halves: red, green, blue and alpha of a texture.
@@ -87,8 +89,9 @@ pub struct Corners {
 }
 
 impl Negative {
-    pub(super) fn new(room: Arc<Darkroom>) -> Self {
-        Self { room }
+    /// The photo of `room` with the light that this has.
+    pub(super) fn with(&self, room: Darkroom) -> Arc<Self> {
+        Arc::new(Self { room: Arc::new(room), sensor: self.sensor })
     }
 }
 
@@ -101,6 +104,11 @@ impl Negative {
     /// The light on the sensor behind all of the photo, if it is here: codes, and no colours.
     pub fn codes(&self) -> Option<Picture> {
         self.room.codes().map(picture)
+    }
+
+    /// Tells these codes from those before and after them.
+    pub fn sensor(&self) -> u32 {
+        self.sensor
     }
 
     /// Whether its numbers are in Display P3 and not in sRGB.
@@ -286,7 +294,7 @@ mod comparison {
         #[uniffi::constructor]
         pub fn of(picture: Picture, is_wide: bool) -> Arc<Self> {
             let space = if is_wide { Space::DisplayP3 } else { Space::Srgb };
-            Arc::new(Self::new(Arc::new(Darkroom::scaled(image(picture), 1.0, space))))
+            Arc::new(Self { room: Arc::new(Darkroom::scaled(image(picture), 1.0, space)), sensor: 0 })
         }
 
         /// With these codes of light behind it, of which the camera in the cases of the core made the photo.
@@ -298,7 +306,7 @@ mod comparison {
                 serde_json::from_str(include_str!("../../../color/raw-cases.json")).expect("the cases");
             let light =
                 SensorLight::told(image(codes), cases["rendering"].to_string().as_bytes()).expect("a rendering");
-            Arc::new(Self::new(Arc::new(self.room.lit(Some(light)))))
+            Arc::new(Self { room: Arc::new(self.room.lit(Some(light))), sensor: self.sensor + 1 })
         }
 
         /// Coarse is how it is drawn while a slider moves.

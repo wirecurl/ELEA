@@ -12,6 +12,9 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var negative: Negative
         var needsNegative = false
         var widenings: [Widening] = []
+        /// What comes of asking for the light behind the photo, and what was done about that.
+        var searches: [LightSearch] = []
+        var lights: [String] = []
         /// What comes of asking for the file, the last of it again and again; none is without the server.
         var files: [Unedited] = []
         var fileRequests = 0
@@ -95,6 +98,12 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func widen() -> Widening {
         answers.withLock { $0.widenings.isEmpty ? .done : $0.widenings.removeFirst() }
     }
+
+    override func searchLight() -> LightSearch {
+        answers.withLock { $0.searches.isEmpty ? .done : $0.searches.removeFirst() }
+    }
+    override func startFrom(light: Light) { change { $0.lights.append("start") } }
+    override func leaveLight() { change { $0.lights.append("leave") } }
 
     override func unedited(types: [String]) throws -> Unedited {
         try answers.withLock {
@@ -262,6 +271,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
             corners: edit.corners(width: framing.width, height: framing.height),
             grain: edit.grainShape(),
             grainAmount: edit.grainAmount(),
+            sensor: negative.sensor(),
             needsNegative: needsNegative,
             refinement: now.refinement
         )
@@ -277,6 +287,12 @@ nonisolated private final class FakeLook: FittedLook, @unchecked Sendable {
         self.ground = ground
         super.init(noHandle: NoHandle())
     }
+
+    required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
+}
+
+nonisolated final class FakeLight: Light, @unchecked Sendable {
+    init() { super.init(noHandle: NoHandle()) }
 
     required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
 }

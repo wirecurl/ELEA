@@ -6,6 +6,8 @@ actor Darkroom {
     private let editor: PhotoEditor
     private let developer: Developer
     private var negative: Negative?
+    /// The light that the codes of the photo are of.
+    private var sensor: UInt32?
     private var photo: DevelopPhoto?
     private var grain: Grained?
     private var pixels: CloseUpPixels?
@@ -44,13 +46,15 @@ actor Darkroom {
         let drawing = plain ? editor.plainDrawing() : editor.drawing(isFine: detail == .fine)
         // Nobody sees the picture below a close-up, and both take too long for a slider that moves.
         let isCovered = detail == .coarse && sight.map(covers) ?? false
-        var photo = try ready(anew: drawing.needsNegative && !isCovered)
         let development = drawing.development
+        let isOtherLight = development.relight != nil && negative?.sensor() != drawing.sensor
+        var photo = try ready(anew: isOtherLight || drawing.needsNegative && !isCovered)
         if let negative {
             if development.evenLight > 0, photo.light == nil { photo.light = try developer.map(negative.light()) }
             if development.needsDetail, photo.areas == nil { try developer.tell(negative.detail(), to: &photo) }
-            if development.relight != nil, photo.codes == nil, let codes = negative.codes() {
-                photo.codes = try developer.picture(codes)
+            if development.relight != nil, sensor != negative.sensor() {
+                photo.codes = if let codes = negative.codes() { try developer.picture(codes) } else { nil }
+                sensor = negative.sensor()
             }
         }
         self.photo = photo
@@ -67,7 +71,7 @@ actor Darkroom {
 
     /// Takes the photo from the editor anew with the next picture.
     func forgetPhoto() {
-        (negative, photo) = (nil, nil)
+        (negative, photo, sensor) = (nil, nil, nil)
     }
 
     /// Nil gives back the memory of the last one.

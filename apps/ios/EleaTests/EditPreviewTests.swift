@@ -99,6 +99,9 @@ struct EditPreviewTests {
         preview.changed()
         try await settled { editor.now.negatives == 2 && preview.scene?.look.development.table.size == 65 }
         #expect(codes != nil && preview.scene?.photo.codes?.texture === codes)
+        editor.change { $0.negative = lit.lit(codes: .scene) }
+        preview.changed()
+        try await settled { preview.scene?.photo.codes?.texture.width == 720 }
     }
 
     @Test

@@ -51,6 +51,62 @@ struct PhotoEditingTests {
         #expect(engine.now.makings == 0)
     }
 
+    @Test func `starts from the light of the sensor once no finger holds anything`() async throws {
+        let editor = FakeEditor()
+        let (desk, _, _) = try await desk(editor)
+        editor.change { $0.searches = [.making, .unknown, .found(light: FakeLight())] }
+        desk.isTouched = true
+        await desk.followLight(long: 0)
+        #expect(editor.now.searches.isEmpty && editor.now.lights.isEmpty)
+        desk.grip(of: .temperature).onChange(20)
+        desk.grip(of: .temperature).onLetGo()
+        #expect(editor.now.lights.isEmpty, "the finger may be on the next")
+        desk.isTouched = false
+        try await settled { editor.now.lights == ["start"] }
+
+        editor.change { $0.searches = [.refused] }
+        desk.reshape { $0.mirror() }
+        await desk.followLight(long: 0)
+        #expect(editor.now.lights == ["start"])
+        desk.letGo()
+        #expect(editor.now.lights == ["start", "leave"])
+        desk.letGo()
+        #expect(editor.now.lights.count == 2, "once")
+    }
+
+    @Test func `light that comes while an edit is saved waits, and says nothing of what went wrong`() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let editor = FakeEditor(gate: gate)
+        let (desk, _, _) = try await desk(editor)
+        editor.change {
+            $0.problem = .InTrash
+            $0.searches = [.found(light: FakeLight())]
+        }
+        let saving = Task { await desk.save() }
+        try await settled { desk.isSaving }
+        await desk.followLight(long: 0)
+        #expect(editor.now.lights.isEmpty)
+        gate.signal()
+        #expect(await !saving.value)
+        #expect(editor.now.lights == ["start"] && desk.problem == .InTrash)
+    }
+
+    @Test func `a server that cannot say is asked a few times`() async throws {
+        let editor = FakeEditor()
+        let (desk, _, _) = try await desk(editor)
+        editor.change { $0.searches = Array(repeating: .unknown, count: 9) }
+        await desk.followLight(long: 0)
+        #expect(editor.now.searches.count == 5)
+        editor.change { $0.searches = Array(repeating: .making, count: 50) }
+        await desk.followLight(long: 0)
+        #expect(editor.now.searches.count == 29 && editor.now.lights.isEmpty)
+    }
+
+    private func settled(_ isTrue: () -> Bool) async throws {
+        for _ in 0..<500 where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isTrue())
+    }
+
     @Test func `saves an edit, which can be taken back`() async throws {
         let editor = FakeEditor()
         let (desk, session, engine) = try await desk(editor)

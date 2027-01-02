@@ -13,9 +13,11 @@ pub use amounts::{Amount, ColourPart, ColourRange, Scale, Tone, scale_of};
 pub use close_up::{PixelArea, Refinement, Unedited, needed_to_refine, refine_part};
 pub use crop::{CropBox, CropGrip, CropState, Levelling, Ratio};
 pub use curve::{Channel, Curve, CurvePoint, EditSection};
-pub use editor::{Drawing, EditLock, EditMoment, EditState, GrainShape, Opening, PhotoEditor, Widening};
+pub use editor::{
+    Drawing, EditLock, EditMoment, EditState, GrainShape, Light, LightSearch, Opening, PhotoEditor, Widening,
+};
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
-pub use negative::{Corners, Detail, Development, Framing, Negative, Texels};
+pub use negative::{Corners, Detail, Development, Framing, Negative, Table, Texels};
 pub use pick::Picking;
 
 use crate::{Engine, Problem};

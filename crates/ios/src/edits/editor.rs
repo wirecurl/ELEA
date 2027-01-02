@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use elea_editing::SensorLight;
 use elea_library::{Amounts, Base, Darkroom, Editor, Library, LightBehind, Settings, Subjects, WideRoom};
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, PhotoEdit};
 
@@ -68,6 +69,8 @@ pub struct Drawing {
     pub grain: Option<GrainShape>,
     /// How much of it there is, 0 to 1.
     pub grain_amount: f32,
+    /// [Which light](Negative::sensor) the development is for.
+    pub sensor: u32,
     /// Whether the edit asks for another sharpness or noise reduction than the negative last given has.
     pub needs_negative: bool,
     /// The sharpness and the noise reduction it asks for; `None` without any.
@@ -83,6 +86,25 @@ pub enum Widening {
     Making,
     /// What there is has them all, or is all that can be had.
     Done,
+}
+
+/// The light on the sensor behind a photo with a RAW, from which its edits can start.
+#[derive(Debug, uniffi::Object)]
+pub struct Light(SensorLight);
+
+/// What comes of asking for that.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum LightSearch {
+    /// For [`PhotoEditor::start_from`].
+    Found { light: Arc<Light> },
+    /// The server is making it: it can be asked for again in a moment.
+    Making,
+    /// The editor has it already, or there is none.
+    Done,
+    /// No edit can start from it, which calls for [`PhotoEditor::leave_light`].
+    Refused,
+    /// The server could not say.
+    Unknown,
 }
 
 /// A photo that is being edited. Nothing of it reaches the library before [`Self::save`].
@@ -139,7 +161,8 @@ impl Engine {
         if !self.library.development(&room, editor.base(), editor.adjustments(), &[], false).complete {
             return Ok(Opening::Locked { lock: EditLock::LookAway });
         }
-        let negative = Arc::new(Negative::new(Arc::new(room)));
+        let sensor = u32::from(room.light().is_some());
+        let negative = Arc::new(Negative { sensor, room: Arc::new(room) });
         let library = Arc::clone(&self.library);
         let (editor, negative) = (Mutex::new(editor), Mutex::new(negative));
         let editor = PhotoEditor { library, key, editor, negative, making: Mutex::default(), seated: Mutex::default() };
@@ -148,13 +171,15 @@ impl Engine {
 }
 
 impl Engine {
-    /// With the light behind the photo if the edit starts from it, or what comes of opening the photo without.
+    /// With the light behind the photo if that is here or the edit starts from it, or what comes of opening the photo
+    /// without.
     fn lit(&self, key: i64, mut editor: Editor, room: Darkroom) -> Result<(Editor, Darkroom), Opening> {
-        if editor.base() == Base::Picture {
-            return Ok((editor, room));
-        }
-        let kept = self.library.kept_light(key).map(LightBehind::Ready);
-        match kept.unwrap_or_else(|| self.library.light_behind(key, false)) {
+        let light = match self.library.kept_light(key) {
+            Some(light) => LightBehind::Ready(light),
+            None if editor.base() == Base::Picture => return Ok((editor, room)),
+            None => self.library.light_behind(key, false),
+        };
+        match light {
             LightBehind::Ready(light) => {
                 editor.start_from_light();
                 Ok((editor, room.lit(Some(light))))
@@ -233,6 +258,32 @@ impl PhotoEditor {
         }
     }
 
+    /// Asks the server for the light on the sensor behind the photo. Blocks.
+    pub fn search_light(&self) -> LightSearch {
+        let is_held = lock(&self.negative).room.light().is_some();
+        match self.library.light_behind(self.key, is_held) {
+            LightBehind::Ready(light) => LightSearch::Found { light: Arc::new(Light(light)) },
+            LightBehind::Making => LightSearch::Making,
+            LightBehind::Same => LightSearch::Done,
+            LightBehind::Refused => LightSearch::Refused,
+            LightBehind::Unknown => LightSearch::Unknown,
+        }
+    }
+
+    /// Has the edit start from this light where it asks for other light than the picture has, in one step that looks alike
+    /// if it did so already. Nothing may be dragged meanwhile.
+    pub fn start_from(&self, light: &Light) {
+        self.light(Some(light.0.clone()));
+        lock(&self.editor).start_from_light();
+    }
+
+    /// Has the edit start from the picture, as close to what was done on the light as that comes. Nothing may be dragged
+    /// meanwhile.
+    pub fn leave_light(&self) {
+        self.light(None);
+        lock(&self.editor).leave_light();
+    }
+
     /// The edit as it is now, coarsely unless `is_fine`, which takes several times as long.
     pub fn drawing(&self, is_fine: bool) -> Drawing {
         let editor = lock(&self.editor).clone();
@@ -270,23 +321,31 @@ impl PhotoEditor {
     fn hold(&self, room: &Darkroom, amounts: Amounts) -> Arc<Negative> {
         let room = room.redone(room.retouching(), amounts);
         let mut held = lock(&self.negative);
-        let negative = Arc::new(Negative::new(Arc::new(room.lit(held.room.light().cloned()))));
+        let negative = held.with(room.lit(held.room.light().cloned()));
         *held = Arc::clone(&negative);
         negative
     }
 
+    fn light(&self, light: Option<SensorLight>) {
+        let mut held = lock(&self.negative);
+        let room = held.room.lit(light);
+        *held = Arc::new(Negative { sensor: held.sensor + 1, room: Arc::new(room) });
+    }
+
     #[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
     fn drawn(&self, edit: &PhotoEdit, base: Base, adjustments: &Adjustments, is_fine: bool) -> Drawing {
-        let room = Arc::clone(&lock(&self.negative).room);
+        let negative = Arc::clone(&lock(&self.negative));
+        let (room, sensor) = (&negative.room, negative.sensor);
         let picture = room.picture();
         let framing = Framing::of(edit, (picture.width, picture.height));
         let Grain { amount, size, roughness } = adjustments.grain;
         Drawing {
-            development: (&self.library.development(&room, base, adjustments, &[], is_fine)).into(),
+            development: (&self.library.development(room, base, adjustments, &[], is_fine)).into(),
             corners: corners(&adjustments.vignette, framing.width, framing.height),
             framing,
             grain: (amount > 0.0).then_some(GrainShape { size, roughness }),
             grain_amount: (amount / MAX_AMOUNT) as f32,
+            sensor,
             needs_negative: room.amounts() != self.amounts(),
             refinement: Refinement::of(self.amounts()),
         }

@@ -74,7 +74,25 @@ final class EditDesk {
     /// What there is to set back.
     private(set) var changedSections: Set<EditSection> = []
     /// Nothing changes meanwhile, as it would not be saved with the rest.
-    private(set) var isSaving = false { didSet { looks.isHeld = isSaving } }
+    private(set) var isSaving = false {
+        didSet {
+            looks.isHeld = isSaving
+            takeLight()
+        }
+    }
+    /// Whether a finger is anywhere on the editor.
+    @ObservationIgnored var isTouched = false {
+        // What the finger held hears of its end in the same turn.
+        didSet { if !isTouched { Task { takeLight() } } }
+    }
+    /// What the edit is to start from once nobody holds anything of it.
+    @ObservationIgnored private var found: Found?
+
+    private enum Found {
+        case light(Light)
+        /// It is of no use.
+        case picture
+    }
     /// Why the edit was not saved.
     private(set) var problem: Problem?
 
@@ -90,6 +108,45 @@ final class EditDesk {
         looks = Looks(for: editor, session: session, side: side)
         looks.onChange = { [weak self] in self?.changed() }
         readState()
+    }
+
+    /// How long to wait before the server is asked again that could not be, or that is making something.
+    private static let pauses = [2, 10, 30].map(Duration.seconds)
+    private static let making = Duration.seconds(1)
+    private static let patience = 20
+
+    /// Gets the light on the sensor behind the photo, which the edit starts from then. Until it is there, or where it cannot
+    /// be had, the photo is edited without. Pauses are so many times as `long`.
+    func followLight(long: Double = 1) async {
+        let editor = editor
+        var (pauses, patience) = (Self.pauses[...], Self.patience)
+        while let said = try? await blocking({ editor.searchLight() }) {
+            var pause: Duration?
+            switch said {
+            case .found(let light): found = .light(light)
+            case .refused: found = .picture
+            case .done: break
+            case .making where patience > 0: (pause, patience) = (Self.making, patience - 1)
+            case .making: break
+            case .unknown: pause = pauses.popFirst()
+            }
+            takeLight()
+            guard let pause, (try? await Task.sleep(for: pause * long)) != nil else { return }
+        }
+    }
+
+    private func takeLight() {
+        guard let found, !isTouched, !isReshaping, !isSaving else { return }
+        self.found = nil
+        // Nobody did anything about that.
+        let problem = problem
+        step {
+            switch found {
+            case .light(let light): $0.startFrom(light: light)
+            case .picture: $0.leaveLight()
+            }
+        }
+        self.problem = problem
     }
 
     func grip(of amount: Amount) -> DialGrip {
@@ -198,6 +255,7 @@ final class EditDesk {
         readState()
         // What they were fitted to is another now, which takes too long to follow a finger.
         looks.followEdit()
+        takeLight()
     }
 
     private func readState() {

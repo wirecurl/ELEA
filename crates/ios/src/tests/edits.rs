@@ -747,32 +747,107 @@ fn a_drag_that_was_none_leaves_no_step() {
     assert_eq!(editor.amount(Amount::Tint), 5.0);
 }
 
-/// The camera's picture is what light and colour start from here, which must bind nothing once they are back.
+/// What light and colour start from must bind nothing once they are back, be it the camera's picture or the light.
 #[test]
 fn a_temperature_taken_back_leaves_a_photo_as_it_was() {
-    for further in [json!({}), json!({ "adjustments": { "exposure": 1, "tint": 5 } })] {
-        let server = with_pictures(&further);
-        let app = refreshed(&server);
-        let key = only_photo(&app);
-        let shown = || app.engine.library.shown_state(key).expect("the edit");
-        let before = shown();
+    for adjustments in [json!({}), json!({ "exposure": 1, "tint": 5 })] {
+        for has_light in [false, true] {
+            let case = format!("{adjustments}, light: {has_light}");
+            let server = with_raw(&json!({ "adjustments": adjustments }));
+            server.answers("GET", &light(), if has_light { rendered() } else { ResponseTemplate::new(404) });
+            let app = refreshed(&server);
+            let key = only_photo(&app);
+            let shown = || app.engine.library.shown_state(key).expect("the edit");
+            let before = shown();
+            // What asked for other light before the light was there stays with the picture.
+            let is_lit = has_light && adjustments == json!({});
 
-        let editor = opened(&app);
-        editor.set_amount(Amount::Temperature, 30.0);
-        editor.let_go();
-        editor.undo();
-        assert!(!editor.state().is_changed, "{further}");
-        editor.redo();
-        editor.save().expect("saved");
-        let warmer = json!(shown());
-        assert_eq!(warmer["adjustments"]["temperature"], json!(30.0), "{further}");
-        assert!(warmer.get("raw").is_none(), "{warmer}");
+            let editor = opened(&app);
+            assert_eq!(found(&editor), has_light, "{case}");
+            editor.set_amount(Amount::Temperature, 30.0);
+            editor.let_go();
+            editor.undo();
+            assert!(!editor.state().is_changed, "{case}");
+            editor.redo();
+            editor.save().expect("saved");
+            let warmer = json!(shown());
+            assert_eq!(warmer["adjustments"]["temperature"], json!(30.0), "{case}");
+            assert_eq!(warmer.get("raw").is_some(), is_lit, "{case}: {warmer}");
 
-        let editor = opened(&app);
-        editor.set_amount(Amount::Temperature, 0.0);
-        editor.save().expect("saved");
-        assert!(elea_library::Settings::is_same_state(shown().as_ref(), before.as_ref()), "{:?}", shown());
+            let editor = opened(&app);
+            editor.set_amount(Amount::Temperature, 0.0);
+            editor.save().expect("saved");
+            assert!(elea_library::Settings::is_same_state(shown().as_ref(), before.as_ref()), "{case}: {:?}", shown());
+        }
     }
+}
+
+/// Takes the light that the server has behind the photo, and says whether there was some.
+fn found(editor: &PhotoEditor) -> bool {
+    let LightSearch::Found { light } = editor.search_light() else { return false };
+    editor.start_from(&light);
+    true
+}
+
+#[test]
+fn an_edit_goes_over_to_the_light_and_back_in_steps_that_look_alike() {
+    let server = with_raw(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    editor.set_amount(Amount::Temperature, 60.0);
+    editor.let_go();
+    for (answer, said) in [(ResponseTemplate::new(503), "Unknown"), (making(), "Making")] {
+        answers_once(&server, &light(), answer);
+        assert_eq!(format!("{:?}", editor.search_light()), said);
+    }
+    answers_once(&server, &light(), rendered());
+    let before = editor.drawing(true);
+    assert!(found(&editor));
+    let lit = editor.drawing(true);
+    assert!(!before.development.is_lit && lit.development.is_lit && lit.sensor != before.sensor);
+    let there = editor.amount(Amount::Temperature);
+    assert!(there < 60.0, "its steps are longer on the light: {there}");
+
+    answers_once(&server, &light(), rendered());
+    assert!(matches!(editor.search_light(), LightSearch::Done), "it is the one that is held");
+    editor.undo();
+    assert_eq!((editor.amount(Amount::Temperature), editor.drawing(true).development.is_lit), (60.0, false));
+    editor.redo();
+    assert_eq!((editor.amount(Amount::Temperature), editor.drawing(true).development.is_lit), (there, true));
+    editor.undo();
+    editor.undo();
+    editor.set_amount(Amount::Exposure, -1.0);
+    assert!(editor.drawing(true).development.is_lit, "what is asked for anew starts from the light");
+    editor.undo();
+    editor.redo();
+
+    let refused = ResponseTemplate::new(200).set_body_json(json!({ "state": "refused", "reason": "damaged" }));
+    server.answers("GET", &light(), refused);
+    assert!(matches!(editor.search_light(), LightSearch::Refused));
+    editor.leave_light();
+    let left = editor.drawing(true);
+    assert!(!left.development.is_lit && left.sensor != lit.sensor && editor.negative().codes().is_none());
+    assert!(left.development.exposure < 0.0, "what was asked for stays");
+}
+
+#[test]
+fn light_that_is_kept_is_there_from_the_start() {
+    let server = with_raw(&json!({}));
+    let app = refreshed(&server);
+    answers_once(&server, &light(), rendered());
+    assert!(found(&opened(&app)));
+    let editor = opened(&app);
+    assert!(editor.negative().codes().is_some() && !editor.state().is_changed);
+    editor.set_amount(Amount::Temperature, 20.0);
+    assert!(editor.drawing(false).development.is_lit);
+}
+
+#[test]
+fn a_photo_without_a_raw_has_no_light() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    server.answers("GET", &light(), rendered());
+    assert!(matches!(opened(&app).search_light(), LightSearch::Done));
 }
 
 #[test]
@@ -818,9 +893,9 @@ fn a_photo_gets_all_its_colours_when_the_server_has_them() {
     assert!(!editor.drawing(false).needs_negative, "it is as sharp as the edit wants");
 }
 
-/// The server with a photo whose file came with a RAW, edited from the light on the sensor.
-fn with_raw(adjustments: &Value) -> Server {
-    let mut photo = photo_with(&edit(&json!({ "raw": 1, "adjustments": adjustments }), "ready"));
+/// The server with a photo whose file came with a RAW.
+fn with_raw(further: &Value) -> Server {
+    let mut photo = photo_with(&edit(further, "ready"));
     let mut raw = photo["resources"][0].clone();
     (raw["id"], raw["cameraRaw"]) = (json!("0197a5f2-7c1b-7000-8000-000000000009"), json!(true));
     (photo["takenByContributor"], photo["traits"]) = (json!(true), json!({}));
@@ -851,7 +926,9 @@ fn rendered() -> ResponseTemplate {
 
 #[test]
 fn an_edit_from_the_light_of_the_sensor_opens_with_that_alone() {
-    let server = with_raw(&json!({ "temperature": 40, "exposure": -1, "process": 2, "sharpness": { "amount": 40 } }));
+    let server = with_raw(&json!({
+        "raw": 1, "adjustments": { "temperature": 40, "exposure": -1, "process": 2, "sharpness": { "amount": 40 } },
+    }));
     let app = refreshed(&server);
     answers_once(&server, &light(), ResponseTemplate::new(503));
     assert_eq!(lock_in(&app), Some(EditLock::LightAway), "nobody can say whether there is light");
@@ -880,7 +957,7 @@ fn an_edit_from_the_light_of_the_sensor_opens_with_that_alone() {
 
 #[test]
 fn an_edit_from_light_that_is_of_no_use_goes_on_from_the_picture() {
-    let server = with_raw(&json!({ "temperature": 40 }));
+    let server = with_raw(&json!({ "raw": 1, "adjustments": { "temperature": 40 } }));
     let app = refreshed(&server);
     let refused = ResponseTemplate::new(200).set_body_json(json!({ "state": "refused", "reason": "unlike" }));
     server.answers("GET", &light(), refused);
