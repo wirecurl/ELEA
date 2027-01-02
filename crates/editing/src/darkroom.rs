@@ -5,18 +5,19 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use elea_color::{
-    Aim, Base, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, MissingSubject, Needs, Patch, Space,
-    Subject, SubjectMap, TintMap, Unpicked,
+    Aim, Base, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, MissingSubject, Needs, Patch,
+    SkyTones, Space, Subject, SubjectMap, SubjectTones, TintMap, Unpicked,
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{
     Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, MAX_SUBJECTS, Mask, MaskAdjustments, MaskPart, MaskShape,
-    PhotoEdit, TintRange,
+    MaskSubject, PhotoEdit, TintRange,
 };
 use elea_retouch::{Area, Finder, Picture};
 use image::imageops;
 
 use crate::draw::{self, Light, Recipe};
+use crate::improvements::{Improved, Improvement, Unsuited, starts_on_sky, starts_on_subject};
 use crate::light::{Behind, Lighting, SensorLight};
 use crate::masks::part_of;
 use crate::raster::{Image, SizeMismatch, raster, shrunk};
@@ -28,6 +29,8 @@ use crate::spots::{Retouching, retouch, retouch_again};
 const PLAIN_SIDE: u32 = 1_152;
 /// About as many pixels are enough to count.
 const COUNTED: u32 = 20_000;
+/// The same to read how the colours of a subject are, on the web as well.
+const READ: u32 = 40_000;
 /// How many bars a histogram has.
 const BINS: usize = 64;
 /// How many shapes it is kept of where they are: enough for one of each mask, the parts of the one that is changed, and
@@ -281,6 +284,21 @@ impl Darkroom {
         self.known.subjects.read().unwrap_or_else(PoisonError::into_inner).get(map).cloned()
     }
 
+    /// How strong each improvement of `subject` begins in the photo without its edit, or why it does not suit that; `None`
+    /// when next to nothing of the subject is there, or nobody knows where.
+    #[must_use]
+    pub fn starts_on(&self, subject: &MaskSubject) -> Option<[(Improvement, Result<u8, Unsuited>); 3]> {
+        let place = self.subject(&subject.map)?;
+        let mut small = shrunk(&self.file, side_of(&self.file, READ));
+        draw::show(&mut small, self.space());
+        let colours = draw::colors(&small.pixels);
+        let size = (small.width, small.height);
+        match Improved::of(subject.kind) {
+            Improved::Sky => SkyTones::new(&colours, size, &place).map(|sky| starts_on_sky(&sky)),
+            Improved::Subject => SubjectTones::new(&colours, size, &place).map(|tones| starts_on_subject(&tones)),
+        }
+    }
+
     /// Gives `find` what knows where a mask is.
     fn covering<T>(
         &self,
@@ -474,10 +492,7 @@ impl Darkroom {
     /// vignette lies around the whole of it, and grain is left out.
     #[must_use]
     pub fn histogram(&self, development: &Development) -> [Vec<f32>; 3] {
-        let (long, short) =
-            (self.picture.width.max(self.picture.height), self.picture.width.min(self.picture.height).max(1));
-        let side = (u64::from(COUNTED) * u64::from(long) / u64::from(short)).isqrt();
-        let tiny = || self.shrunk(u32::try_from(side).unwrap_or(u32::MAX));
+        let tiny = || self.shrunk(side_of(&self.picture, COUNTED));
         let mut picture = self.developed(self.tiny.get_or_init(tiny).clone(), development);
         draw::vignette(&mut picture, &development.adjustments.vignette);
         let mut bins = [[0_u16; BINS]; 3];
@@ -661,13 +676,20 @@ fn detail_of(&Adjustments { texture, clarity, dehaze, .. }: &Adjustments) -> [f6
     [texture, clarity, dehaze].map(|amount| amount / MAX_AMOUNT)
 }
 
+/// How long the longer side of a picture is when it is shrunk to about so many pixels.
+fn side_of(picture: &Image, pixels: u32) -> u32 {
+    let (long, short) = (picture.width.max(picture.height), picture.width.min(picture.height).max(1));
+    let side = (u64::from(pixels) * u64::from(long) / u64::from(short)).isqrt();
+    u32::try_from(side).unwrap_or(u32::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
 
     use elea_color::Relight;
     use elea_protocol::{
-        BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, MaskSubject, SubjectKind, Vignette,
+        BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, RetouchSpot, SubjectKind, Vignette,
     };
 
     use super::*;
@@ -699,6 +721,45 @@ mod tests {
 
     fn exposed(mask: Mask, exposure: f64) -> Mask {
         Mask { adjustments: MaskAdjustments { exposure, ..mask.adjustments }, ..mask }
+    }
+
+    fn known_in(room: &Darkroom, kind: SubjectKind, cells: [u8; 2]) -> MaskSubject {
+        let subject = MaskSubject { map: format!("{cells:?}"), kind };
+        room.learn_subject(&subject.map, Subject::new((1, 2), cells.to_vec()).expect("a map"));
+        subject
+    }
+
+    #[test]
+    fn improvements_begin_as_the_photo_without_its_edit_has_it() {
+        // Blue above, and green below.
+        let (width, height) = (600, 400);
+        let pixel = |at: u32| if at < width * height / 2 { [140, 175, 225, 255] } else { [60, 90, 40, 255] };
+        let picture = Image { width, height, pixels: (0..width * height).flat_map(pixel).collect() };
+        let room = Darkroom::new(picture.clone());
+        let sky = known_in(&room, SubjectKind::Sky, [255, 0]);
+        let starts = room.starts_on(&sky).expect("a sky");
+        let expected = [
+            (Improvement::Bluer, Ok(60)),
+            (Improvement::Dramatic, Err(Unsuited::NoClouds)),
+            (Improvement::Evening, Err(Unsuited::OnlyBlue)),
+        ];
+        assert_eq!(starts, expected);
+
+        let below = known_in(&room, SubjectKind::Everyone, [0, 255]);
+        let improvements = room.starts_on(&below).expect("somebody").map(|(improvement, _)| improvement);
+        assert_eq!(improvements, Improved::Subject.improvements());
+
+        let meadow = (1..=9).map(|place| spot([f64::from(place) / 10.0, 0.15], 0.05, [0.0, 0.35]));
+        let meadow: Vec<_> = meadow.map(|spot| RetouchSpot { copies: true, ..spot }).collect();
+        let retouched = room.retouched(&with_spots(&meadow));
+        assert_ne!(retouched.healed.pixels, room.healed.pixels);
+        assert_eq!(retouched.starts_on(&sky), Some(starts), "its spots are no part of that");
+        let wide = Darkroom::scaled(picture, 1.0, Space::DisplayP3);
+        let bluer = wide.starts_on(&known_in(&wide, SubjectKind::Sky, [255, 0])).expect("a sky")[0];
+        assert_eq!(bluer, (Improvement::Bluer, Ok(55)), "the same numbers are of more colour there");
+
+        assert_eq!(room.starts_on(&known_in(&room, SubjectKind::Sky, [0, 0])), None, "nothing of it is there");
+        assert_eq!(room.starts_on(&MaskSubject { map: "elsewhere".to_owned(), ..sky }), None);
     }
 
     /// The left of a photo, which it makes darker.

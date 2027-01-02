@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use elea_color::{Aim, Base, GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
-    Adjustments, BrushStroke, CurvePoint, EditStyle, Exposing, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection,
-    RedEye, RetouchSpot, TintRange, newest_process,
+    Adjustments, BrushStroke, CurvePoint, EditStyle, Exposing, MAX_AMOUNT, Mask, MaskSubject, Perspective, PhotoEdit,
+    Projection, RedEye, RetouchSpot, TintRange, newest_process,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +16,9 @@ use crate::darkroom::Darkroom;
 use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 use crate::draw;
 use crate::history::{Stage, Words, words_of};
+use crate::improvements::{Improved, Improvement, Laid, improvement_in, with_improvement};
 use crate::looks::Ground;
-use crate::masks::{Joining, MaskMap, ShapePlace, begun_at, joined_as, shape_at, with_further, with_shape};
+use crate::masks::{Full, Joining, MaskMap, ShapePlace, begun_at, joined_as, shape_at, with_further, with_shape};
 use crate::raster::{Image, SizeMismatch};
 use crate::settings::is_same;
 use crate::spots::Retouching;
@@ -40,6 +41,7 @@ enum Subject {
     Strength,
     /// Of the mask at that place.
     Mask(usize, MaskHold),
+    Improvement(Improved),
     /// Of the spot at that place.
     Spot(usize, SpotPart),
 }
@@ -780,6 +782,26 @@ impl Editor {
         self.change_masks(masks, None)
     }
 
+    /// The improvement the photo has.
+    #[must_use]
+    pub fn improvement(&self, improved: Improved) -> Option<Laid> {
+        improvement_in(self.masks(), improved, self.base())
+    }
+
+    /// Puts another improvement of `subject`, 1 to 100 strong, in the place of the one the photo has, or none. What follows
+    /// one that is `held` by a slider belongs to the same step.
+    pub fn improve(&mut self, next: Option<(Improvement, u8)>, subject: &MaskSubject, held: bool) -> Result<(), Full> {
+        let masks = with_improvement(self.masks(), next, subject, self.base())?;
+        self.change_masks(masks, held.then(|| Subject::Improvement(Improved::of(subject.kind))));
+        Ok(())
+    }
+
+    /// What [`Self::improve`] would make of the photo.
+    pub fn improved_stage(&self, next: Option<(Improvement, u8)>, subject: &MaskSubject) -> Result<Stage, Full> {
+        let masks = with_improvement(self.masks(), next, subject, self.base())?;
+        Ok(self.stage_of(self.lit(Work { masks, ..self.work().clone() }, None)))
+    }
+
     /// How large the photo is as its file is displayed.
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
@@ -832,13 +854,12 @@ impl Editor {
     /// The states since the photo was opened, the first of them as it was then, and what each changed in the one before.
     #[must_use]
     pub fn stages(&self) -> Vec<(Words, Stage)> {
-        let stage = |Step { work: Work { draft, colour, masks, retouching }, .. }: &Step| {
-            Stage::new(draft.edit(self.size), colour.clone())
-                .with_masks(masks.clone())
-                .with_retouching(retouching.clone())
-        };
-        let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
+        let stages: Vec<Stage> = self.steps.iter().map(|step| self.stage_of(step.work.clone())).collect();
         words_of(&stages, self.size()).into_iter().zip(stages).collect()
+    }
+
+    fn stage_of(&self, Work { draft, colour, masks, retouching }: Work) -> Stage {
+        Stage::new(draft.edit(self.size), colour).with_masks(masks).with_retouching(retouching)
     }
 
     /// Which of the [stages](Self::stages) is shown.
@@ -940,9 +961,14 @@ impl Editor {
     }
 
     fn change_light(&mut self, work: Work, subject: Option<Subject>) {
+        self.change_to(self.lit(work, subject), subject);
+    }
+
+    /// With what a change of its light, its colour or its masks starts from.
+    fn lit(&self, work: Work, subject: Option<Subject>) -> Work {
         let base = self.base_after(self.before(subject));
         let colour = work.colour.starting_from(base).settled(&work.masks, self.exposing(subject));
-        self.change_to(Work { colour, ..work }, subject);
+        Work { colour, ..work }
     }
 
     /// How an exposure changes light [before](Self::before) a change of `subject`.
@@ -1056,7 +1082,7 @@ pub(crate) fn whole(side: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{CURVE_END, MAX_MASKS, MaskAdjustments, PROCESS, PROCESS_SINCE};
+    use elea_protocol::{CURVE_END, MAX_MASKS, MaskAdjustments, PROCESS, PROCESS_SINCE, SubjectKind};
     use serde_json::{Value, json};
 
     use super::*;
@@ -1680,6 +1706,71 @@ mod tests {
         assert_eq!(editor.result(edit.as_ref()).0, None);
         editor.undo();
         assert_eq!(editor.masks().len(), 1);
+    }
+
+    fn sky() -> MaskSubject {
+        MaskSubject { map: "5b".repeat(32), kind: SubjectKind::Sky }
+    }
+
+    #[test]
+    fn an_improvement_is_a_step_and_its_slider_another() {
+        let mut editor = Editor::of(SIZE);
+        let strength = |editor: &Editor| {
+            editor.improvement(Improved::Sky).map(|laid| (laid.improvement, laid.strength, laid.subject))
+        };
+        assert_eq!(editor.improve(Some((Improvement::Evening, 60)), &sky(), false), Ok(()));
+        for held in [50, 30, 20] {
+            assert_eq!(editor.improve(Some((Improvement::Evening, held)), &sky(), true), Ok(()));
+        }
+        assert_eq!(strength(&editor), Some((Improvement::Evening, 20, sky())));
+        assert_eq!((editor.stages().len(), editor.improvement(Improved::Subject)), (3, None));
+        editor.undo();
+        assert_eq!(strength(&editor), Some((Improvement::Evening, 60, sky())));
+
+        let someone = MaskSubject { kind: SubjectKind::Everyone, ..sky() };
+        assert_eq!(editor.improve(Some((Improvement::Brighter, 40)), &someone, true), Ok(()));
+        assert_eq!(editor.improve(Some((Improvement::Evening, 70)), &sky(), true), Ok(()));
+        editor.undo();
+        assert_eq!(
+            strength(&editor).map(|(_, strength, _)| strength),
+            Some(60),
+            "that of the sky has steps of its own"
+        );
+        assert!(editor.improvement(Improved::Subject).is_some());
+        assert_eq!(editor.improve(None, &someone, false), Ok(()));
+        assert_eq!(editor.improve(None, &sky(), false), Ok(()));
+        assert!(editor.masks().is_empty() && editor.state().plain);
+    }
+
+    #[test]
+    fn an_improvement_without_room_changes_nothing() {
+        let mut editor = Editor::of(SIZE);
+        for _ in 1..MAX_MASKS {
+            editor.add_mask(new_circle(&PhotoEdit::none(), SIZE));
+        }
+        let steps = editor.stages().len();
+        assert_eq!(editor.improved_stage(Some((Improvement::Evening, 60)), &sky()).err(), Some(Full::Masks));
+        assert_eq!(editor.improve(Some((Improvement::Evening, 60)), &sky(), false), Err(Full::Masks));
+        assert_eq!((editor.masks().len(), editor.stages().len()), (MAX_MASKS - 1, steps));
+        assert_eq!(editor.improve(Some((Improvement::Bluer, 60)), &sky(), false), Ok(()), "it takes but one");
+    }
+
+    #[test]
+    fn a_picture_of_an_improvement_shows_what_laying_it_on_does() {
+        for has_light in [false, true] {
+            let mut editor = Editor::of(SIZE).drawn_by(PROCESS_SINCE);
+            if has_light {
+                editor.start_from_light();
+            }
+            editor.turn(1);
+            for next in [Some((Improvement::Evening, 35)), Some((Improvement::Dramatic, 80)), None] {
+                let promised = editor.improved_stage(next, &sky()).expect("room for it");
+                assert_eq!(editor.improve(next, &sky(), false), Ok(()));
+                assert!(promised.is_same(&editor.stages()[editor.stage()].1), "{next:?}");
+                let laid = editor.improvement(Improved::Sky).map(|laid| (laid.improvement, laid.strength));
+                assert_eq!(laid, next, "from the light: {has_light}");
+            }
+        }
     }
 
     #[test]

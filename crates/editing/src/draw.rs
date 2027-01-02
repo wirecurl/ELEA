@@ -300,7 +300,8 @@ fn codes_of(pixels: &[u8]) -> Vec<[u16; 3]> {
     pixels.as_chunks::<4>().0.iter().map(|[r, g, b, _]| [*r, *g, *b].map(|code| u16::from(code) * 257)).collect()
 }
 
-fn colors(pixels: &[u8]) -> Vec<u8> {
+/// Pixels of a photo, RGBA, without their opacity.
+pub(crate) fn colors(pixels: &[u8]) -> Vec<u8> {
     pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect()
 }
 
