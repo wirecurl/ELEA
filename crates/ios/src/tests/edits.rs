@@ -204,6 +204,168 @@ fn each_slider_sets_a_number_of_its_own_and_stops_at_its_ends() {
     assert_eq!(set, (10..21).map(f64::from).collect::<Vec<_>>());
 }
 
+const ALL: CropGrip = CropGrip { across: 0, down: 0 };
+
+fn assert_crop(editor: &PhotoEditor, expected: [f64; 4]) {
+    let CropBox { left, top, width, height } = editor.crop().crop;
+    let near = [left, top, width, height].iter().zip(expected).all(|(one, other)| (one - other).abs() < 1e-6);
+    assert!(near, "{:?} is not {expected:?}", editor.crop().crop);
+}
+
+/// Where a place in the frame is in the photo.
+fn in_photo(editor: &PhotoEditor, x: f32, y: f32) -> (f32, f32) {
+    let rows = editor.crop().rows;
+    let [across, down, depth] = [0, 3, 6].map(|row| rows[row] * x + rows[row + 1] * y + rows[row + 2]);
+    (across / depth, down / depth)
+}
+
+fn assert_near((x, y): (f32, f32), expected: (f32, f32)) {
+    assert!((x - expected.0).abs() < 1e-3 && (y - expected.1).abs() < 1e-3, "{:?} is not {expected:?}", (x, y));
+}
+
+#[test]
+fn a_photo_is_straightened_and_tilted_as_far_as_it_is_large_enough_for() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    for (amount, greatest) in [(Amount::Straighten, 45.0), (Amount::Vertical, 100.0), (Amount::Horizontal, 100.0)] {
+        assert_eq!(scale_of(amount), Scale { least: -greatest, greatest, neutral: 0.0 });
+        editor.set_amount(amount, f64::NAN);
+        assert_eq!(editor.amount(amount), 0.0);
+        editor.set_amount(amount, -2.0 * greatest);
+        let reached = editor.amount(amount);
+        assert!((-greatest..-greatest / 2.0).contains(&reached), "{amount:?}: {reached}");
+        editor.let_go();
+        editor.undo();
+        assert_eq!(editor.amount(amount), 0.0);
+    }
+    editor.set_amount(Amount::Straighten, 2.5);
+    editor.set_amount(Amount::Vertical, 30.0);
+    editor.turn(1);
+    assert_eq!(editor.amount(Amount::Vertical), 0.0, "what was above is at the right now");
+    assert_eq!((editor.amount(Amount::Horizontal).abs(), editor.amount(Amount::Straighten)), (30.0, 2.5));
+}
+
+#[test]
+fn a_crop_tells_what_of_the_photo_is_where() {
+    let crop = json!({ "left": 0.25, "top": 0.25, "width": 0.5, "height": 0.5 });
+    let server = with_pictures(&json!({ "crop": crop }));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert_eq!((editor.crop().frame_width, editor.crop().frame_height), (400.0, 200.0));
+    assert_crop(&editor, [100.0, 50.0, 200.0, 100.0]);
+    assert_near(in_photo(&editor, 0.25, 1.0), (0.25, 1.0));
+
+    editor.turn(1);
+    assert_eq!((editor.crop().frame_width, editor.crop().frame_height), (200.0, 400.0));
+    assert_near(in_photo(&editor, 0.0, 0.0), (0.0, 1.0));
+    editor.mirror();
+    assert_near(in_photo(&editor, 1.0, 0.0), (0.0, 1.0));
+    editor.mirror();
+    editor.turn(3);
+    assert_near(in_photo(&editor, 0.0, 0.0), (0.0, 0.0));
+
+    editor.set_amount(Amount::Straighten, 30.0);
+    assert_near(in_photo(&editor, 0.5, 0.5), (0.5, 0.5));
+    let (x, y) = in_photo(&editor, 0.0, 0.0);
+    assert!(x < 0.0 && y > 0.5, "clockwise, so there is nothing of the photo in the corner: {x}, {y}");
+    editor.set_amount(Amount::Straighten, 0.0);
+    editor.set_amount(Amount::Vertical, 60.0);
+    let ((left, _), (right, _)) = (in_photo(&editor, 0.0, 0.0), in_photo(&editor, 1.0, 0.0));
+    let ((under, _), (beside, _)) = (in_photo(&editor, 0.0, 1.0), in_photo(&editor, 1.0, 1.0));
+    assert!(right - left < beside - under, "it leans back: larger above");
+}
+
+#[test]
+fn a_crop_is_dragged_and_zoomed_in_one_step_and_saved() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let corner = CropGrip { across: 1, down: 1 };
+    editor.grab_crop();
+    editor.drag_crop(corner, -900.0, 0.0);
+    assert_crop(&editor, [0.0, 0.0, 64.0, 200.0]);
+    editor.drag_crop(corner, -100.0, 0.0);
+    assert_crop(&editor, [0.0, 0.0, 300.0, 200.0]);
+    assert_eq!((editor.crop().ratio, editor.crop().near_ratio), (Ratio::Free, Some(Ratio::ThreeToTwo)));
+    editor.grab_crop();
+    editor.drag_crop(CropGrip { across: -1, down: -1 }, 60.0, 50.0);
+    assert_crop(&editor, [60.0, 50.0, 240.0, 150.0]);
+    editor.drag_crop(CropGrip { across: -1, down: -1 }, 0.0, 0.0);
+    editor.let_go();
+    for _ in 0..2 {
+        editor.drag_crop(ALL, 20.0, 0.0);
+    }
+    assert_crop(&editor, [40.0, 0.0, 300.0, 200.0]);
+    editor.zoom_crop(2.0, 40.0, 200.0);
+    assert_crop(&editor, [40.0, 100.0, 150.0, 100.0]);
+    editor.let_go();
+    editor.undo();
+    assert_crop(&editor, [0.0, 0.0, 400.0, 200.0]);
+    editor.redo();
+    editor.save().expect("saved");
+    let saved = json!(app.engine.library.shown_state(only_photo(&app)).expect("the edit"));
+    assert_eq!(saved["crop"], json!({ "left": 0.1, "top": 0.5, "width": 0.375, "height": 0.5 }));
+}
+
+/// The server with a photo of stripes that lean a little to the right, by an app version that draws `editing`.
+fn with_leaning(editing: u32) -> Server {
+    let server = with_edited(&edit(&json!({}), "pending"));
+    let info = json!({ "version": "0.6.0", "needsSetup": false, "passkeys": true, "editing": editing });
+    let info = Mock::given(path("/api/server")).respond_with(ResponseTemplate::new(200).set_body_json(info));
+    server.runtime.block_on(info.with_priority(1).mount(&server.mock));
+    let leaning = image::RgbImage::from_fn(800, 400, |x, y| {
+        let across = f64::from(x) + f64::from(y) * 3_f64.to_radians().tan();
+        image::Rgb(if (across / 50.0).floor().rem_euclid(2.0) == 0.0 { [30; 3] } else { [220; 3] })
+    });
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    leaning.write_to(&mut jpeg, image::ImageFormat::Jpeg).expect("a picture");
+    let picture = ResponseTemplate::new(200).set_body_raw(jpeg.into_inner(), "image/jpeg");
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), picture);
+    server
+}
+
+#[test]
+fn a_photo_is_levelled_by_its_lines_in_one_step() {
+    let server = with_leaning(0);
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert!(!editor.draws_perspective());
+    assert_eq!(editor.level(), Levelling::Changed);
+    let degrees = editor.amount(Amount::Straighten);
+    assert!((degrees.abs() - 3.0).abs() < 0.5, "{degrees}");
+    assert_eq!((editor.amount(Amount::Vertical), editor.amount(Amount::Horizontal)), (0.0, 0.0), "none is drawn");
+    assert_eq!(editor.level(), Levelling::Level);
+    editor.undo();
+    assert_eq!((editor.amount(Amount::Straighten), editor.state().can_undo), (0.0, false));
+
+    assert!(opened(&refreshed(&with_leaning(99))).draws_perspective());
+    let server = with_pictures(&json!({}));
+    assert_eq!(opened(&refreshed(&server)).level(), Levelling::Unclear);
+}
+
+#[test]
+fn a_crop_keeps_to_a_ratio() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let kept = || (editor.crop().ratio, editor.crop().is_upright, editor.crop().has_orientation);
+    assert_eq!(kept(), (Ratio::Free, false, false));
+    for ratio in [Ratio::Original, Ratio::FourToThree, Ratio::ThreeToTwo, Ratio::SixteenToNine] {
+        assert!(editor.takes_ratio(ratio), "{ratio:?}");
+        editor.set_ratio(ratio);
+        assert_eq!(kept(), (ratio, false, true));
+    }
+    editor.set_upright(true);
+    assert_eq!(kept(), (Ratio::SixteenToNine, true, true));
+    let CropBox { width, height, .. } = editor.crop().crop;
+    assert!((height / width - 16.0 / 9.0).abs() < 1e-6);
+    editor.set_ratio(Ratio::Square);
+    assert_eq!((editor.crop().ratio, editor.crop().has_orientation), (Ratio::Square, false));
+    editor.undo();
+    assert_eq!(kept(), (Ratio::SixteenToNine, true, true));
+}
+
 #[test]
 fn a_drag_is_one_step() {
     let server = with_pictures(&json!({}));

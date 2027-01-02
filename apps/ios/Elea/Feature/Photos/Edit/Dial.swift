@@ -12,15 +12,15 @@ struct Dial: Equatable {
     /// What the places along it stand for; without any it shows how far it is from 0.
     var track: [Color] = []
 
-    /// Steps from one mark to the next: a finger feels that it moves, and no humming.
-    private static let stepsPerMark = 5.0
+    /// From one mark to the next: a finger feels that it moves, and no humming.
+    var stepsPerMark = 5.0
 
     var isNeutral: Bool { value == neutral }
 
     /// The value as the user reads it, with its sign where it can be below 0.
     var told: String {
         value.formatted(
-            .number.precision(.fractionLength(step < 1 ? 2 : 0))
+            .number.precision(.fractionLength(step < 0.1 ? 2 : step < 1 ? 1 : 0))
                 .sign(strategy: range.lowerBound < 0 ? .always(includingZero: false) : .automatic)
         )
     }
@@ -31,7 +31,7 @@ struct Dial: Equatable {
         (place / step).rounded() * step + 0
     }
 
-    var marks: Marks { Marks(range: range, every: step * Self.stepsPerMark, neutral: neutral) }
+    var marks: Marks { Marks(range: range, every: step * stepsPerMark, neutral: neutral) }
 }
 
 /// A dial with what it turns.
@@ -97,8 +97,14 @@ extension Marks.Tick {
 }
 
 extension Amount {
-    /// Exposure is in stops, the rest in percent.
-    private var step: Double { self == .exposure ? 0.05 : 1 }
+    /// Exposure is in stops, straightening in degrees, the rest in percent.
+    private var step: Double {
+        switch self {
+        case .exposure: 0.05
+        case .straighten: 0.1
+        default: 1
+        }
+    }
 
     private var track: [Color] {
         switch self {
@@ -111,7 +117,10 @@ extension Amount {
     func dial(at value: Double) -> Dial {
         let scale = scaleOf(amount: self)
         let range = scale.least...scale.greatest
-        return Dial(name: name, value: value, range: range, step: step, neutral: scale.neutral, track: track)
+        var dial = Dial(name: name, value: value, range: range, step: step, neutral: scale.neutral, track: track)
+        // One for each degree, as on the ruler.
+        if self == .straighten { dial.stepsPerMark = 10 }
+        return dial
     }
 
     private var name: LocalizedStringResource {
@@ -127,6 +136,9 @@ extension Amount {
         case .tint: .editTint
         case .vibrance: .editVibrance
         case .saturation: .editSaturation
+        case .straighten: .editStraighten
+        case .vertical: .editPerspectiveVertical
+        case .horizontal: .editPerspectiveHorizontal
         }
     }
 }

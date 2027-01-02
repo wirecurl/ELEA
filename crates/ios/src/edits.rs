@@ -1,4 +1,5 @@
 mod amounts;
+mod crop;
 mod editor;
 mod looks;
 mod negative;
@@ -6,6 +7,7 @@ mod negative;
 use elea_library::EditStatus as Status;
 
 pub use amounts::{Amount, Scale, scale_of};
+pub use crop::{CropBox, CropGrip, CropState, Levelling, Ratio};
 pub use editor::{Drawing, EditLock, EditMoment, EditState, GrainShape, Opening, PhotoEditor, Widening};
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Texels};

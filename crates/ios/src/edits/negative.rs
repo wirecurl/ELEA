@@ -151,7 +151,6 @@ impl From<&Developed> for Development {
 
 impl Framing {
     /// Of a photo whose picture is `size` pixels across and down.
-    #[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
     pub(super) fn of(edit: &PhotoEdit, size: (u32, u32)) -> Self {
         let turned = edit.turned(size.0, size.1);
         let crop = edit.crop_of(turned.0, turned.1);
@@ -160,9 +159,13 @@ impl Framing {
         let map = Projection::affine([across, 0.0, left], [0.0, down, top])
             .then(&edit.source(width, height))
             .then(&Projection::affine([width.recip(), 0.0, 0.0], [0.0, height.recip(), 0.0]));
-        let rows = map.rows().as_flattened().iter().map(|number| *number as f32).collect();
-        Self { width: crop.width, height: crop.height, rows }
+        Self { width: crop.width, height: crop.height, rows: rows(&map) }
     }
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
+pub(super) fn rows(map: &Projection) -> Vec<f32> {
+    map.rows().as_flattened().iter().map(|number| *number as f32).collect()
 }
 
 /// The corners of a picture that is `width` to `height`; `None` when nothing changes there.
@@ -186,17 +189,18 @@ pub(super) fn grain(grain: &Grain, width: u32, height: u32) -> Option<Vec<u8>> {
 mod comparison {
     use elea_color::Cube;
     use elea_editing::{Image, Lighting, draw};
-    use elea_library::{Lut, Settings};
+    use elea_library::{Editor, Lut, Settings};
     use elea_protocol::Adjustments;
 
     use super::{Arc, Corners, Darkroom, Developed, Development, Framing, Negative, PhotoEdit, Picture};
     use super::{Grain, Space, corners, grain};
-    use crate::GrainShape;
+    use crate::{CropState, GrainShape};
 
     /// An edit that is none of a library.
     #[derive(Debug, uniffi::Object)]
     pub struct SampleEdit {
         edit: PhotoEdit,
+        settings: Option<Settings>,
         look: Option<Arc<Cube>>,
     }
 
@@ -207,13 +211,17 @@ mod comparison {
         pub fn new(settings: String, table: Option<String>) -> Arc<Self> {
             let settings = serde_json::from_str(&settings).ok().and_then(Settings::of);
             let edit = Settings::geometry_of(settings.as_ref());
-            let adjustments = settings.map(|settings| settings.adjustments()).unwrap_or_default();
+            let adjustments = settings.as_ref().map(Settings::adjustments).unwrap_or_default();
             let look = table.map(|table| Arc::new(Cube::parse(table.as_bytes()).expect("a table").0));
-            Arc::new(Self { edit: PhotoEdit { adjustments, ..edit }, look })
+            Arc::new(Self { edit: PhotoEdit { adjustments, ..edit }, settings, look })
         }
 
         pub fn framing(&self, width: u32, height: u32) -> Framing {
             Framing::of(&self.edit, (width, height))
+        }
+
+        pub fn crop(&self, width: u32, height: u32) -> CropState {
+            CropState::of(&Editor::new((width, height), self.settings.clone(), false))
         }
 
         pub fn corners(&self, width: u32, height: u32) -> Option<Corners> {
