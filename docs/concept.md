@@ -2025,6 +2025,16 @@ of the curve or, where nothing has to scroll, the curve itself; a tap sets a poi
   chosen, so the mask shows at once. Back, undo and leaving the masks end the choice and nothing else, and turning the
   phone keeps it. A screen reader chooses from the cut-outs, whose names say the letter and whether somebody is on the
   left, in the middle or on the right.
+- **The sky, persons and the subject are improved** from the page of the looks, by the same recipes, names and rules as
+  in the [web app](#masks). Chips choose between them and the whole photo, which stays where it is meanwhile. Tiles show
+  what each makes of the photo, a second tap on one takes it away, and a swipe over the photo changes its strength.
+  Above the tiles are the cut-outs of persons, and the icon beside them leads to the masks. Held sideways, a phone has
+  the strength further down, or under the finger on the photo.
+  - **The search goes on only while the app is seen.** What was found is known until the editor closes, after a turn of
+    the phone too. What a photo has can be changed offline, as its map is on the phone.
+  - **Of persons only the maps of those chosen are loaded**, and with them what the phone works out of the photo for
+    each, some megabytes. It keeps that for the last six, as many as are ever drawn at once, and works it out anew for
+    others.
 - **[Retouching](#retouching)** takes all that one finger does on the photo. It takes hold of what is closest within
   20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
   top of the photo beside it, with no other mark than a line around the brush, the spot or the source it drags. A screen
