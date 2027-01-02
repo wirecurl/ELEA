@@ -15,7 +15,7 @@ struct RangeControls: View {
                 section: .ranges,
                 choices: Self.choices,
                 chosen: $tools.range,
-                tool: ToolSwitch(tools: tools, tool: .ranges, icon: .lucideMoveVertical, name: .editAim)
+                tool: tools.action(.ranges, icon: .lucideMoveVertical, name: .editAim)
             )
             if tools.tool == .ranges { parts }
             AmountLines(desk: desk, amounts: tools.range.amounts)

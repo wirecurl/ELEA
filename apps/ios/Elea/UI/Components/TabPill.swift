@@ -31,15 +31,10 @@ struct TabPill<Place: TabPlace>: View {
     }
 
     private var pill: some View {
-        HStack(spacing: 2) {
-            ForEach(places, id: \.self) { place in
-                TabButton(place: place, isActive: place == (hovered ?? selected), isSelected: place == selected) { onSelect(place) }
-                    .onGeometryChange(for: CGRect.self) {
-                        $0.frame(in: .named(space))
-                    } action: {
-                        frames[place] = $0
-                    }
-            }
+        // Many tabs on a narrow phone leave no room for a name.
+        ViewThatFits(in: .horizontal) {
+            tabs(areNamed: true)
+            tabs(areNamed: false)
         }
         .padding(6)
         .coordinateSpace(.named(space))
@@ -49,6 +44,24 @@ struct TabPill<Place: TabPlace>: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(.tabs))
         .accessibilityAddTraits(.isTabBar)
+    }
+
+    private func tabs(areNamed: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(places, id: \.self) { place in
+                TabButton(
+                    place: place,
+                    isActive: place == (hovered ?? selected),
+                    isSelected: place == selected,
+                    isNamed: areNamed
+                ) { onSelect(place) }
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named(space))
+                } action: {
+                    frames[place] = $0
+                }
+            }
+        }
     }
 
     private var slide: some Gesture {
@@ -71,13 +84,15 @@ private struct TabButton<Place: TabPlace>: View {
     /// Shows as the one to open: the open one, or while sliding the one under the finger.
     let isActive: Bool
     let isSelected: Bool
+    /// Whether it says what it is while it is active.
+    let isNamed: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Lucide(place.icon)
-                if isActive {
+                if isActive, isNamed {
                     Text(place.title).type(.labelLarge).lineLimit(1).transition(.opacity)
                 }
             }

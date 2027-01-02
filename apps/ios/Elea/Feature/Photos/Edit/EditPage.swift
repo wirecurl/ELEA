@@ -78,7 +78,7 @@ struct EditPage: View {
         switch part {
         case .looks: LookControls(desk: desk, isGrid: isBeside) { isKeeping = true }
         case .crop: CropControls(desk: desk, table: table, isList: isBeside)
-        case .light, .colour: AmountControls(desk: desk, part: part, tables: sections, isList: isBeside, chosen: $chosen[part])
+        case .light, .colour, .detail: AmountControls(desk: desk, part: part, tables: sections, isList: isBeside, chosen: $chosen[part])
         }
     }
 
@@ -87,7 +87,7 @@ struct EditPage: View {
         switch part {
         case .looks: desk.looks.laid?.isMixable == true ? desk.strength : nil
         case .crop: nil
-        case .light, .colour: if case .amount(let amount) = chosen[part] ?? part.first { desk.grip(of: amount) } else { nil }
+        case .light, .colour, .detail: if case .amount(let amount) = chosen[part] ?? part.first { desk.grip(of: amount) } else { nil }
         }
     }
 

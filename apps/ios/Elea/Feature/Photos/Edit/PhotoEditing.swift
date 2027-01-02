@@ -111,6 +111,9 @@ final class EditDesk {
 
     func draws(_ amount: Amount) -> Bool { !undrawn.contains(amount) }
 
+    /// The numbers of a part that can be set.
+    func amounts(of part: EditPart) -> [Amount] { part.amounts.filter(draws) }
+
     private func value(of amount: Amount) -> Double { amounts[amount] ?? 0 }
 
     /// That of the colour which a number is about.

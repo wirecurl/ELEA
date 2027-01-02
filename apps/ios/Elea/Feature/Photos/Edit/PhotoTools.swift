@@ -29,6 +29,12 @@ final class PhotoTools {
         (aimed, problem) = (nil, nil)
     }
 
+    /// What turns a tool on and off.
+    func action(_ tool: Tool, icon: ImageResource, name: LocalizedStringResource) -> IconAction {
+        let isOn = self.tool == tool
+        return IconAction(icon: icon, name: name, isOn: isOn) { self.turn(tool, isOn: !isOn) }
+    }
+
     func stop() { (tool, aimed, problem) = (nil, nil, nil) }
 
     /// What to do on the photo, or what came of it.

@@ -1404,7 +1404,7 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
 - **iOS:** a native SwiftUI app, a full gallery for local and server photos, with a backup of its own (see
   [Backup on iOS](#backup-on-ios)).
   - It is being built, in `apps/ios`: signing in, the timeline, the view of single photos and videos, albums, people, the
-    search, the backup, the settings and looks and presets on a photo are there. It needs iOS 26.
+    search, the backup, the settings and the [editor](#editing-on-ios) are there. It needs iOS 26.
   - It runs on the same local library as the desktop app, `crates/library`, which reaches Swift through `crates/ios`.
     Its folders are left out of backups, since the server has all of it.
   - Signing in works as on the other devices, with the password or in the browser. The browser is the system's sheet
@@ -1414,10 +1414,10 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   - **Search:** the server finds photos by a text, 100 at first and then 500 more at a time, before the end is reached;
     filters alone are answered here, offline as well. What was found and is not here yet is counted and sent for. The
     last 20 texts stay on the device until somebody signs out or another person signs in.
-  - **Editing** is the editor of `crates/editing`, drawn with Metal from its numbers; tests hold that against the core. So
-    far a look or preset is chosen; crop, light and colour a photo has are drawn and kept. An edit that would not be drawn
-    exactly does not open: one from a later version, one with masks, retouching, red eyes or the light of a RAW, and one
-    whose look is not here and cannot be fetched. Such a photo shows as the server has it, and can go back to its original.
+  - **Editing** is the editor of `crates/editing`, drawn with Metal from its numbers; tests hold that against the core. An
+    edit that would not be drawn exactly does not open: one from a later version, one with masks, retouching, red eyes or
+    the light of a RAW, and one whose look is not here and cannot be fetched. Such a photo shows as the server has it, and
+    can go back to its original.
   - **People:** who is who is said, kept and undone as on the desktop, offline as well (see [Desktop app](desktop.md)).
     Only the server knows its suggestions and which frames users drew, so offline neither are its suggestions there, nor
     does the app offer to move a frame it has not heard of as drawn since it was opened.
@@ -2094,6 +2094,17 @@ of the curve or, where nothing has to scroll, the curve itself; a tap sets a poi
 - **Only on the phone:** what is not backed up cannot be edited, and the app says why: the edit belongs to the asset,
   which does not exist yet. No file on the phone is ever written to.
 - An editor left by the back gesture asks before it drops changes, and one that Android ended comes back with its steps.
+
+### Editing on iOS
+
+The editor works as [on Android](#editing-on-android) and has looks, crop, light, colour and detail so far. Masks,
+retouching and red eyes, the light of a RAW, an enlarged photo, full screen, versions and the history are still to come.
+Where it is different:
+
+- **The shape** of the sharpness, the vignette and the grain stays open until somebody closes it, also while other
+  controls show.
+- **In a list** of settings a finger that lands on the knob of a slider moves that, as everywhere on iOS; beside the knob
+  it scrolls.
 
 ## Implementation
 

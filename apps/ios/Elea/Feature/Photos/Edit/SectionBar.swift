@@ -14,7 +14,7 @@ struct SectionBar<Value: Hashable>: View {
     let section: EditSection
     let choices: [SectionChoice<Value>]
     @Binding var chosen: Value
-    var tool: ToolSwitch?
+    var tool: IconAction?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {

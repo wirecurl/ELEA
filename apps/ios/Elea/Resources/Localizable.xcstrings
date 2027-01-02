@@ -2933,6 +2933,23 @@
         }
       }
     },
+    "edit_detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detail"
+          }
+        }
+      }
+    },
     "edit_discard" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3065,6 +3082,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Roughness"
+          }
+        }
+      }
+    },
+    "edit_grain_shape" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Größe und Rauheit der Körnung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size and roughness of the grain"
           }
         }
       }
@@ -3868,6 +3902,23 @@
         }
       }
     },
+    "edit_sharpness_shape" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Radius und Schutz der Schärfe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Radius and protection of the sharpness"
+          }
+        }
+      }
+    },
     "edit_shows_edit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4204,6 +4255,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Roundness"
+          }
+        }
+      }
+    },
+    "edit_vignette_shape" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Form der Vignette"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shape of the vignette"
           }
         }
       }

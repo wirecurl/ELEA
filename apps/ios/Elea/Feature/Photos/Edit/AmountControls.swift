@@ -7,6 +7,8 @@ final class SectionTables {
     let curve: CurveTable
     let tools: PhotoTools
     var tone = Tone.shadows
+    /// The numbers whose shape shows.
+    var shaped: Set<Amount> = []
 
     init(_ desk: EditDesk) { (curve, tools) = (CurveTable(desk), PhotoTools(desk)) }
 }
@@ -20,12 +22,13 @@ struct AmountControls: View {
     @Binding var chosen: EditChoice?
 
     private var shown: EditChoice? { chosen ?? part.first }
+    private var amounts: [Amount] { desk.amounts(of: part) }
 
     var body: some View {
         if isList {
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(part.amounts, id: \.self, content: slider)
+                    ForEach(amounts, id: \.self, content: slider)
                     ForEach(part.sections, id: \.self) { section in
                         Text(section.name)
                             .type(.labelLarge)
@@ -45,27 +48,49 @@ struct AmountControls: View {
                 case .section(let section): controls(of: section)
                 case nil: EmptyView()
                 }
-                AmountChips(desk: desk, part: part, shown: shown) { chosen = $0 }
+                AmountChips(
+                    desk: desk,
+                    choices: amounts.map(EditChoice.amount) + part.sections.map(EditChoice.section),
+                    shown: shown
+                ) { chosen = $0 }
             }
             .padding(.vertical, 8)
         }
     }
 
     private func slider(_ amount: Amount) -> some View {
-        AmountSlider(
-            grip: desk.grip(of: amount),
-            isList: isList,
-            isChosen: .amount(amount) == shown,
-            tool: tool(for: amount),
-            onChoose: { chosen = .amount(amount) }
-        )
+        VStack(spacing: 4) {
+            let grip = desk.grip(of: amount)
+            AmountSlider(grip: grip, isList: isList, isChosen: .amount(amount) == shown, tool: tool(for: amount)) {
+                chosen = .amount(amount)
+            }
+            if tables.shaped.contains(amount) {
+                ForEach(amount.shape, id: \.self) {
+                    AmountSlider(grip: desk.grip(of: $0), isList: true) { chosen = .amount(amount) }
+                }
+                // Without any of it there is no shape to see.
+                .disabled(grip.dial.isNeutral)
+            }
+        }
         .padding(.horizontal, Metrics.titleMargin)
         // Each has its own finger and place.
         .id(amount)
     }
 
-    private func tool(for amount: Amount) -> ToolSwitch? {
-        amount == .temperature ? ToolSwitch(tools: tables.tools, tool: .white, icon: .lucidePipette, name: .editWhitePick) : nil
+    private func tool(for amount: Amount) -> IconAction? {
+        switch amount {
+        case .temperature: tables.tools.action(.white, icon: .lucidePipette, name: .editWhitePick)
+        case .sharpness: shapeAction(of: amount, name: .editSharpnessShape)
+        case .vignette: shapeAction(of: amount, name: .editVignetteShape)
+        case .grain: shapeAction(of: amount, name: .editGrainShape)
+        default: nil
+        }
+    }
+
+    private func shapeAction(of amount: Amount, name: LocalizedStringResource) -> IconAction {
+        IconAction(icon: .lucideSlidersHorizontal, name: name, isOn: tables.shaped.contains(amount)) {
+            tables.shaped.formSymmetricDifference([amount])
+        }
     }
 
     @ViewBuilder
@@ -85,10 +110,11 @@ struct AmountSlider: View {
     let grip: DialGrip
     let isList: Bool
     var isChosen = false
-    /// What sets it by the photo.
-    var tool: ToolSwitch?
+    /// What sets it in another way, or more of it.
+    var tool: IconAction?
     var onChoose: () -> Void = {}
-    @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 104
+    @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 116
     @ScaledMetric(relativeTo: .subheadline) private var numberWidth: CGFloat = 46
 
     private static let least: CGFloat = 130
@@ -123,8 +149,10 @@ struct AmountSlider: View {
 
     /// The slider says it to VoiceOver.
     private var name: some View {
-        Text(grip.dial.name).type(.labelLarge).foregroundStyle(isList && isChosen ? Palette.accent : Palette.text).accessibilityHidden(true)
+        Text(grip.dial.name).type(.labelLarge).foregroundStyle(colour).accessibilityHidden(true)
     }
+
+    private var colour: Color { !isEnabled ? Palette.secondaryText : isList && isChosen ? Palette.accent : Palette.text }
 
     private var slider: some View {
         DialSlider(grip: grip, onTouch: onChoose).frame(minHeight: 44)
@@ -136,12 +164,10 @@ struct AmountSlider: View {
 /// What there is to set, in a row to swipe through, and what is set already.
 private struct AmountChips: View {
     let desk: EditDesk
-    let part: EditPart
+    let choices: [EditChoice]
     let shown: EditChoice?
     let onChoose: (EditChoice) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var choices: [EditChoice] { part.amounts.map(EditChoice.amount) + part.sections.map(EditChoice.section) }
 
     var body: some View {
         ScrollViewReader { row in
@@ -174,19 +200,5 @@ private struct AmountChips: View {
             let name = String(localized: dial.name)
             return choice == shown || dial.isNeutral ? name : "\(name) \(dial.told)"
         }
-    }
-}
-
-/// Turns a tool for the photo on and off.
-struct ToolSwitch: View {
-    let tools: PhotoTools
-    let tool: PhotoTools.Tool
-    let icon: ImageResource
-    let name: LocalizedStringResource
-
-    private var isOn: Bool { tools.tool == tool }
-
-    var body: some View {
-        IconAction(icon: icon, name: name, isOn: isOn) { tools.turn(tool, isOn: !isOn) }
     }
 }

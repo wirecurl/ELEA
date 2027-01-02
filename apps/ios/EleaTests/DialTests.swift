@@ -66,7 +66,7 @@ struct DialTests {
 
     @Test func `each number has a slider of its own that begins where it changes nothing`() {
         let all = EditPart.allAmounts
-        #expect(Set(all).count == all.count && all.count == 14 + 8 * 3 + 4 * 3 + 2)
+        #expect(Set(all).count == all.count && all.count == 22 + 8 * 3 + 4 * 3 + 2 + 7)
         let named = EditPart.allCases.flatMap(\.amounts)
         #expect(Set(named.map { String(localized: $0.dial(at: 0).name) }).count == named.count)
         for amount in all {

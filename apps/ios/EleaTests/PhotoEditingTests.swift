@@ -109,12 +109,13 @@ struct PhotoEditingTests {
         #expect(!desk.preview.isPlain)
     }
 
-    @Test func `what the server does not draw is known`() async throws {
-        #expect(try await desk(FakeEditor()).desk.draws(.vertical))
+    @Test func `what the server does not draw is not offered`() async throws {
+        let all = try await desk(FakeEditor()).desk
+        #expect(all.amounts(of: .detail) == EditPart.detail.amounts && all.draws(.vertical))
         let editor = FakeEditor()
-        editor.change { $0.undrawn = [.vertical] }
+        editor.change { $0.undrawn = [.sharpness, .noise, .colourNoise, .grain, .vertical] }
         let some = try await desk(editor).desk
-        #expect(!some.draws(.vertical) && some.draws(.contrast))
+        #expect(some.amounts(of: .detail) == [.texture, .clarity, .dehaze, .vignette] && !some.draws(.vertical))
     }
 
     @Test func `a drag along a slider is one step, which the looks follow once it ends`() async throws {
