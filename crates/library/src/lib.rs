@@ -76,7 +76,7 @@ pub use elea_editing::{
     EyeMarks, EyeNotice, EyeTask, EyeTool, Finish, Fitting, FittingProblem, ForWhom, Grip, Ground, Image, Improved,
     Improvement, Levelling, MAX_EYES, MaskHold, Offer, Phrase, Preset, Ratio, Rect, Retouching, Section, SensorLight,
     Setting, Settings, Sitting, Somebody, SpotAnswer, SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords,
-    Subjects, Tilt, Under, Unpicked, Unsuited, Version, Words, history_of, masks, spot_shape, stroke,
+    Tilt, Under, Unpicked, Unsuited, Version, Words, history_of, masks, spot_shape, stroke,
 };
 pub use elea_immich::{AddressProblem, AssetDetails, Location};
 pub use elea_protocol::{
@@ -247,8 +247,6 @@ impl Refreshing {
 
 struct Inner {
     runtime: Runtime,
-    /// What the app does with masks of the subject.
-    subjects: Subjects,
     store: Store,
     media: MediaCache,
     /// Read from looking whether something is still there until its picture is kept, so that whoever deletes the
@@ -310,18 +308,13 @@ struct Session {
 }
 
 impl Library {
-    /// Opens the store in `paths` and restores the saved account without touching the network.
+    /// Opens the store in `paths` and restores the saved account without touching the network. An app has to bring the maps
+    /// of subjects to the rooms it works on, with [`Self::learn_subject`].
     pub fn open(paths: Paths, secrets: Box<dyn Secrets>, events: EventSink) -> Result<Self> {
-        Self::open_for(paths, secrets, events, Subjects::Unknown)
-    }
-
-    /// As [`Self::open`], for an app that says what it does with masks of the subject. One that draws them has to bring
-    /// their maps to the rooms it works on, with [`Self::learn_subject`].
-    pub fn open_for(paths: Paths, secrets: Box<dyn Secrets>, events: EventSink, subjects: Subjects) -> Result<Self> {
         std::fs::create_dir_all(&paths.data)?;
         std::fs::create_dir_all(&paths.cache)?;
         let runtime = Runtime::new()?;
-        let store = Store::open_for(&paths.data.join("library.sqlite3"), subjects)?;
+        let store = Store::open(&paths.data.join("library.sqlite3"))?;
         let media = MediaCache::open(paths.cache.join("media"), MEDIA_CACHE_LIMIT)?;
 
         let session = match AccountFile::load(&account_path(&paths))? {
@@ -335,7 +328,6 @@ impl Library {
         };
         let inner = Inner {
             runtime,
-            subjects,
             store,
             media,
             keeping_pictures: RwLock::default(),

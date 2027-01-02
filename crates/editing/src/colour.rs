@@ -11,7 +11,7 @@ use elea_protocol::{
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::{Settings, Subjects};
+use crate::Settings;
 
 /// The least distance between two points of a curve, so that a new one can be taken apart from its neighbours.
 const GAP: f64 = 4.0;
@@ -335,8 +335,7 @@ impl Colour {
     #[must_use]
     pub fn is_all_known(&self) -> bool {
         self.origin.is_none()
-            || Settings::made(None, &PhotoEdit::none(), self.json())
-                .is_none_or(|settings| settings.is_all_known(Subjects::All))
+            || Settings::made(None, &PhotoEdit::none(), self.json()).is_none_or(|settings| settings.is_all_known())
     }
 
     /// The style in light and colour, also one that nobody kept beside them.

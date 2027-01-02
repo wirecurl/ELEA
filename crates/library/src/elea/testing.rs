@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::Client;
-use crate::{Event, Library, Paths, Queue, Secrets, Subjects};
+use crate::{Event, Library, Paths, Queue, Secrets};
 
 pub(crate) const PASSWORD: &str = "a long enough password";
 
@@ -879,20 +879,14 @@ pub(crate) fn paths(directory: &tempfile::TempDir) -> Paths {
 }
 
 pub(crate) fn open(paths: &Paths, secrets: &MemorySecrets) -> (Library, Receiver<Event>) {
-    open_for(paths, secrets, Subjects::Unknown)
-}
-
-/// Opens the library for an app that does this with masks of the subject.
-pub(crate) fn open_for(paths: &Paths, secrets: &MemorySecrets, subjects: Subjects) -> (Library, Receiver<Event>) {
     let (sender, receiver) = channel();
     let sender = Mutex::new(sender);
-    let library = Library::open_for(
+    let library = Library::open(
         paths.clone(),
         Box::new(secrets.clone()),
         Box::new(move |event| {
             let _ = sender.lock().expect("lock").send(event);
         }),
-        subjects,
     )
     .expect("open");
     (library, receiver)

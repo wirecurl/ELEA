@@ -1,4 +1,4 @@
-//! Masks of the subject of a photo in an app that draws them: the map of it, and having the server look for it.
+//! Masks of the subject of a photo: the map of it, and having the server look for it.
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -14,13 +14,13 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{ASSET, DEVICE, drawn, key_of, one_user, quarters, quit, sent, signed_in, stand_in};
 use super::testing::{
-    MemorySecrets, PASSWORD, TestServer, User, either_half, left_half, named, open, open_for, paths, upper_half,
-    wait_for, wait_until,
+    MemorySecrets, PASSWORD, TestServer, User, either_half, left_half, named, open, paths, upper_half, wait_for,
+    wait_until,
 };
 use crate::media::{MediaCache, MediaKind};
 use crate::{
     Darkroom, EditStatus, ErrorKind, Event, FoundPersons, ImageSize, Library, Paths, PersonsAnswer, Scope, Settings,
-    Sought, SubjectAnswer, SubjectSearch, Subjects, masks,
+    Sought, SubjectAnswer, SubjectSearch, masks,
 };
 
 /// A mask around each of these.
@@ -78,13 +78,9 @@ fn masks_of_the_subject_and_the_sky_are_drawn_here_as_on_the_server_even_when_th
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
     edit_there(&server, &anna, asset, dark_around_both(&server, asset, SubjectKind::Subject));
-    // First with an app that draws none, as before an update.
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, asset);
     wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
-    quit(library, &events);
-
-    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
     let mut editor = library.editor(key).expect("the editor opens");
     let room = library.darkroom(key).expect("the photo");
     let knows = |room: &Darkroom| editor.masks().iter().filter_map(Mask::subject).all(|of| room.knows_subject(&of.map));
@@ -112,7 +108,7 @@ fn masks_of_the_subject_and_the_sky_are_drawn_here_as_on_the_server_even_when_th
     quit(library, &events);
 
     overflow(&paths(&directory));
-    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
+    let (library, events) = open(&paths(&directory), &secrets);
     assert_eq!(quarters(&library, key).0, here, "what was not sent yet still shows");
     library.editor(key).expect("the editor opens without the server");
 
@@ -134,7 +130,7 @@ fn a_photo_is_never_shown_without_a_mask_whose_map_is_missing() {
     edit_there(&server, &anna, asset, dark_around_both(&server, asset, SubjectKind::Everyone));
     let directory = tempfile::tempdir().expect("temp dir");
     let secrets = MemorySecrets::default();
-    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
+    let (library, events) = open(&paths(&directory), &secrets);
     library.sign_in_elea(&server.url, &anna.username, PASSWORD, DEVICE).expect("sign in");
     wait_until(&events, || library.timeline(&Scope::Library).expect("timeline").len() == 1);
     let key = key_of(&library, &Scope::Library, asset);
@@ -195,15 +191,10 @@ fn a_mask_of_one_person_from_elsewhere_opens_whole_before_the_server_has_drawn_i
         server
     });
     let (directory, secrets) = (tempfile::tempdir().expect("temp dir"), MemorySecrets::default());
-    // First with an app that draws none, as before an update.
     let (library, events) = open(&paths(&directory), &secrets);
     library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
     wait_for(&events, |event| *event == Event::RefreshFinished);
     let key = key_of(&library, &Scope::Library, ASSET.parse().expect("an id"));
-    assert_eq!(library.editor(key).map(drop).expect_err("no editor").kind(), ErrorKind::LaterEdit);
-    quit(library, &events);
-
-    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
     let mut editor = library.editor(key).expect("the editor opens");
     assert_eq!(json!(editor.masks()), json!(serde_json::from_value::<Vec<Mask>>(masks).expect("masks")));
     assert!(library.darkroom(key).expect("the photo").knows_subject(&map), "where the person is");
@@ -238,7 +229,7 @@ impl Home {
             server
         });
         let directory = tempfile::tempdir().expect("temp dir");
-        let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::All);
+        let (library, events) = open(&paths(&directory), &MemorySecrets::default());
         library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
         wait_for(&events, |event| *event == Event::RefreshFinished);
         assert!(

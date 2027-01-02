@@ -2170,7 +2170,6 @@ fn masks_made_offline_show_as_the_server_draws_them() {
     assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
 }
 
-/// This version cannot draw it, so nothing it does may show the photo without the mask or lose that.
 #[test]
 fn a_mask_of_the_subject_shows_as_the_server_draws_it_and_stays() {
     let mut server = TestServer::start();
@@ -2192,7 +2191,6 @@ fn a_mask_of_the_subject_shows_as_the_server_draws_it_and_stays() {
     let is_dark = || quarters(&library, key).0.map(|quarter| quarter.into_iter().all(|channel| channel < 60));
     wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
     assert_eq!(is_dark(), [false, true, false, true]);
-    assert_eq!(library.editor(key).map(|_| ()).expect_err("no editor").kind(), ErrorKind::LaterEdit);
 
     server.stop();
     library.turn(&[key], 1).expect("turned");

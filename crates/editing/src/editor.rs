@@ -11,6 +11,7 @@ use elea_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::Settings;
 use crate::colour::{Channel, ColorPart, Colour, Section, Setting};
 use crate::darkroom::Darkroom;
 use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
@@ -22,7 +23,6 @@ use crate::masks::{Full, Joining, MaskMap, ShapePlace, begun_at, joined_as, shap
 use crate::raster::{Image, SizeMismatch};
 use crate::settings::is_same;
 use crate::spots::Retouching;
-use crate::{Settings, Subjects};
 
 /// Pauses this short between two changes of the same thing, as with an arrow key, do not make two steps.
 const PAUSE: Duration = Duration::from_secs(1);
@@ -941,11 +941,11 @@ impl Editor {
         (steps.last().and_then(|step| step.edit.clone()), steps)
     }
 
-    /// Whether [`Self::result`] over `now` would lose what a later version than one that draws these `subjects` wrote into
-    /// the edit of the photo since it was opened.
+    /// Whether [`Self::result`] over `now` would lose what a later version wrote into the edit of the photo since it was
+    /// opened.
     #[must_use]
-    pub fn overlooks(&self, now: Option<&Settings>, subjects: Subjects) -> bool {
-        let unknown = |edit: Option<&Settings>| edit.and_then(|edit| edit.unknown(subjects));
+    pub fn overlooks(&self, now: Option<&Settings>) -> bool {
+        let unknown = |edit: Option<&Settings>| edit.and_then(Settings::unknown);
         let is_new = unknown(now).filter(|now| unknown(self.saved.as_ref()).as_ref() != Some(now));
         is_new.is_some_and(|new| unknown(self.result(now).0.as_ref()) != Some(new))
     }
@@ -1524,10 +1524,7 @@ mod tests {
         expected[0]["tint"] = json!(3.0);
         let (edit, steps) = editor.result(Some(&elsewhere));
         assert_eq!((colour(edit.as_ref()), steps.len()), (Some(expected), 2));
-        assert!(
-            edit.is_some_and(|edit| edit.is_of_a_later_version(Subjects::Unknown)),
-            "what else was done to it stays"
-        );
+        assert!(edit.is_some_and(|edit| edit.is_of_a_later_version()), "what else was done to it stays");
 
         editor.reset();
         assert!(editor.state().plain && editor.is_worth_saving());
@@ -1817,7 +1814,7 @@ mod tests {
         let hazy = |haze: i32| edit(json!({ "contrast": 5.0, "haze": haze }), None);
         let mut editor = Editor::new(SIZE, hazy(1), false);
         editor.turn(1);
-        let overlooks = |editor: &Editor, now: Option<Settings>| editor.overlooks(now.as_ref(), Subjects::All);
+        let overlooks = |editor: &Editor, now: Option<Settings>| editor.overlooks(now.as_ref());
         assert!(!overlooks(&editor, hazy(2)), "light and colour nobody touched stay as they are by now");
         editor.set_amount(Setting::Tint, 3.0);
         assert!(overlooks(&editor, hazy(2)));
@@ -1866,7 +1863,7 @@ mod tests {
         let laid = copy.laid_on(Some(&own), false).expect("an edit");
         assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
         assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
-        assert!(laid.is_of_a_later_version(Subjects::Unknown), "what a later version set stays");
+        assert!(laid.is_of_a_later_version(), "what a later version set stays");
     }
 
     #[test]
@@ -2141,7 +2138,7 @@ mod tests {
         editor.change_mask(0, None, |mask| exposed(mask, 1.0));
         assert_eq!(process(&editor), Some(PROCESS), "the photo says it for its masks");
         assert!(editor.copy_colour().is_none(), "that alone is no light and colour");
-        assert!(editor.result(None).0.is_some_and(|edit| edit.is_all_known(Subjects::Unknown)));
+        assert!(editor.result(None).0.is_some_and(|edit| edit.is_all_known()));
 
         let old = Adjustments { exposure: -1.0, ..Adjustments::default() };
         editor.lay(EditStyle::exactly(old.clone(), None, Adjustments::default()), 50.0);

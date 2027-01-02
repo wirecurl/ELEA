@@ -1,7 +1,6 @@
 //! What photos show instead of their files.
 
-use elea_editing::{Edits, Picture, Settings, Subjects};
-use rusqlite::functions::FunctionFlags;
+use elea_editing::{Edits, Picture, Settings};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 use uuid::Uuid;
@@ -15,26 +14,11 @@ use crate::edits::Stylable;
 use crate::error::{Error, Result};
 
 /// Reads [`Edits`] of asset `a` from [`EDIT_COLUMNS`] at `first`.
-pub(super) const EDIT_COLUMNS: &str = "a.edit, a.drawn_edit, a.file_width, a.file_height, draws_subjects()";
+pub(super) const EDIT_COLUMNS: &str = "a.edit, a.drawn_edit, a.file_width, a.file_height";
 
 pub(super) fn read_edits(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Edits> {
     let file = row.get::<_, Option<u32>>(first + 2)?.zip(row.get(first + 3)?);
-    let subjects = subjects(row.get(first + 4)?);
-    Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file, subjects })
-}
-
-fn subjects(all: bool) -> Subjects {
-    if all { Subjects::All } else { Subjects::Unknown }
-}
-
-/// Lets SQL on this connection ask which masks of what the server finds the app draws.
-pub(super) fn tell_of_subjects(connection: &Connection, subjects: Subjects) -> rusqlite::Result<()> {
-    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
-    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(subjects == Subjects::All))
-}
-
-pub(super) fn subjects_of_app(connection: &Connection) -> rusqlite::Result<Subjects> {
-    connection.prepare_cached("SELECT draws_subjects()")?.query_row([], |row| row.get(0).map(subjects))
+    Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file })
 }
 
 /// Where the picture of an asset comes from.
@@ -150,7 +134,7 @@ impl Store {
                     (Some(_), _) => EditStatus::Pending,
                 };
                 let shown = status == EditStatus::Ready || edits.picture() != Picture::Drawn;
-                let later = edits.shown.is_some_and(|shown| shown.is_of_a_later_version(edits.subjects));
+                let later = edits.shown.is_some_and(|shown| shown.is_of_a_later_version());
                 Ok(EditSummary { status, later, shown })
             })
             .optional()?)
@@ -258,16 +242,15 @@ impl Store {
     pub fn refuse_outdated(&self, change: &Change) -> Result<()> {
         let Change::Edit(EditChange { request, photos, over, .. }) = change else { return Ok(()) };
         let connection = lock(&self.reader);
-        let subjects = subjects_of_app(&connection)?;
         let mut edit = connection.prepare_cached("SELECT server_edit FROM assets WHERE id = ?1")?;
         for photo in photos {
             let now = edit.query_row([&photo.id], |row| read_edit(row, 0)).optional()?.flatten();
             refuse_loss(request, now.as_ref())?;
             let is_saved = matches!(request, EditRequest::Edit { .. } | EditRequest::Save { .. });
-            if let Some(unknown) = now.filter(|_| is_saved).and_then(|now| now.unknown(subjects))
+            if let Some(unknown) = now.filter(|_| is_saved).and_then(|now| now.unknown())
                 && !over.contains(&unknown)
                 // It is in this edit as well, which may have arrived without an answer.
-                && photo.edit.as_ref().and_then(|edit| edit.unknown(subjects)) != Some(unknown)
+                && photo.edit.as_ref().and_then(Settings::unknown) != Some(unknown)
             {
                 return Err(Error::LaterEdit);
             }
@@ -278,14 +261,11 @@ impl Store {
     /// Which of some assets the editor here can give another look. Those gone or in the trash are not counted.
     pub fn stylable(&self, keys: &[i64]) -> Result<Stylable> {
         let connection = lock(&self.reader);
-        let subjects = subjects_of_app(&connection)?;
         let mut found = Stylable::default();
         for &key in keys {
             match editable(&connection, key)? {
                 Some(Editable { is_video: true, .. }) => found.videos += 1,
-                Some(Editable { photo, .. })
-                    if photo.edit.as_ref().is_some_and(|edit| edit.is_of_a_later_version(subjects)) =>
-                {
+                Some(Editable { photo, .. }) if photo.edit.as_ref().is_some_and(Settings::is_of_a_later_version) => {
                     found.later += 1;
                 }
                 Some(_) => found.photos.push(key),
@@ -397,7 +377,6 @@ fn insert_edits(
 /// What this version does not know of the edit the server has of a photo and of those that are on their way to it. Each
 /// of them can be the last one by the time another change is sent.
 fn unknown_of(transaction: &Transaction<'_>, photo: &EditedPhoto) -> Result<Vec<Value>> {
-    let subjects = subjects_of_app(transaction)?;
     let mut edits: Vec<Option<Settings>> = transaction
         .prepare_cached("SELECT server_edit FROM assets WHERE id = ?1")?
         .query_map([&photo.id], |row| read_edit(row, 0))?
@@ -408,7 +387,7 @@ fn unknown_of(transaction: &Transaction<'_>, photo: &EditedPhoto) -> Result<Vec<
             edits.extend(photos.into_iter().filter(|queued| queued.id == photo.id).map(|queued| queued.edit));
         }
     }
-    let mut unknown: Vec<Value> = edits.into_iter().flatten().filter_map(|edit| edit.unknown(subjects)).collect();
+    let mut unknown: Vec<Value> = edits.into_iter().flatten().filter_map(|edit| edit.unknown()).collect();
     unknown.dedup();
     Ok(unknown)
 }
@@ -503,11 +482,7 @@ mod tests {
     impl Album {
         /// A photo of 400 by 300 pixels.
         fn new() -> Self {
-            Self::of(Subjects::Unknown)
-        }
-
-        fn of(subjects: Subjects) -> Self {
-            let home = Household::of(subjects);
+            let home = Household::new();
             let mut asset = home.asset(Uuid::now_v7(), false, home.anna);
             (asset["width"], asset["height"], asset["thumbhash"]) = (json!(400), json!(300), json!("file"));
             home.sync(&json!({ "assets": [asset] }));
@@ -916,7 +891,7 @@ mod tests {
             assert_eq!((album.status(), album.picture()), (EditStatus::Pending, Picture::Drawn));
             album.sync("ready", &edit, Some((id, 200, 300)));
             let Album { home, asset, key } = album;
-            let album = Album { home: home.reopened(Subjects::All), asset, key };
+            let album = Album { home: home.reopened(), asset, key };
             assert_eq!((album.status(), album.picture()), (EditStatus::Ready, Picture::Drawn));
             assert_eq!(album.shown().to_string(), edit.to_string());
             let summary = album.home.store.edit_summary(album.key).expect("summary").expect("the photo");
@@ -1087,11 +1062,13 @@ mod tests {
     }
 
     #[test]
-    fn a_mask_with_a_subject_is_drawn_by_the_server_and_gets_lost_nowhere() {
+    fn more_subjects_than_are_drawn_here_are_left_to_the_server_and_get_lost_nowhere() {
         let album = Album::new();
-        let subject = json!([{ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -1.0 } }]);
+        let masks = json!(["0a", "5b", "77"].map(|map| json!({
+            "subject": { "map": map.repeat(32) }, "adjustments": { "exposure": -1.0 },
+        })));
         let mut edit = json!(PhotoEdit::none());
-        edit["masks"] = subject.clone();
+        edit["masks"] = masks.clone();
         let store = &album.home.store;
         let summary = || store.edit_summary(album.key).expect("summary").expect("the photo");
         album.sync("pending", &edit, None);
@@ -1103,12 +1080,12 @@ mod tests {
         album.turn(1);
         assert_eq!((album.picture(), summary().later), (Picture::Turned(1), true));
         let shown = store.photo_source(album.key).expect("source").expect("the photo").edits.shown;
-        assert_eq!(json!(shown)["masks"], subject);
+        assert_eq!(json!(shown)["masks"], masks);
     }
 
     #[test]
-    fn a_mask_with_a_subject_is_drawn_by_an_app_that_can() {
-        let album = Album::of(Subjects::All);
+    fn masks_of_what_the_server_found_are_drawn_here() {
+        let album = Album::new();
         let mut edit = json!(cropped());
         edit["masks"] = json!([
             { "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -1.0 } },
@@ -1123,17 +1100,18 @@ mod tests {
         assert_eq!(store.stylable(&[album.key]).expect("which").photos, [album.key]);
     }
 
-    /// What is stored of a photo goes by what the app could draw when the server told of it.
+    /// What was stored of a photo went by what the app could draw when the server told of it.
     #[test]
     fn a_photo_told_of_before_the_app_drew_its_masks_is_right_once_the_server_has_drawn_it() {
         let album = Album::new();
         let mut edit = json!(cropped());
         edit["masks"] = json!([{ "subject": { "map": "5b".repeat(32), "kind": "person" }, "inverted": true }]);
         album.sync("pending", &edit, None);
-        assert_eq!(album.picture(), Picture::Drawn);
+        let as_on_the_server = "UPDATE assets SET made = 0, ratio = server_ratio";
+        lock(&album.home.store.writer).execute(as_on_the_server, []).expect("as it was");
 
         let Album { home, asset, key } = album;
-        let album = Album { home: home.reopened(Subjects::All), asset, key };
+        let album = Album { home: home.reopened(), asset, key };
         assert!(matches!(album.picture(), Picture::Made(_)), "it can be drawn by now");
         let summary = album.home.store.edit_summary(key).expect("summary").expect("the photo");
         assert_eq!((summary.status, summary.later), (EditStatus::Pending, false));

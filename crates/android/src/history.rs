@@ -2,7 +2,7 @@
 
 use elea_color::MissingSubject;
 use elea_editing::masks::{Joining, MaskKind, MaskName};
-use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Subjects, Version, Words, steps_of, words_of};
+use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
 use elea_protocol::{CropArea, EditStyle, Mask, Perspective, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
@@ -218,7 +218,7 @@ exported! { "elea.engine.Native"
         let size = Rows::new(0..height, width, height)?.full;
         let history: Value = serde_json::from_str(&text(env, &history)?).map_err(|_| Error::History)?;
         let entries = history.get("entries").and_then(Value::as_array).ok_or(Error::History)?;
-        Ok(HISTORIES.keep(elea_editing::versions(entries, size, Subjects::All)))
+        Ok(HISTORIES.keep(elea_editing::versions(entries, size)))
     }
 
     fn close_history<'local>(_env, history: jlong) -> () {
@@ -270,7 +270,7 @@ exported! { "elea.engine.Native"
     /// What only a later version knows of a state of a photo, whatever else is in it; null for nothing.
     fn unknown_of<'local>(env, state: JString<'local>) -> JString<'local> {
         let state: Settings = serde_json::from_str(&text(env, &state)?).map_err(|_| Error::Edit)?;
-        match state.unknown(Subjects::All) {
+        match state.unknown() {
             Some(unknown) => Ok(env.new_string(unknown.to_string())?),
             None => Ok(JString::null()),
         }

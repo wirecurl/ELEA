@@ -21,26 +21,6 @@ const RETOUCH: &str = "retouch";
 const EYES: &str = "eyes";
 const RAW: &str = "raw";
 
-/// What an app does with masks of what the server finds in a photo.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Subjects {
-    /// It leaves edits with them to the server, as those of a later version.
-    #[default]
-    Unknown,
-    /// It draws the subject, the sky and persons, two of them in one photo as well.
-    All,
-}
-
-impl Subjects {
-    fn draws(self, masks: &[Mask]) -> bool {
-        let count = Mask::subjects_of(masks).len();
-        match self {
-            Self::Unknown => count == 0,
-            Self::All => count <= MAX_SUBJECTS,
-        }
-    }
-}
-
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -251,36 +231,35 @@ impl Settings {
         colour.settled(&masks, before).settings(this, &Self::geometry_of(this))
     }
 
-    /// Whether it does something an app that draws these `subjects` does not know, beyond more settings of light and
-    /// colour, or is in a form it cannot read.
+    /// Whether it does something this version does not know, beyond more settings of light and colour, or is in a form it
+    /// cannot read.
     #[must_use]
-    pub fn is_of_a_later_version(&self, subjects: Subjects) -> bool {
+    pub fn is_of_a_later_version(&self) -> bool {
         let has_crop_only = self.0.get("crop").and_then(Value::as_object).is_some_and(|crop| crop.len() == 4);
-        let is_known = |(name, value): &(&str, &Value)| *name == "adjustments" || is_known_part(name, value, subjects);
+        let is_known = |(name, value): &(&str, &Value)| *name == "adjustments" || is_known_part(name, value);
         let has_read_style = !self.0.contains_key(STYLE) || self.style().is_some();
         !self.is_readable() || !has_read_style || !has_crop_only || !self.others().iter().all(is_known)
     }
 
-    /// Whether an app that draws these `subjects` knows all it does, and so can draw it.
+    /// Whether this version knows all it does, and so can draw it.
     #[must_use]
-    pub fn is_all_known(&self, subjects: Subjects) -> bool {
+    pub fn is_all_known(&self) -> bool {
         self.strict().is_some_and(|(edit, _)| {
-            subjects.draws(edit.masks()) && edit.raw.is_none_or(|process| process <= RAW_PROCESS)
+            has_few_subjects(edit.masks()) && edit.raw.is_none_or(|process| process <= RAW_PROCESS)
         })
     }
 
-    /// What of it an app that draws these `subjects` does not know, whatever it changed in the rest; `None` when that is
-    /// nothing.
+    /// What of it this version does not know, whatever it changed in the rest; `None` when that is nothing.
     #[must_use]
-    pub fn unknown(&self, subjects: Subjects) -> Option<Value> {
-        if self.is_all_known(subjects) {
+    pub fn unknown(&self) -> Option<Value> {
+        if self.is_all_known() {
             return None;
         }
         let Some(edit) = self.read() else { return Some(json!(self)) };
         let (known, style, none) = (json!(edit), json!(self.style()), json!({}));
         let unknown = self.0.iter().filter_map(|(name, value)| {
             let unknown = match name.as_str() {
-                MASKS | RETOUCH | EYES | RAW => (!is_known_part(name, value, subjects)).then(|| value.clone()),
+                MASKS | RETOUCH | EYES | RAW => (!is_known_part(name, value)).then(|| value.clone()),
                 STYLE => beside(value, &style),
                 // One without any may say so or not.
                 "adjustments" | PERSPECTIVE => beside(value, known.get(name).unwrap_or(&none)),
@@ -371,10 +350,15 @@ impl Settings {
     }
 }
 
-/// Whether an app that draws these `subjects` knows all of a part of an edit that is beside light and colour.
-fn is_known_part(name: &str, value: &Value, subjects: Subjects) -> bool {
+/// Whether there are no more of what the server finds in these masks than are drawn in one photo.
+fn has_few_subjects(masks: &[Mask]) -> bool {
+    Mask::subjects_of(masks).len() <= MAX_SUBJECTS
+}
+
+/// Whether this version knows all of a part of an edit that is beside light and colour.
+fn is_known_part(name: &str, value: &Value) -> bool {
     match name {
-        MASKS => Mask::all_known(value).is_some_and(|masks| subjects.draws(&masks)),
+        MASKS => Mask::all_known(value).is_some_and(|masks| has_few_subjects(&masks)),
         RETOUCH => RetouchSpot::all_known(value).is_some(),
         EYES => RedEye::all_known(value).is_some(),
         RAW => value.as_u64().is_some_and(|process| process <= RAW_PROCESS.into()),
@@ -462,12 +446,7 @@ pub(crate) mod tests {
         assert!(plain != padded && is_same(&plain, &padded));
         assert!(!is_same(&plain, &with(&json!({ "quarterTurns": 2 }))));
         assert!(!is_same(&plain, &None) && is_same(&None, &None));
-        assert!(
-            [&plain, &with(&json!({ "raw": 1 }))]
-                .into_iter()
-                .flatten()
-                .all(|edit| edit.is_all_known(Subjects::Unknown))
-        );
+        assert!([&plain, &with(&json!({ "raw": 1 }))].into_iter().flatten().all(Settings::is_all_known));
 
         let styled = plain.clone().and_then(|settings| {
             Settings::with_style(json!(settings), Some(json!({ "strength": 50.0, "name": "Mine" })))
@@ -477,12 +456,12 @@ pub(crate) mod tests {
             [json!({ "lens": 3 }), json!({ "raw": 2 }), json!({ "adjustments": { "contrast": 5.0, "haze": 3 } })]
         {
             let later = with(&unknown);
-            assert!(!later.as_ref().is_some_and(|edit| edit.is_all_known(Subjects::Unknown)), "{unknown}");
+            assert!(!later.as_ref().is_some_and(Settings::is_all_known), "{unknown}");
             assert!(!is_same(&plain, &later) && is_same(&later, &later.clone()), "{unknown}");
         }
         let later_style = json!({ "strength": 50.0, "grain": 2 });
         let later = plain.as_ref().and_then(|settings| Settings::with_style(json!(settings), Some(later_style)));
-        assert!(!later.is_some_and(|later| later.is_all_known(Subjects::Unknown)));
+        assert!(!later.is_some_and(|later| later.is_all_known()));
     }
 
     #[test]
@@ -512,7 +491,7 @@ pub(crate) mod tests {
             json!({ "adjustments": 7 }),
         ] {
             let later = settings(&further);
-            assert!(later.is_of_a_later_version(Subjects::All) && !later.is_all_known(Subjects::All), "{further}");
+            assert!(later.is_of_a_later_version() && !later.is_all_known(), "{further}");
             let geometry = Settings::geometry_of(Some(&later));
             assert_eq!((geometry.quarter_turns, geometry.straighten), (1, 2.5), "{further}");
             let turned = Settings::turned_by(Some(&later), 1).expect("an edit");
@@ -520,12 +499,12 @@ pub(crate) mod tests {
         }
         for value in [json!({ "quarterTurns": 1 }), json!({ "crop": "whole", "lens": 3 })] {
             let later = Settings::of(value.clone()).expect("an edit");
-            assert!(later.is_of_a_later_version(Subjects::All), "{value}");
+            assert!(later.is_of_a_later_version(), "{value}");
             assert_eq!(json!(later), value);
         }
         let styled = |style: Value| Settings::with_style(json!(settings(&json!({}))), Some(style)).expect("an edit");
-        assert!(styled(json!({ "strength": "half" })).is_of_a_later_version(Subjects::All));
-        assert!(!styled(json!({ "strength": 50.0, "grain": 2 })).is_of_a_later_version(Subjects::All));
+        assert!(styled(json!({ "strength": "half" })).is_of_a_later_version());
+        assert!(!styled(json!({ "strength": 50.0, "grain": 2 })).is_of_a_later_version());
     }
 
     #[test]
@@ -551,7 +530,7 @@ pub(crate) mod tests {
         let plain = settings(&json!({}));
         let styled = Settings::with_style(json!(plain), Some(style.clone())).expect("an edit");
         assert_eq!(Settings::quarters_between(Some(&plain), Some(&styled)), Some(0));
-        assert!(!styled.is_of_a_later_version(Subjects::Unknown) && plain != styled);
+        assert!(!styled.is_of_a_later_version() && plain != styled);
         let turned = Settings::turned_by(Some(&styled), 1).expect("an edit");
         assert_eq!(turned.style().map(|style| (style.strength, style.own.tint)), Some((40.0, 3.0)));
         let (sent, beside) = Settings::to_send(Some(&turned));
@@ -674,7 +653,7 @@ pub(crate) mod tests {
     #[test]
     fn what_a_later_version_wrote_is_told_from_what_this_one_changes() {
         let edited = |edit: &Value| settings(&merged(json!({ "adjustments": {} }), edit));
-        let unknown = |edit: Value| edited(&edit).unknown(Subjects::All);
+        let unknown = |edit: Value| edited(&edit).unknown();
         assert_eq!(unknown(json!({ "adjustments": { "contrast": 5.0, "sharpness": { "amount": 3.0 } } })), None);
         for (known, later) in [
             (json!({ "adjustments": { "contrast": 5.0 } }), json!({ "adjustments": { "haze": 3 } })),
@@ -696,8 +675,7 @@ pub(crate) mod tests {
         let lens = json!({ "lens": 3 });
         for none in [json!({}), json!({ "adjustments": {} }), json!({ "perspective": {} })] {
             let plain = merged(json!(PhotoEdit::none().turned_by(1)), &none);
-            let edit =
-                |more: &Value| Settings::of(merged(plain.clone(), more)).expect("an edit").unknown(Subjects::All);
+            let edit = |more: &Value| Settings::of(merged(plain.clone(), more)).expect("an edit").unknown();
             assert_eq!((edit(&json!({})), edit(&lens)), (None, Some(lens.clone())), "{none}");
         }
         let odd = json!({ "adjustments": { "contrast": { "low": 5 } } });
@@ -717,53 +695,47 @@ pub(crate) mod tests {
 
     #[test]
     fn only_what_changes_more_than_light_and_colour_is_of_a_later_version() {
-        assert!(!settings(&json!({})).is_of_a_later_version(Subjects::Unknown));
-        assert!(settings(&json!({ "lens": 3 })).is_of_a_later_version(Subjects::Unknown));
-        assert!(!settings(&json!({ "perspective": { "vertical": 40.0 } })).is_of_a_later_version(Subjects::Unknown));
-        assert!(
-            settings(&json!({ "perspective": { "vertical": 40.0, "roll": 1 } }))
-                .is_of_a_later_version(Subjects::Unknown)
-        );
+        assert!(!settings(&json!({})).is_of_a_later_version());
+        assert!(settings(&json!({ "lens": 3 })).is_of_a_later_version());
+        assert!(!settings(&json!({ "perspective": { "vertical": 40.0 } })).is_of_a_later_version());
+        assert!(settings(&json!({ "perspective": { "vertical": 40.0, "roll": 1 } })).is_of_a_later_version());
         let bent = json!({ "crop": { "left": 0.1, "top": 0.2, "width": 0.5, "height": 0.6, "angle": 1 } });
-        assert!(settings(&bent).is_of_a_later_version(Subjects::Unknown));
+        assert!(settings(&bent).is_of_a_later_version());
 
         let round = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20 } });
         let masked = settings(&json!({ "masks": [round] }));
-        assert!(!masked.is_of_a_later_version(Subjects::Unknown));
+        assert!(!masked.is_of_a_later_version());
         let mut glowing = round.clone();
         glowing["circle"]["glow"] = json!(3);
         let mut flat = round;
         flat["circle"]["radii"] = json!([0.1, 0.0]);
         for later in [json!([glowing]), json!([flat]), json!([{ "sky": true }])] {
-            assert!(settings(&json!({ "masks": later })).is_of_a_later_version(Subjects::Unknown), "{later}");
+            assert!(settings(&json!({ "masks": later })).is_of_a_later_version(), "{later}");
         }
 
-        assert!(!settings(&json!({ "retouch": [dust()] })).is_of_a_later_version(Subjects::Unknown));
+        assert!(!settings(&json!({ "retouch": [dust()] })).is_of_a_later_version());
         let mut large = dust();
         large["radius"] = json!(0.2);
         let mut blurred = dust();
         blurred["blur"] = json!(3);
         for later in [json!([large]), json!([blurred])] {
-            assert!(settings(&json!({ "retouch": later })).is_of_a_later_version(Subjects::Unknown), "{later}");
+            assert!(settings(&json!({ "retouch": later })).is_of_a_later_version(), "{later}");
         }
 
-        assert!(!settings(&json!({ "eyes": [eye(0.4)] })).is_of_a_later_version(Subjects::Unknown));
+        assert!(!settings(&json!({ "eyes": [eye(0.4)] })).is_of_a_later_version());
         let mut green = eye(0.4);
         green["green"] = json!(true);
         for later in [json!([green]), json!([eye(4.0)])] {
-            assert!(settings(&json!({ "eyes": later })).is_of_a_later_version(Subjects::Unknown), "{later}");
+            assert!(settings(&json!({ "eyes": later })).is_of_a_later_version(), "{later}");
         }
 
         let from_data = settings(&json!({ "raw": 1 }));
-        assert!(
-            !from_data.is_of_a_later_version(Subjects::Unknown)
-                && !settings(&json!({ "raw": 0 })).is_of_a_later_version(Subjects::Unknown)
-        );
-        assert!(settings(&json!({ "raw": 2 })).is_of_a_later_version(Subjects::Unknown));
+        assert!(!from_data.is_of_a_later_version() && !settings(&json!({ "raw": 0 })).is_of_a_later_version());
+        assert!(settings(&json!({ "raw": 2 })).is_of_a_later_version());
     }
 
     #[test]
-    fn a_subject_is_for_apps_that_draw_it_and_stays_whatever_else_changes() {
+    fn a_subject_is_known_and_stays_whatever_else_changes() {
         let map = "0123456789abcdef".repeat(4);
         let round = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20 } });
         let alone = json!([{ "subject": { "map": map }, "inverted": true, "adjustments": { "exposure": -1.0 } }]);
@@ -771,14 +743,10 @@ pub(crate) mod tests {
         joined["parts"] = json!([{ "subtracts": true, "subject": { "map": map } }]);
         for masks in [alone, json!([joined])] {
             let later = settings(&json!({ "adjustments": { "contrast": 5.0 }, "masks": masks }));
-            assert!(
-                later.is_of_a_later_version(Subjects::Unknown) && !later.is_all_known(Subjects::Unknown),
-                "{masks}"
-            );
-            assert!(!later.is_of_a_later_version(Subjects::All) && later.is_all_known(Subjects::All), "{masks}");
+            assert!(!later.is_of_a_later_version() && later.is_all_known(), "{masks}");
             let mut told = later.0.clone();
             told.insert(RETOUCH.to_owned(), json!([]));
-            assert!(Settings::is_same_state(Some(&later), Some(&Settings(told))), "who draws it does not matter");
+            assert!(Settings::is_same_state(Some(&later), Some(&Settings(told))));
             let style = EditStyle::exactly(
                 Adjustments { exposure: 1.0, ..Adjustments::default() },
                 None,
@@ -791,14 +759,14 @@ pub(crate) mod tests {
                 Settings::coloured(Some(&later), brighter),
             ] {
                 let after = after.expect("an edit");
-                assert!(after != later && after.is_of_a_later_version(Subjects::Unknown), "{after:?}");
+                assert!(after != later && after.is_all_known(), "{after:?}");
                 assert_eq!(Settings::telling_masks(Settings::to_send(Some(&after)).0)["masks"], masks);
             }
         }
     }
 
     #[test]
-    fn every_kind_and_a_second_subject_are_for_apps_that_draw_them_and_stay() {
+    fn two_of_every_kind_of_subject_are_known_and_all_of_them_stay() {
         let of = |map: &str, kind: &str| json!({ "subject": { "map": map.repeat(32), "kind": kind } });
         let subject = json!({ "subject": { "map": "0a".repeat(32) } });
         let third = json!([subject, of("5b", "sky"), of("77", "sky")]);
@@ -814,12 +782,8 @@ pub(crate) mod tests {
             (third, false),
         ] {
             let later = settings(&json!({ "adjustments": { "contrast": 5.0 }, "masks": masks }));
-            assert!(
-                later.is_of_a_later_version(Subjects::Unknown) && !later.is_all_known(Subjects::Unknown),
-                "{masks}"
-            );
-            assert_eq!(later.is_of_a_later_version(Subjects::All), !is_drawn, "{masks}");
-            assert_eq!(later.is_all_known(Subjects::All), is_drawn, "{masks}");
+            assert_eq!(later.is_of_a_later_version(), !is_drawn, "{masks}");
+            assert_eq!(later.is_all_known(), is_drawn, "{masks}");
             let after = Settings::turned_by(Some(&later), 1).expect("an edit");
             assert_eq!(Settings::to_send(Some(&after)).0["masks"], masks);
         }

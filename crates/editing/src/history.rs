@@ -19,7 +19,7 @@ use crate::masks::{
 };
 use crate::settings::is_near;
 use crate::spots::Retouching;
-use crate::{Darkroom, Development, Image, Lighting, Settings, SizeMismatch, Subjects};
+use crate::{Darkroom, Development, Image, Lighting, Settings, SizeMismatch};
 
 /// How far the numbers of one crop may be apart: every client adds them up in its own way.
 const NEAR: f64 = 1e-6;
@@ -214,7 +214,7 @@ impl Stage {
     /// The file as it is.
     #[must_use]
     pub fn original() -> Self {
-        Self::of(None, Subjects::default())
+        Self::of(None)
     }
 
     /// The settings that show the photo so, with what else only a later version knows in `now`; none for the file.
@@ -225,20 +225,20 @@ impl Stage {
         self.colour.settings(retouched.as_ref(), &self.geometry)
     }
 
-    fn of(settings: Option<&Settings>, subjects: Subjects) -> Self {
+    fn of(settings: Option<&Settings>) -> Self {
         Self {
             geometry: Settings::geometry_of(settings),
             colour: Colour::of(settings),
             masks: settings.map(Settings::masks).unwrap_or_default(),
             retouching: settings.map(Settings::retouching).unwrap_or_default(),
-            is_known: !settings.is_some_and(|settings| settings.is_of_a_later_version(subjects)),
+            is_known: !settings.is_some_and(Settings::is_of_a_later_version),
         }
     }
 
     /// As the server sent it, both missing for the file.
-    fn sent(edit: Option<&Value>, style: Option<&Value>, subjects: Subjects) -> Self {
+    fn sent(edit: Option<&Value>, style: Option<&Value>) -> Self {
         let Some(edit) = edit.filter(|edit| !edit.is_null()) else { return Self::original() };
-        let stage = Self::of(Settings::with_style(edit.clone(), style.cloned()).as_ref(), subjects);
+        let stage = Self::of(Settings::with_style(edit.clone(), style.cloned()).as_ref());
         Self { is_known: stage.is_known && edit.is_object(), ..stage }
     }
 
@@ -561,19 +561,19 @@ fn measured((width, height): (u32, u32)) -> Size {
 
 /// As [`versions`] from the entries as JSON; none when it is not.
 #[must_use]
-pub fn history_of(entries: &str, size: (u32, u32), subjects: Subjects) -> Vec<Version> {
-    versions(&serde_json::from_str::<Vec<Value>>(entries).unwrap_or_default(), size, subjects)
+pub fn history_of(entries: &str, size: (u32, u32)) -> Vec<Version> {
+    versions(&serde_json::from_str::<Vec<Value>>(entries).unwrap_or_default(), size)
 }
 
 /// The saved edits of a photo of `size` pixels as displayed, from the entries of its history as the server
-/// sends them and in their order, for an app that does this with `subjects`. What cannot be read of one is left out.
-pub fn versions(entries: &[Value], size: (u32, u32), subjects: Subjects) -> Vec<Version> {
+/// sends them and in their order. What cannot be read of one is left out.
+pub fn versions(entries: &[Value], size: (u32, u32)) -> Vec<Version> {
     let size = measured(size);
     let mut versions: Vec<Version> = Vec::new();
     for entry in entries {
         let text = |name: &str| entry.get(name).and_then(Value::as_str);
         let before = versions.last().map_or_else(Stage::original, |version| version.stage.clone());
-        let after = Stage::sent(entry.get("edit"), entry.get("style"), subjects);
+        let after = Stage::sent(entry.get("edit"), entry.get("style"));
         let action = text("action").unwrap_or_default();
         let words = match action {
             "copied" => {
@@ -598,20 +598,20 @@ pub fn versions(entries: &[Value], size: (u32, u32), subjects: Subjects) -> Vec<
                 .map_or(0, OffsetDateTime::unix_timestamp),
             undone: entry.get("undone").and_then(Value::as_bool).unwrap_or_default(),
             name: text("version").map(str::to_owned),
-            steps: steps(entry.get("steps"), before, size, subjects),
+            steps: steps(entry.get("steps"), before, size),
         });
     }
     versions
 }
 
-fn steps(steps: Option<&Value>, mut before: Stage, size: Size, subjects: Subjects) -> Vec<(Words, Stage)> {
+fn steps(steps: Option<&Value>, mut before: Stage, size: Size) -> Vec<(Words, Stage)> {
     let steps = steps.and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     if steps.len() < 2 {
         return Vec::new();
     }
     let mut told = Vec::new();
     for step in steps {
-        let after = Stage::sent(step.get("edit"), step.get("style"), subjects);
+        let after = Stage::sent(step.get("edit"), step.get("style"));
         let words = Words::of_change(&before, &after, size, step.get("name").and_then(Value::as_str), &[]);
         told.push((words, after.clone()));
         before = after;
@@ -646,7 +646,7 @@ mod tests {
     }
 
     fn adjusted(adjustments: &Value) -> Stage {
-        Stage::sent(Some(&sent(adjustments)), None, Subjects::Unknown)
+        Stage::sent(Some(&sent(adjustments)), None)
     }
 
     fn lying(draft: Draft) -> Stage {
@@ -853,7 +853,7 @@ mod tests {
         let mut later = edit.clone();
         later["raw"] = json!(2);
         let entry = |edit: &Value| json!({ "id": 1, "action": "edited", "createdAt": "soon", "edit": edit });
-        let versions = versions(&[entry(&edit), entry(&later)], (3000, 2000), Subjects::Unknown);
+        let versions = versions(&[entry(&edit), entry(&later)], (3000, 2000));
         assert_eq!(versions.iter().map(|version| version.stage.is_known).collect::<Vec<_>>(), [true, false]);
         assert_eq!(versions[0].words, Words::one(Phrase::Amount(Setting::Temperature, 90.0)));
         assert_eq!(json!(versions[0].stage.settings(None))["raw"], 1);
@@ -991,7 +991,7 @@ mod tests {
         entries[5]["name"] = json!("Cold");
         entries[7]["author"] = Value::Null;
         entries[4]["version"] = json!("Bright");
-        let versions = versions(&entries, (3000, 2000), Subjects::Unknown);
+        let versions = versions(&entries, (3000, 2000));
         let told: Vec<_> = versions.iter().flat_map(|version| version.words.phrases.clone()).collect();
         assert_eq!(
             told,
@@ -1017,25 +1017,22 @@ mod tests {
     }
 
     #[test]
-    fn a_subject_is_told_of_to_an_app_that_draws_it() {
+    fn a_subject_is_told_of() {
         let mut edit = sent(&json!({}));
         edit["masks"] = json!([
             { "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": 1.0 } },
             { "subject": { "map": "0a".repeat(32) }, "inverted": true, "adjustments": { "exposure": -1.0 } },
         ]);
         let entry = json!({ "id": 1, "action": "edited", "createdAt": "soon", "edit": edit });
-        let first = |subjects| versions(std::slice::from_ref(&entry), (3000, 2000), subjects).remove(0);
-        let told = first(Subjects::All);
+        let told = versions(std::slice::from_ref(&entry), (3000, 2000)).remove(0);
         let names = [MaskKind::Subject, MaskKind::Background].map(|kind| MaskName { kind, number: 1 });
         assert_eq!((told.stage.is_known, told.words.phrases), (true, names.map(Phrase::MaskAdded).to_vec()));
-        let left = first(Subjects::Unknown);
-        assert_eq!((left.stage.is_known, left.words), (false, Words::one(Phrase::Unknown)));
 
         edit["masks"][1]["subject"] = json!({ "map": "5b".repeat(32), "kind": "sky" });
         let entry = json!({ "id": 1, "action": "edited", "createdAt": "soon", "edit": edit });
-        let first = |subjects| versions(std::slice::from_ref(&entry), (3000, 2000), subjects).remove(0);
+        let told = versions(std::slice::from_ref(&entry), (3000, 2000)).remove(0);
         let names = [MaskKind::Subject, MaskKind::AroundSky].map(|kind| MaskName { kind, number: 1 });
-        assert_eq!(first(Subjects::All).words.phrases, names.map(Phrase::MaskAdded));
+        assert_eq!(told.words.phrases, names.map(Phrase::MaskAdded));
     }
 
     #[test]
@@ -1045,8 +1042,7 @@ mod tests {
         let mut hazy = sent(&json!({ "haze": 5 }));
         hazy["quarterTurns"] = json!(1);
         let entry = |edit: &Value| json!({ "id": 1, "action": "magic", "createdAt": "soon", "edit": edit });
-        let versions =
-            versions(&[entry(&leaning), entry(&json!("odd")), entry(&hazy)], (3000, 2000), Subjects::Unknown);
+        let versions = versions(&[entry(&leaning), entry(&json!("odd")), entry(&hazy)], (3000, 2000));
         assert_eq!(versions.iter().map(|version| version.stage.is_known).collect::<Vec<_>>(), [false, false, true]);
         assert_eq!(versions[0].words, Words::one(Phrase::Unknown));
         assert_eq!(versions[1].words, Words::one(Phrase::Unknown));

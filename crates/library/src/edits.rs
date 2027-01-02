@@ -103,7 +103,7 @@ impl Library {
         if self.inner.store.is_trashed(key)?.unwrap_or(true) {
             return Err(Error::Trashed);
         }
-        if editor.overlooks(self.shown_state(key)?.as_ref(), self.inner.subjects) {
+        if editor.overlooks(self.shown_state(key)?.as_ref()) {
             return Err(Error::LaterEdit);
         }
         let next = |edit: Option<&Settings>| {
@@ -298,7 +298,7 @@ impl Library {
         let id = elea_id(&self.photo_source(key)?.id)?;
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
         let entries = self.inner.noting(&client, self.inner.runtime.block_on(client.edits(id)))?;
-        Ok(versions(&entries, size, self.inner.subjects))
+        Ok(versions(&entries, size))
     }
 
     /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo. Blocks;

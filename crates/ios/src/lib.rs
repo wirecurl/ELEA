@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Secrets, Subjects};
+use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Secrets};
 
 pub use albums::{Album, AlbumChange, AlbumOrder, AlbumRole};
 pub use backup::{
@@ -133,8 +133,8 @@ impl Engine {
                 listener.heard(event);
             }
         });
-        let library = Library::open_for(paths, Box::new(Keychain(vault)), events, Subjects::All)
-            .map_err(|error| Problem::of(&error, ""))?;
+        let library =
+            Library::open(paths, Box::new(Keychain(vault)), events).map_err(|error| Problem::of(&error, ""))?;
         Ok(Self { library: Arc::new(library) })
     }
 

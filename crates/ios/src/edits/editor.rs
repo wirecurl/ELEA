@@ -1,9 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elea_editing::SensorLight;
-use elea_library::{
-    Amounts, Base, Darkroom, Editor, Error, ErrorKind, Library, LightBehind, Settings, Subjects, WideRoom,
-};
+use elea_library::{Amounts, Base, Darkroom, Editor, Error, ErrorKind, Library, LightBehind, Settings, WideRoom};
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, Mask, PhotoEdit};
 
 use super::Edited;
@@ -131,7 +129,7 @@ pub struct EditMoment(Editor);
 
 /// The one place that decides what opens here: only what comes out of a [`Drawing`] as the server draws it.
 fn lock_of(edit: &Settings) -> Option<EditLock> {
-    if !edit.is_all_known(Subjects::All) {
+    if !edit.is_all_known() {
         return Some(EditLock::Later);
     }
     (!edit.retouching().is_empty()).then_some(EditLock::NotYet)

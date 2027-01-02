@@ -1796,50 +1796,65 @@ fn a_photo_is_not_shown_without_a_mask_whose_map_is_missing() {
     assert!(!shown.stands_in);
 }
 
-/// Has an app that draws no masks of what the server found sign in and do that, as before an update.
+/// What `does` leaves behind in an app that draws no masks of what the server found. Of a photo that the server has yet to
+/// draw it stores the shape of the server's picture.
 fn before_the_update<T>(
     server: &Server,
-    directory: &tempfile::TempDir,
     vault: &Arc<MemoryVault>,
-    does: impl FnOnce(&Library, i64) -> T,
-) -> T {
-    let (sender, events) = channel();
-    let paths = Paths { data: directory.path().join("data"), cache: directory.path().join("cache") };
-    let heard = Box::new(move |event| drop(sender.send(event)));
-    let library = Library::open(paths, Box::new(Keychain(Arc::clone(vault) as _)), heard).expect("open");
-    library.sign_in_elea(&server.mock.uri(), "anna", "a password", DEVICE).expect("sign in");
-    while events.recv_timeout(Duration::from_secs(10)).expect("event in time") != LibraryEvent::RefreshFinished {}
-    let key = library.timeline(&PhotoScope::Library.into()).expect("photos")[0].key;
-    does(&library, key)
+    does: impl FnOnce(&App) -> T,
+) -> (tempfile::TempDir, T) {
+    let app = App::open(vault);
+    app.sign_in(&server.mock.uri()).expect("sign in");
+    app.wait_for(|event| *event == Event::RefreshFinished);
+    let done = does(&app);
+    let App { engine, directory, .. } = app;
+    drop(engine);
+    let store = rusqlite::Connection::open(directory.path().join("data/library.sqlite3")).expect("the store");
+    let photos = store.execute("UPDATE assets SET made = 0, ratio = server_ratio", []).expect("as it was");
+    assert_eq!(photos, 1);
+    (directory, done)
+}
+
+/// The settings the only command so far sent.
+fn sent_edit(server: &Server) -> Value {
+    let requests = server.runtime.block_on(server.mock.received_requests()).expect("recorded");
+    let mut commands = requests.iter().filter(|request| request.url.path() == "/api/commands");
+    let sent: Value = commands.next().expect("a command").body_json().expect("JSON");
+    assert!(commands.next().is_none());
+    sent["command"]["edit"].clone()
 }
 
 #[test]
-fn an_edit_that_was_closed_before_an_update_opens_after_it_with_all_there_is() {
-    let server = with_pictures(&brighter_subject("person"));
-    server.answers("GET", &map_address(), left_half());
-    let (directory, vault) = (tempfile::tempdir().expect("temp dir"), Arc::default());
-    let edit = before_the_update(&server, &directory, &vault, |library, key| {
-        assert!(matches!(library.editor(key), Err(elea_library::Error::LaterEdit)));
-        library.shown_state(key).expect("the photo").expect("an edit")
-    });
+fn an_edit_from_before_an_update_opens_after_it_and_is_saved_with_all_there_is() {
+    let mut further = brighter_subject("person");
+    further["crop"] = json!({ "left": 0, "top": 0, "width": 0.5, "height": 1 });
+    let server = with_pictures(&further);
+    let vault = Arc::default();
+    let shown = |app: &App| app.engine.library.shown_state(only_photo(app)).expect("the photo").expect("an edit");
+    let (directory, before) = before_the_update(&server, &vault, shown);
 
+    is_back(&server, &edit(&further, "pending"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
+    server.answers("GET", &map_address(), left_half());
     let app = App::open_in(directory, &vault);
-    let (key, library) = (only_photo(&app), &app.engine.library);
-    assert_eq!(library.shown_state(key).expect("the photo").as_ref(), Some(&edit));
+    assert_eq!(shown(&app), before);
     let editor = opened(&app);
     editor.set_amount(Amount::Contrast, 20.0);
     editor.save().expect("saved");
-    let after = library.shown_state(key).expect("the photo").expect("an edit");
-    assert_eq!(after.masks(), edit.masks());
-    assert!((after.adjustments().contrast - 20.0).abs() < f64::EPSILON);
+    let after = shown(&app);
+    assert_eq!((after.masks(), after.adjustments().contrast), (before.masks(), 20.0));
+    app.wait_for(|_| app.engine.unsent_changes() == Ok(0));
+    let sent = sent_edit(&server);
+    assert_eq!((&sent["masks"], &sent["adjustments"]["contrast"]), (&json!(after)["masks"], &json!(20.0)), "{sent}");
 }
 
 #[test]
 fn a_photo_turned_offline_before_an_update_keeps_its_masks_after_it() {
     let server = with_pictures(&brighter_subject("subject"));
-    let (directory, vault) = (tempfile::tempdir().expect("temp dir"), Arc::default());
-    let before = before_the_update(&server, &directory, &vault, |library, key| {
+    let vault = Arc::default();
+    let (directory, before) = before_the_update(&server, &vault, |app| {
         is_away(&server);
+        let (key, library) = (only_photo(app), &app.engine.library);
         library.turn(&[key], 1).expect("turned");
         library.shown_state(key).expect("the photo").expect("an edit")
     });
