@@ -97,8 +97,8 @@ class WorldMapTest {
                 assertTrue(tiles.minOf { it.left } <= 0 && tiles.maxOf { it.right } >= frame.width)
                 assertTrue(tiles.minOf { it.top } <= 0 && tiles.maxOf { it.bottom } >= frame.height)
                 val rows = tiles.groupBy { it.top }.values
-                rows.forEach { row ->
-                    row.sortedBy { it.left }.zipWithNext { a, b -> assertEquals(a.right, b.left) }
+                for (row in rows) {
+                    for ((a, b) in row.sortedBy { it.left }.zipWithNext()) assertEquals(a.right, b.left)
                 }
                 assertTrue(tiles.all { it.tile.z <= Tile.MAX_ZOOM })
             }

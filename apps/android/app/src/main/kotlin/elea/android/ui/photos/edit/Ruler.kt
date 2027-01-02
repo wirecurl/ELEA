@@ -74,7 +74,7 @@ internal fun Ruler(
             TextButton(
                 {
                     onBegin()
-                    onChange(0.0)
+                    val _ = onChange(0.0)
                     onEnd()
                 },
                 Modifier.widthIn(min = 72.dp).semantics { contentDescription = level },
@@ -95,7 +95,7 @@ internal fun Ruler(
                         ProgressBarRangeInfo(degrees.toFloat(), -MOST..MOST, steps = 2 * MOST.toInt() - 1)
                     setProgress { target ->
                         onBegin()
-                        onChange(target.toDouble())
+                        val _ = onChange(target.toDouble())
                         onEnd()
                         true
                     }

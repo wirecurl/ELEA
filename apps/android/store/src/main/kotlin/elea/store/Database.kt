@@ -88,7 +88,7 @@ private inline fun <T> SQLiteConnection.transaction(
         return block(this).also { execSQL("COMMIT") }
     } catch (e: Throwable) {
         // SQLite has rolled back already after some errors, such as a full disk.
-        runCatching { execSQL("ROLLBACK") }
+        val _ = runCatching { execSQL("ROLLBACK") }
         throw e
     }
 }

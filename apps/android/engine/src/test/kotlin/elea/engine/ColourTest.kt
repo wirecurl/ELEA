@@ -39,7 +39,7 @@ class ColourTest {
                 listOf("shadows", "midtones", "highlights", "global")
                     .flatMap { name -> parts.map { """{"grading":{"$name":$it}}""" } }
         assertEquals(expected.size, all.size)
-        all.zip(expected) { setting, adjustments ->
+        for ((setting, adjustments) in all.zip(expected)) {
             val colour = Colour.PLAIN.with(setting, 3.0)
             assertEquals(adjustments, colour.adjustments)
             for (each in all) assertEquals("$each", if (each == setting) 3.0 else each.neutral, colour[each], 0.0)
@@ -156,7 +156,7 @@ class ColourTest {
     @Test
     fun `a curve is bent by its points, each channel for itself`() {
         val ends = listOf(CurvePoint(0.0, 0.0), CurvePoint(255.0, 255.0))
-        Channel.entries.zip(listOf("master", "red", "green", "blue")) { channel, name ->
+        for ((channel, name) in Channel.entries.zip(listOf("master", "red", "green", "blue"))) {
             assertEquals(ends, Colour.PLAIN.curve(channel))
             val bent = checkNotNull(Colour.PLAIN.withPoint(channel, CurvePoint(100.0, 150.0)))
             val points = """[{"x":0.0,"y":0.0},{"x":100.0,"y":150.0},{"x":255.0,"y":255.0}]"""
@@ -215,7 +215,9 @@ class ColourTest {
                     }
                 }
             val (one, other) = readers.map { it.get(1, TimeUnit.MINUTES) }
-            one.zip(other) { (amounts, found), (otherAmounts, otherFound) ->
+            for ((first, second) in one.zip(other)) {
+                val (amounts, found) = first
+                val (otherAmounts, otherFound) = second
                 // Where each thread works out its own, one of them may also find it half done and crash.
                 assertSame(amounts, otherAmounts)
                 assertSame(checkNotNull(found), otherFound)

@@ -183,7 +183,7 @@ class EngineTest {
                 val at = (place[1] * width + place[0]) * 4
                 val drawn = pixels.slice(at until at + 3).map { it.toInt() and 0xff }
                 // The pattern is rounded to 256th parts.
-                drawn.zip(expected) { one, other ->
+                for ((one, other) in drawn.zip(expected)) {
                     assertEquals("${case["grain"]} $place", other.toDouble(), one.toDouble(), 1.0)
                 }
             }
@@ -216,7 +216,7 @@ class EngineTest {
                 size * (size - 1) to listOf(0f, 1f, 0f),
                 size * size * (size - 1) to listOf(0f, 0f, 1f),
             )) {
-                table[index].zip(colour) { actual, expected ->
+                for ((actual, expected) in table[index].zip(colour)) {
                     assertEquals("$fineness $index", expected, actual, 0.002f)
                 }
             }

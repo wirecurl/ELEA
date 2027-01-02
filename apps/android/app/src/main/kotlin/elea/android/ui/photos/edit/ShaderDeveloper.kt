@@ -71,7 +71,7 @@ internal class ShaderDeveloper(
     private var edged: Pair<List<String>, Bitmap>? = null
 
     override fun prepareDetail() {
-        detail.value
+        val _ = detail.value
     }
 
     override fun prepareTints(): Boolean = tints != null

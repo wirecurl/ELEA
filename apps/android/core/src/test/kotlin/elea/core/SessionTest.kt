@@ -136,7 +136,7 @@ class SessionTest {
             server.devices.clear()
 
             val api = session.awaitState<SessionState.SignedIn>().api
-            runCatching { api.get<Me>("api/me") }
+            assertTrue(runCatching { api.get<Me>("api/me") }.isFailure)
 
             val expired = session.awaitState<SessionState.Expired>()
             assertEquals("anna", expired.me.username)
@@ -182,7 +182,7 @@ class SessionTest {
             val api = session.awaitState<SessionState.SignedIn>().api
             server.answer = MockResponse(code = 401, body = "<html>Proxy</html>")
 
-            runCatching { api.get<Me>("api/me") }
+            assertTrue(runCatching { api.get<Me>("api/me") }.isFailure)
             server.answer = null
             api.get<Me>("api/me")
 
@@ -200,7 +200,7 @@ class SessionTest {
             val new = session.awaitState<SessionState.SignedIn>().api
             assertNotSame(old, new)
 
-            runCatching { old.get<Me>("api/me") }
+            assertTrue(runCatching { old.get<Me>("api/me") }.isFailure)
             new.get<Me>("api/me")
 
             assertTrue(session.state.value is SessionState.SignedIn)
@@ -253,7 +253,8 @@ class SessionTest {
             assertTrue(session.state.value is SessionState.SignedIn)
 
             server.devices.clear()
-            runCatching { session.awaitState<SessionState.SignedIn>().api.get<Me>("api/me") }
+            val api = session.awaitState<SessionState.SignedIn>().api
+            assertTrue(runCatching { api.get<Me>("api/me") }.isFailure)
             session.awaitState<SessionState.Expired>()
             session.forget()
 

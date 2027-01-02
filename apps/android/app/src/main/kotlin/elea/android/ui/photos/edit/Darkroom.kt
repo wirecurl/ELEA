@@ -577,7 +577,7 @@ internal class PixelDeveloper(
     private var isClosed = false
 
     override fun prepareDetail() {
-        detail.value
+        val _ = detail.value
     }
 
     override fun prepareTints(): Boolean = ground.tints != null

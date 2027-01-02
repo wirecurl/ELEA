@@ -63,9 +63,9 @@ class GridTest {
 
         assertTrue(metrics.justified)
         assertEquals((0 until grid.size).toList(), rows.flatten())
-        rows.zipWithNext { row, next ->
+        for ((row, next) in rows.zipWithNext()) {
             assertEquals(0f, grid.x(row.first()))
-            row.zipWithNext { a, b -> assertEquals(grid.right(a) + metrics.gap, grid.x(b), 0.01f) }
+            for ((a, b) in row.zipWithNext()) assertEquals(grid.right(a) + metrics.gap, grid.x(b), 0.01f)
             assertEquals(411f, grid.right(row.last()), 0.05f)
             assertEquals(grid.y(row[0]) + grid.height(row[0]) + metrics.gap, grid.y(next[0]), 0.01)
         }

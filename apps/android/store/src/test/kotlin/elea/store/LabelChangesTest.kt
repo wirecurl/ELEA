@@ -107,7 +107,7 @@ class LabelChangesTest {
     @Test
     fun `can be taken back once the server has it`() {
         val undo = checkNotNull(relabel(LabelChange(stars = 4, add = listOf("Boot")), 3))
-        generateSequence { changes.next()?.also { changes.sent(it.id) } }.count()
+        while (true) changes.sent((changes.next() ?: break).id)
         apply(asset(3, rating = 4, keywords = listOf("Boot")))
         assertEquals(LabelsRestored(back = 1, kept = 0), changes.enqueue(undo))
         assertEquals(null to emptyList<String>(), shown(3))

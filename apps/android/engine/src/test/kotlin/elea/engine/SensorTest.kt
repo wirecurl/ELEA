@@ -123,7 +123,7 @@ class SensorTest {
             val carried = colour.carried(to, masks)
             assertEquals(about, to, carried.colour.base)
             assertNear(case.carried.getValue("adjustments").temperature(), carried.colour[Setting.TEMPERATURE], about)
-            masks(case.carried).zip(carried.masks) { expected, mask ->
+            for ((expected, mask) in masks(case.carried).zip(carried.masks)) {
                 assertNear(expected.adjustments["temperature"], mask.adjustments["temperature"], about)
                 assertEquals(about, expected.adjustments - "temperature", mask.adjustments - "temperature")
             }
