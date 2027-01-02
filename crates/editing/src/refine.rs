@@ -3,13 +3,28 @@
 use std::sync::{Mutex, PoisonError};
 
 use elea_color::shared;
-use elea_detail::Detail;
+use elea_detail::{Amounts, Detail, MAX_AMOUNT, RADII};
 use elea_retouch::Area;
 
 use crate::raster::Image;
 
 /// The most pixels across and down that a core draws at a time, for which it holds some 16 MB.
 const TILE: u32 = 384;
+
+/// The amounts that need most of what is around a part.
+pub(crate) const MOST: Amounts = Amounts {
+    sharpness: MAX_AMOUNT,
+    radius: RADII[1],
+    protection: MAX_AMOUNT,
+    noise: MAX_AMOUNT,
+    color_noise: MAX_AMOUNT,
+};
+
+/// As [`needed`], whatever the amounts are, for a copy of the photo that is `scale` times as large as its file.
+#[must_use]
+pub fn most_needed(scale: f64, part: Area, size: (u32, u32)) -> Option<Area> {
+    needed(&Detail::new(&MOST, scale)?, part, size)
+}
 
 /// What of a photo of this size it takes to draw a part of it. `None` for a part that is empty or not all in it.
 #[must_use]
@@ -82,8 +97,6 @@ pub(crate) fn cut(pixels: &[u8], outer: Area, inner: Area) -> impl Iterator<Item
 
 #[cfg(test)]
 mod tests {
-    use elea_detail::Amounts;
-
     use super::*;
 
     const AMOUNTS: Amounts = Amounts { sharpness: 70.0, radius: 1.5, protection: 20.0, noise: 60.0, color_noise: 60.0 };

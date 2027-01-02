@@ -1,7 +1,7 @@
 //! A part of a photo in the pixels of its file, to see there what noise reduction and sharpening do to it.
 
 use elea_color::Space;
-use elea_detail::{Amounts, Detail, MAX_AMOUNT, RADII};
+use elea_detail::{Amounts, Detail};
 use elea_protocol::PhotoEdit;
 use elea_retouch::Area;
 
@@ -9,15 +9,6 @@ use crate::darkroom::{Darkroom, Development};
 use crate::raster::Image;
 use crate::spots::{Pixels, Retouching};
 use crate::{draw, refine};
-
-/// Those that need most of what is around a part.
-const MOST: Amounts = Amounts {
-    sharpness: MAX_AMOUNT,
-    radius: RADII[1],
-    protection: MAX_AMOUNT,
-    noise: MAX_AMOUNT,
-    color_noise: MAX_AMOUNT,
-};
 
 /// A part of a photo with its retouching, and as much around it as any amounts need.
 #[derive(Debug)]
@@ -34,7 +25,7 @@ impl Excerpt {
     #[must_use]
     pub fn new(file: &[u8], full: (u32, u32), retouching: &Retouching, part: Area, space: Space) -> Option<Self> {
         let file = Pixels { size: full, bytes: file };
-        let area = refine::needed(&Detail::new(&MOST, 1.0)?, part, full).filter(|_| file.is_whole())?;
+        let area = refine::most_needed(1.0, part, full).filter(|_| file.is_whole())?;
         Some(Self { full, part, area, space, pixels: file.retouched(area, retouching) })
     }
 
@@ -133,6 +124,7 @@ mod tests {
 
     use super::*;
     use crate::Lighting;
+    use crate::refine::MOST;
     use crate::spots::tests::{spot, wall};
     use crate::{draw, retouch};
 
