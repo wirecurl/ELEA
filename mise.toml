@@ -45,7 +45,7 @@ description = "Run the tests of the desktop app and its Rust library"
 depends = ["desktop:build"]
 run = [
   "cargo test --package elea-library --package elea-bridge --locked",
-  "ctest --test-dir build --output-on-failure",
+  "ctest --test-dir build --output-on-failure --parallel 4",
 ]
 
 [tasks."rust:check"]
@@ -74,7 +74,7 @@ description = "Build, lint, tests and translations of the desktop app"
 depends = ["desktop:build"]
 run = [
   "cmake --build build --target lint-qml",
-  "ctest --test-dir build --output-on-failure",
+  "ctest --test-dir build --output-on-failure --parallel 4",
   "scripts/check-translations.sh",
 ]
 
