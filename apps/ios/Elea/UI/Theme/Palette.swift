@@ -25,6 +25,13 @@ nonisolated enum Palette {
     static let green = Color(uiColor: UIColor(hex: 0x38D138))
     static let magenta = Color(uiColor: UIColor(hex: 0xD138D1))
     static let uncoloured = Color(uiColor: UIColor(hex: 0x8C8C8C))
+    static let dark = Color(uiColor: UIColor(hex: 0x141414))
+    static let light = Color(uiColor: UIColor(hex: 0xF0F0F0))
+
+    /// The colour at so many degrees on the wheel, as strong as a slider shows it.
+    static func wheel(_ degrees: Double) -> Color {
+        uncoloured.mix(with: Color(hue: degrees / 360, saturation: 1, brightness: 1), by: 0.85)
+    }
 
     /// The tone curves of the single channels.
     static let redChannel = adaptive(0xCB3A36, 0xF75D59)

@@ -84,7 +84,7 @@ final class EditDesk {
 
     func grip(of amount: Amount) -> DialGrip {
         DialGrip(
-            dial: amount.dial(at: value(of: amount)),
+            dial: amount.dial(at: value(of: amount), hue: hue(of: amount)),
             value: { self.value(of: amount) },
             onChange: { value in
                 if EditPart.crop.amounts.contains(amount) {
@@ -110,6 +110,11 @@ final class EditDesk {
     }
 
     private func value(of amount: Amount) -> Double { amounts[amount] ?? 0 }
+
+    /// That of the colour which a number is about.
+    private func hue(of amount: Amount) -> Double {
+        if case .tone(let tone, _) = amount { value(of: .tone(tone: tone, part: .hue)) } else { 0 }
+    }
 
     func remember() -> () -> Void {
         let moment = editor.moment()
@@ -172,7 +177,7 @@ final class EditDesk {
     private func readState() {
         (state, crop, curves) = (editor.state(), editor.crop(), ToneCurves(of: editor))
         changedSections = Set(EditPart.allCases.flatMap(\.sections).filter { editor.hasSection(section: $0) })
-        for amount in EditPart.allCases.flatMap(\.amounts) { amounts[amount] = editor.amount(amount: amount) }
+        for amount in EditPart.allAmounts { amounts[amount] = editor.amount(amount: amount) }
     }
 
     func undo() { step { $0.undo() } }

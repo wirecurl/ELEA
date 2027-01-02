@@ -54,14 +54,26 @@ struct DialTests {
     }
 
     @Test func `each number has a slider of its own that begins where it changes nothing`() {
-        let all = EditPart.allCases.flatMap(\.amounts)
-        #expect(Set(all).count == all.count)
-        #expect(Set(all.map { String(localized: $0.dial(at: 0).name) }).count == all.count)
+        let all = EditPart.allAmounts
+        #expect(Set(all).count == all.count && all.count == 14 + 8 * 3 + 4 * 3 + 2)
+        let named = EditPart.allCases.flatMap(\.amounts)
+        #expect(Set(named.map { String(localized: $0.dial(at: 0).name) }).count == named.count)
         for amount in all {
-            let dial = amount.dial(at: 0)
+            let neutral = scaleOf(amount: amount).neutral
+            let dial = amount.dial(at: neutral)
             #expect(dial.isNeutral && dial.range.contains(0), "\(amount)")
             #expect(dial.step(at: dial.range.upperBound) == dial.range.upperBound, "\(amount)")
         }
         #expect(Amount.exposure.dial(at: 0).range == -5...5 && Amount.evenLight.dial(at: 0).range == 0...100)
+    }
+
+    @Test func `a slider for a colour shows what it makes of it`() {
+        #expect(Amount.contrast.track(hue: 0).isEmpty)
+        let (red, orange, magenta) = (ColourRange.red.colour, ColourRange.orange.colour, ColourRange.magenta.colour)
+        #expect(Amount.range(range: .red, part: .hue).track(hue: 0) == [magenta, red, orange], "the wheel has no end")
+        #expect(Amount.range(range: .magenta, part: .hue).track(hue: 0) == [ColourRange.purple.colour, magenta, red])
+        #expect(Amount.range(range: .red, part: .saturation).track(hue: 90) == [Palette.uncoloured, red])
+        #expect(Amount.tone(tone: .all, part: .saturation).track(hue: 30) == [Palette.uncoloured, orange])
+        #expect(Amount.tone(tone: .all, part: .hue).track(hue: 0).count == 7)
     }
 }

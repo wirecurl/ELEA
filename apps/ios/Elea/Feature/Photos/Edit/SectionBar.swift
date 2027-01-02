@@ -5,6 +5,7 @@ import SwiftUI
 struct SectionChoice<Value: Hashable> {
     let value: Value
     let name: LocalizedStringResource
+    var mark: Color?
 }
 
 /// What the controls of a section are about now, and the way to set all of it back.
@@ -21,7 +22,7 @@ struct SectionBar<Value: Hashable>: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(choices, id: \.value) { choice in
-                            Chip(icon: nil, text: Text(choice.name), isSet: choice.value == chosen) {
+                            Chip(icon: nil, mark: choice.mark, text: Text(choice.name), isSet: choice.value == chosen) {
                                 chosen = choice.value
                             }
                         }

@@ -38,10 +38,13 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
     /// What it sets in another way.
     var sections: [EditSection] {
         switch self {
-        case .looks, .crop, .colour: []
+        case .looks, .crop: []
         case .light: [.curves]
+        case .colour: [.ranges, .grading]
         }
     }
+
+    static let allAmounts = allCases.flatMap { $0.amounts + $0.sections.flatMap(\.amounts) }
 
     /// What is chosen before anybody chose.
     var first: EditChoice? { amounts.first.map(EditChoice.amount) }
@@ -54,6 +57,14 @@ nonisolated enum EditChoice: Hashable {
 }
 
 extension EditSection {
+    nonisolated var amounts: [Amount] {
+        switch self {
+        case .curves: []
+        case .ranges: ColourRange.all.flatMap(\.amounts)
+        case .grading: Tone.all.flatMap(\.amounts) + [.balance, .blending]
+        }
+    }
+
     var name: LocalizedStringResource {
         switch self {
         case .curves: .editCurve

@@ -10,7 +10,7 @@ struct EditPage: View {
     @State private var isKeeping = false
     @State private var part = EditPart.looks
     @State private var chosen: [EditPart: EditChoice] = [:]
-    @State private var curve: CurveTable
+    @State private var sections: SectionTables
     @State private var stageWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -20,7 +20,7 @@ struct EditPage: View {
     init(desk: EditDesk, onClose: @escaping () -> Void) {
         (self.desk, self.onClose) = (desk, onClose)
         _table = State(initialValue: CropTable(desk))
-        _curve = State(initialValue: CurveTable(desk))
+        _sections = State(initialValue: SectionTables(desk))
     }
 
     var body: some View {
@@ -76,7 +76,7 @@ struct EditPage: View {
         switch part {
         case .looks: LookControls(desk: desk, isGrid: isBeside) { isKeeping = true }
         case .crop: CropControls(desk: desk, table: table, isList: isBeside)
-        case .light, .colour: AmountControls(desk: desk, part: part, curve: curve, isList: isBeside, chosen: $chosen[part])
+        case .light, .colour: AmountControls(desk: desk, part: part, tables: sections, isList: isBeside, chosen: $chosen[part])
         }
     }
 

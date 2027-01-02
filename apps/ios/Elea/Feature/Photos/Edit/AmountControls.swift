@@ -1,11 +1,21 @@
 import EleaEngine
 import SwiftUI
 
+/// What the sections of an editor are about, kept while other controls show.
+@Observable
+final class SectionTables {
+    let curve: CurveTable
+    var range = ColourRange.red
+    var tone = Tone.shadows
+
+    init(_ desk: EditDesk) { curve = CurveTable(desk) }
+}
+
 /// The numbers and sections of a part: below the photo one of them with the others to choose from, and beside it all.
 struct AmountControls: View {
     let desk: EditDesk
     let part: EditPart
-    let curve: CurveTable
+    let tables: SectionTables
     let isList: Bool
     @Binding var chosen: EditChoice?
 
@@ -55,9 +65,11 @@ struct AmountControls: View {
 
     @ViewBuilder
     private func controls(of section: EditSection) -> some View {
+        @Bindable var tables = tables
         switch section {
-        case .curves: ToneCurve(desk: desk, table: curve, isList: isList)
-        case .ranges, .grading: EmptyView()
+        case .curves: ToneCurve(desk: desk, table: tables.curve, isList: isList)
+        case .ranges: RangeControls(desk: desk, range: $tables.range)
+        case .grading: GradingControls(desk: desk, tone: $tables.tone)
         }
     }
 }

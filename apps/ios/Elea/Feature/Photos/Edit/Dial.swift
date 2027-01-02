@@ -106,18 +106,11 @@ extension Amount {
         }
     }
 
-    private var track: [Color] {
-        switch self {
-        case .temperature: [Palette.cold, Palette.uncoloured, Palette.warm]
-        case .tint: [Palette.green, Palette.uncoloured, Palette.magenta]
-        default: []
-        }
-    }
-
-    func dial(at value: Double) -> Dial {
+    /// The dial at a value. What a tone is coloured with also depends on its hue, in degrees.
+    func dial(at value: Double, hue: Double = 0) -> Dial {
         let scale = scaleOf(amount: self)
         let range = scale.least...scale.greatest
-        var dial = Dial(name: name, value: value, range: range, step: step, neutral: scale.neutral, track: track)
+        var dial = Dial(name: name, value: value, range: range, step: step, neutral: scale.neutral, track: track(hue: hue))
         // One for each degree, as on the ruler.
         if self == .straighten { dial.stepsPerMark = 10 }
         return dial
@@ -142,16 +135,6 @@ extension Amount {
         case .straighten: .editStraighten
         case .vertical: .editPerspectiveVertical
         case .horizontal: .editPerspectiveHorizontal
-        }
-    }
-}
-
-extension ColourPart {
-    var name: LocalizedStringResource {
-        switch self {
-        case .hue: .editHue
-        case .saturation: .editSaturation
-        case .luminance: .editLuminance
         }
     }
 }
