@@ -183,7 +183,8 @@ fn what_a_newer_app_did_while_a_photo_was_open_is_not_overwritten() {
 /// The server answers nothing but that it is away.
 fn is_away(server: &Server) {
     server.runtime.block_on(server.mock.reset());
-    let answer = Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(503));
+    // Whatever is answered from now on goes before it.
+    let answer = Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(503)).with_priority(10);
     server.runtime.block_on(answer.mount(&server.mock));
 }
 
@@ -1442,7 +1443,9 @@ fn a_photo_turned_offline_before_an_update_keeps_its_masks_after_it() {
     assert_eq!(app.engine.unsent_changes(), Ok(1));
     assert_eq!(library.shown_state(key).expect("the photo").as_ref(), Some(&before));
     assert!(app.engine.open_editor(key).is_err(), "neither the photo nor the map is here");
-    is_back(&server, &edit(&brighter_subject("subject"), "pending"));
+    // It takes no changes yet, and is not reset, as the turn would be refused meanwhile.
+    server.know_anna();
+    tell(&server, &edit(&brighter_subject("subject"), "pending"), &[], &[], &[]);
     server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
     server.answers("GET", &map_address(), left_half());
     let editor = opened(&app);
