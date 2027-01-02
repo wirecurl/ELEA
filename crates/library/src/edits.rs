@@ -87,7 +87,7 @@ pub(crate) enum Source {
 
 impl Library {
     /// Turns photos clockwise by quarters, as they are shown. Videos are left out; alone they are refused with
-    /// [`Error::NotAPhoto`].
+    /// [`Error::NotAPhoto`]. Refused with [`Error::LaterEdit`] when that would lose some of an edit.
     pub fn turn(&self, keys: &[i64], quarters: u8) -> Result<Edited> {
         self.edit(keys, |edit, _| (Settings::turned_by(edit, quarters), EditRequest::Turn { quarters }))
     }
@@ -155,7 +155,8 @@ impl Library {
     }
 
     /// Gives photos the light and colour that were copied, exactly, in the place of their own. Turn and crop stay. Videos
-    /// are left out; alone they are refused with [`Error::NotAPhoto`]. Changes nothing when nothing was copied.
+    /// are left out; alone they are refused with [`Error::NotAPhoto`]. Changes nothing when nothing was copied. Refused
+    /// with [`Error::LaterEdit`] when that would lose some of an edit.
     pub fn paste_colour_into(&self, keys: &[i64]) -> Result<Edited> {
         let Some(copied) = lock(&self.inner.copied).clone() else { return Ok(Edited::default()) };
         let (alone, has_light) = (copied.alone(), self.starts_from_light());

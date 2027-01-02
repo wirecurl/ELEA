@@ -1515,6 +1515,12 @@ impl Done {
     }
 }
 
+/// What to ask the server for, if it is not to overwrite an edit that came since and only a later version can read.
+fn request_of(inner: &Inner, change: &Change, command_id: Uuid, editing: u32) -> Result<Option<Request>> {
+    inner.store.refuse_outdated(change)?;
+    Ok(change.request(command_id, editing))
+}
+
 async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
     if sending.stay.has_ended() {
         *sending = Sending { sent: sending.sent, ..Sending::default() };
@@ -1540,20 +1546,21 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         Backend::Elea(client) => match session.stay.keep(|| inner.store.command_id(id)) {
             None => return Next::Now,
             Some(Ok(_)) if change.is_beyond(session.file.editing) => Err(Error::Unsupported),
-            Some(Ok(command_id)) => match change.request(command_id, session.file.editing) {
-                Some(Request::Command(command)) => {
+            Some(Ok(command_id)) => match request_of(inner, &change, command_id, session.file.editing) {
+                Err(error) => Err(error),
+                Ok(Some(Request::Command(command))) => {
                     inner.noting(client, client.command(&command).await.map(|result| Done::of(&result)))
                 }
-                Some(Request::Edit(command)) => {
+                Ok(Some(Request::Edit(command))) => {
                     let done = client.command(&command).await.map(|result| Done::of(&result));
                     let is_unheard = change.is_named() && session.file.editing < VERSIONS_SINCE;
                     let unheard = is_unheard.then_some(ErrorKind::VersionsUnsupported);
                     inner.noting(client, done.map(|done| Done { unnamed: done.unnamed.or(unheard), ..done }))
                 }
-                Some(Request::Move(assets)) => {
+                Ok(Some(Request::Move(assets))) => {
                     inner.noting(client, client.move_assets(&assets).await.map(|()| Done::default()))
                 }
-                None => Err(Error::UnknownAsset),
+                Ok(None) => Err(Error::UnknownAsset),
             },
             Some(Err(error)) => return sending.wait(inner, &error),
         },

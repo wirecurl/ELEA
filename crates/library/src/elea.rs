@@ -540,7 +540,8 @@ impl Client {
     }
 
     pub async fn asset(&self, id: Uuid) -> Result<Asset> {
-        json(self.send(self.request(Method::GET, &format!("assets/{id}"))).await?).await
+        let response = self.send(self.request(Method::GET, &format!("assets/{id}"))).await?;
+        read(response, sync::without_unreadable).await
     }
 
     /// The text in a photo with the words of the search text `find` marked, where it lies in the server's picture or in
@@ -1046,9 +1047,13 @@ fn unpacked(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
 }
 
 async fn json<T: DeserializeOwned>(response: Response) -> Result<T> {
+    read(response, |bytes| serde_json::from_slice(bytes)).await
+}
+
+async fn read<T>(response: Response, of: impl Fn(&[u8]) -> serde_json::Result<T>) -> Result<T> {
     let path = response.url().path().to_owned();
     let bytes = response.bytes().await.map_err(Error::Network)?;
-    serde_json::from_slice(&bytes).map_err(|error| Error::Malformed(format!("{path}: {error}")))
+    of(&bytes).map_err(|error| Error::Malformed(format!("{path}: {error}")))
 }
 
 #[cfg(test)]

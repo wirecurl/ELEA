@@ -334,7 +334,7 @@ fn server_picture(
     let size = known_file
         .filter(is_told)
         .or_else(|| {
-            let is_drawn = state == Some(EditState::Ready);
+            let is_drawn = state == Some(EditState::Ready) && edit.is_none_or(Settings::has_readable_geometry);
             is_drawn
                 .then(|| file_size(&Settings::geometry_of(edit), (rendering.width, rendering.height), told))
                 .flatten()

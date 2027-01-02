@@ -268,6 +268,25 @@ mod tests {
     }
 
     #[test]
+    fn a_state_nobody_reads_here_is_kept_and_renamed_as_it_came() {
+        let mut edit = json!(turned(1));
+        edit["adjustments"] = json!({ "contrast": { "low": 5 } });
+        let later = json!({ "name": "Later", "edit": edit, "style": null });
+        let album = Album::new(&[later]);
+        let kept = || album.home.store.versions(album.key).expect("versions").remove(0);
+        assert_eq!((json!(kept().edit), kept().is_shown), (edit.clone(), false));
+        assert!(album.rename("Later", "Mine").expect("rename"));
+        assert_eq!((kept().name.as_str(), json!(kept().edit)), ("Mine", edit.clone()));
+
+        let mut asset = album.asset.clone();
+        asset["edit"] = json!({ "settings": edit, "state": "pending", "rendering": null });
+        album.home.sync(&json!({ "assets": [asset] }));
+        album.sent_to(EDITING);
+        assert!(album.keep("Now", None).expect("keep"));
+        assert_eq!(album.sent_to(EDITING)["edit"], edit);
+    }
+
+    #[test]
     fn a_state_has_one_name_and_a_name_one_state() {
         let album = Album::new(&[version("Nana", 2), version("Chrome", 1)]);
         assert!(!album.keep("Chrome", None).expect("it has it already"));

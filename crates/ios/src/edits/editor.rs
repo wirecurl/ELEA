@@ -312,6 +312,8 @@ mod tests {
         for further in [
             json!({ "lens": 3 }),
             json!({ "adjustments": { "haze": 3 } }),
+            json!({ "adjustments": { "contrast": { "low": 5 } } }),
+            json!({ "crop": { "points": [] } }),
             json!({ "raw": elea_protocol::RAW_PROCESS + 1 }),
             json!({ "masks": [{ "aura": 1, "adjustments": { "exposure": 1 } }] }),
             json!({ "masks": [found("moon")] }),

@@ -157,7 +157,7 @@ impl Store {
 
     /// Shows the photos with `keys` by what `next` makes of the edit each has and of whether it has a RAW, and queues that,
     /// in parts of at most `most`. Videos and those gone or in the trash are left out; refused when nothing but videos is
-    /// left.
+    /// left, and for all when one would lose settings that only a later version can read.
     pub fn enqueue_edits(
         &self,
         keys: &[i64],
@@ -180,6 +180,7 @@ impl Store {
                     continue;
                 }
                 let (after, asked) = next(before.edit.as_ref(), has_raw);
+                refuse_loss(&asked, before.edit.as_ref())?;
                 photos.push((before, after));
                 request = Some(asked);
             }
@@ -209,6 +210,7 @@ impl Store {
             return Ok(None);
         };
         let (after, request) = next(before.edit.as_ref());
+        refuse_loss(&request, before.edit.as_ref())?;
         let undo = insert_edits(&transaction, request, vec![(before, after)], Some(names))?;
         transaction.commit()?;
         Ok(undo)
@@ -248,6 +250,18 @@ impl Store {
         transaction.commit()?;
         undo.reverse();
         Ok(Ok(undo))
+    }
+
+    /// Refuses a queued change as [`Self::enqueue_edits`] would, by what the server has told of its photos since.
+    pub fn refuse_outdated(&self, change: &Change) -> Result<()> {
+        let Change::Edit(EditChange { request, photos, .. }) = change else { return Ok(()) };
+        let connection = lock(&self.reader);
+        let mut edit = connection.prepare_cached("SELECT server_edit FROM assets WHERE id = ?1")?;
+        for photo in photos {
+            let now = edit.query_row([&photo.id], |row| read_edit(row, 0)).optional()?.flatten();
+            refuse_loss(request, now.as_ref())?;
+        }
+        Ok(())
     }
 
     /// Which of some assets the editor here can give another look. Those gone or in the trash are not counted.
@@ -313,6 +327,17 @@ pub(super) fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Op
 /// Reads the id, the edit and when the user last made one, the first three columns.
 fn edited_photo(row: &rusqlite::Row<'_>) -> rusqlite::Result<EditedPhoto> {
     Ok(EditedPhoto { id: row.get(0)?, edit: read_edit(row, 1)?, own_edit_at: row.get(2)? })
+}
+
+/// Refuses what would overwrite an edit that only a later version can read, unless it is to go back to the file or takes
+/// back what was done.
+fn refuse_loss(request: &EditRequest, before: Option<&Settings>) -> Result<()> {
+    let is_kept = before.is_none_or(|before| match request {
+        EditRequest::Reset | EditRequest::Undo { .. } => true,
+        EditRequest::Turn { .. } => before.has_readable_geometry(),
+        _ => before.is_readable(),
+    });
+    if is_kept { Ok(()) } else { Err(Error::LaterEdit) }
 }
 
 /// Queues an edit of photos, each with what it shows then. Returns how to undo it, unless nothing shows differently;
@@ -806,6 +831,135 @@ mod tests {
         later["lens"] = json!(3);
         album.sync("ready", &later, Some((Uuid::now_v7(), 200, 300)));
         assert_eq!(stylable(), Stylable { photos: vec![], videos: 1, later: 1, others: 1 });
+    }
+
+    /// The left half of the photo, whose contrast a later version writes in a form that nobody reads here.
+    fn unreadable() -> Value {
+        let mut settings = settings();
+        settings["adjustments"] = json!({ "contrast": { "low": 5, "high": 0.300_000_000_000_000_04 } });
+        settings
+    }
+
+    /// The crop is what nobody reads.
+    fn uncut() -> Value {
+        let mut settings = settings();
+        settings["crop"] = json!({ "points": [[0, 0], [1, 1]] });
+        settings
+    }
+
+    impl Album {
+        fn shown(&self) -> Value {
+            json!(self.home.store.photo_source(self.key).expect("source").expect("the photo").edits.shown)
+        }
+
+        fn ask(&self, next: impl Fn(Option<&Settings>) -> Option<Settings>, request: &EditRequest) -> Result<usize> {
+            let next = |edit: Option<&Settings>, _: bool| (next(edit), request.clone());
+            self.home.store.enqueue_edits(&[self.key], 1000, next).map(|undo| undo.len())
+        }
+    }
+
+    fn style() -> EditRequest {
+        EditRequest::Style { adjustments: Box::default(), name: None, strength: 100.0, exact: true }
+    }
+
+    fn save() -> EditRequest {
+        EditRequest::Edit {
+            steps: Vec::new(),
+            knows_perspective: true,
+            knows_masks: true,
+            knows_spots: true,
+            knows_eyes: true,
+            knows_light: true,
+        }
+    }
+
+    #[test]
+    fn an_edit_nobody_reads_here_shows_as_the_server_draws_it_and_outlasts_a_restart() {
+        for edit in [unreadable(), uncut()] {
+            let album = Album::new();
+            let id = Uuid::now_v7();
+            album.sync("pending", &edit, None);
+            assert_eq!((album.status(), album.picture()), (EditStatus::Pending, Picture::Drawn));
+            album.sync("ready", &edit, Some((id, 200, 300)));
+            let Album { home, asset, key } = album;
+            let album = Album { home: home.reopened(Subjects::All), asset, key };
+            assert_eq!((album.status(), album.picture()), (EditStatus::Ready, Picture::Drawn));
+            assert_eq!(album.shown().to_string(), edit.to_string());
+            let summary = album.home.store.edit_summary(album.key).expect("summary").expect("the photo");
+            assert!(summary.later && summary.shown);
+            assert!((album.ratio() - 200.0 / 300.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn an_edit_nobody_reads_here_is_turned_only_where_that_loses_nothing() {
+        let album = Album::new();
+        album.sync("ready", &unreadable(), Some((Uuid::now_v7(), 200, 300)));
+        album.turn(1);
+        assert_eq!(
+            (album.picture(), &album.shown()["adjustments"]),
+            (Picture::Turned(1), &unreadable()["adjustments"])
+        );
+
+        album.home.refuse();
+        album.sync("ready", &uncut(), Some((Uuid::now_v7(), 200, 300)));
+        let other = album.home.add(false, album.home.anna).1;
+        let turned =
+            |edit: Option<&Settings>, _: bool| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
+        let store = &album.home.store;
+        assert!(matches!(store.enqueue_edits(&[other, album.key], 1, turned), Err(Error::LaterEdit)));
+        assert_eq!((album.shown(), store.pending_changes().expect("pending")), (uncut(), 0), "nor is the other one");
+    }
+
+    #[test]
+    fn what_would_overwrite_an_edit_nobody_reads_here_is_refused() {
+        let plain = |_: Option<&Settings>| Settings::turned_by(None, 2);
+        for edit in [unreadable(), uncut()] {
+            let album = Album::new();
+            album.sync("ready", &edit, Some((Uuid::now_v7(), 200, 300)));
+            for request in [save(), EditRequest::Paste { copied: None }, style()] {
+                assert!(matches!(album.ask(plain, &request), Err(Error::LaterEdit)), "{request:?}");
+            }
+            let names = VersionNames { name: "Mine".to_owned(), earlier: None };
+            let kept = album.home.store.enqueue_kept(album.key, &names, |edit| (plain(edit), save()));
+            assert!(matches!(kept, Err(Error::LaterEdit)));
+            let stylable = album.home.store.stylable(&[album.key]).expect("which");
+            assert_eq!(stylable, Stylable { later: 1, ..Stylable::default() });
+            assert_eq!((album.shown(), album.home.store.pending_changes().expect("pending")), (edit, 0));
+        }
+    }
+
+    #[test]
+    fn an_edit_nobody_reads_here_goes_when_asked_to_and_comes_back_whole() {
+        for edit in [unreadable(), uncut()] {
+            let album = Album::new();
+            album.sync("ready", &edit, Some((Uuid::now_v7(), 200, 300)));
+            let reset = |_: Option<&Settings>, _: bool| (None, EditRequest::Reset);
+            let undo = album.home.store.enqueue_edits(&[album.key], 1000, reset).expect("reset");
+            assert_eq!((album.shown(), album.picture()), (Value::Null, Picture::File));
+            album.home.store.undo_edits(undo).expect("undo");
+            assert_eq!((album.shown().to_string(), album.picture()), (edit.to_string(), Picture::Drawn));
+        }
+    }
+
+    #[test]
+    fn what_was_queued_before_such_an_edit_came_does_not_overwrite_it() {
+        let album = Album::new();
+        let refused = |change: &Change| matches!(album.home.store.refuse_outdated(change), Err(Error::LaterEdit));
+        let queue = |request: &EditRequest| {
+            album.ask(|edit| Settings::turned_by(edit, 1), request).expect("queued");
+            let (_, change) = album.home.store.next_change().expect("next").expect("queued");
+            album.home.refuse();
+            change
+        };
+        let requests = [save(), EditRequest::Paste { copied: None }, style(), EditRequest::Turn { quarters: 1 }];
+        let changes = requests.each_ref().map(queue);
+        assert_eq!(changes.each_ref().map(refused), [false; 4]);
+        album.sync("ready", &unreadable(), None);
+        assert_eq!(changes.each_ref().map(refused), [true, true, true, false]);
+        album.sync("ready", &uncut(), None);
+        assert_eq!(changes.each_ref().map(refused), [true; 4]);
+        assert!(!refused(&Change::Trash { ids: vec![album.home.id(album.key).to_string()] }));
     }
 
     #[test]

@@ -85,6 +85,7 @@ fn a_photo_that_cannot_be_edited_here_says_why() {
         // Another app made it from the sensor data of the file.
         (json!({ "raw": 1, "adjustments": { "temperature": 30 } }), EditLock::NotYet),
         (json!({ "adjustments": { "haze": 3 } }), EditLock::Later),
+        (json!({ "adjustments": { "contrast": { "low": 5 } } }), EditLock::Later),
         // The server of the test has no table of it.
         (
             json!({ "adjustments": { "look": { "name": "Film", "lut": "0a".repeat(32), "strength": 100 } } }),
