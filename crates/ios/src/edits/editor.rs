@@ -272,12 +272,19 @@ mod tests {
         }
     }
 
+    /// A mask of what the server found in the photo.
+    fn found(kind: &str) -> Value {
+        json!({ "subject": { "map": "0a".repeat(32), "kind": kind }, "adjustments": { "exposure": -1 } })
+    }
+
     #[test]
     fn what_this_app_cannot_draw_yet_stays_locked() {
         let light = json!({ "exposure": -1 });
         for further in [
             json!({ "masks": [{ "gradient": { "from": [0, 0], "to": [0, 1] }, "adjustments": light }] }),
             json!({ "masks": [{ "subject": { "map": "0a".repeat(32) }, "adjustments": light }] }),
+            json!({ "masks": [found("sky")] }),
+            json!({ "masks": [found("person")] }),
             json!({ "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }] }),
             json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2 }] }),
             json!({ "raw": elea_protocol::RAW_PROCESS, "adjustments": { "exposure": 1, "process": 2 } }),
@@ -293,6 +300,7 @@ mod tests {
             json!({ "adjustments": { "haze": 3 } }),
             json!({ "raw": elea_protocol::RAW_PROCESS + 1 }),
             json!({ "masks": [{ "aura": 1, "adjustments": { "exposure": 1 } }] }),
+            json!({ "masks": [found("moon")] }),
         ] {
             assert_eq!(lock_with(&further), Some(EditLock::Later), "{further}");
         }
