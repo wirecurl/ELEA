@@ -1,12 +1,14 @@
 import EleaEngine
 import SwiftUI
 
-/// The photo in its edit, and the looks to lay on it: below it, or beside it where the page is wide or low.
+/// The photo in its edit, and the controls of one part of it: below it, or beside it where the page is wide or low.
 struct EditPage: View {
     let desk: EditDesk
     let onClose: () -> Void
     @State private var asks = false
     @State private var isKeeping = false
+    @State private var part = EditPart.looks
+    @State private var chosen: [EditPart: Amount] = [:]
 
     private static let low: CGFloat = 480
     private static let panel: CGFloat = 360
@@ -19,7 +21,8 @@ struct EditPage: View {
                     stage
                     VStack(spacing: 0) {
                         bar
-                        LookControls(desk: desk, isGrid: true) { isKeeping = true }
+                        controls(isBeside: true).frame(maxHeight: .infinity)
+                        parts.padding(.bottom, 4)
                     }
                     .frame(width: min(Self.panel, size.width / 2))
                 }
@@ -27,7 +30,8 @@ struct EditPage: View {
                 VStack(spacing: 0) {
                     bar
                     stage
-                    LookControls(desk: desk, isGrid: false) { isKeeping = true }
+                    controls(isBeside: false)
+                    parts.padding(.bottom, page.safeAreaInsets.floatingOffset)
                 }
             }
         }
@@ -56,6 +60,16 @@ struct EditPage: View {
             Task { if await desk.save() { onClose() } }
         }
     }
+
+    @ViewBuilder
+    private func controls(isBeside: Bool) -> some View {
+        switch part {
+        case .looks: LookControls(desk: desk, isGrid: isBeside) { isKeeping = true }
+        case .light: AmountControls(desk: desk, amounts: part.amounts, isList: isBeside, chosen: $chosen[part])
+        }
+    }
+
+    private var parts: some View { TabPill(places: EditPart.allCases, selected: part) { part = $0 } }
 
     private var stage: some View {
         EditStage(preview: desk.preview)

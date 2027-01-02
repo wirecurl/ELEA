@@ -17,9 +17,9 @@ const ICONS = [
   'images', 'info', 'layers', 'layers-2', 'list-filter-plus', 'log-out', 'map-pin', 'merge', 'pause', 'pencil',
   'play', 'plus', 'redo-2', 'rotate-ccw', 'rotate-ccw-clock', 'scan', 'scan-face', 'search', 'search-slash',
   'search-x', 'server', 'sliders-horizontal', 'smartphone', 'sparkles', 'square-dashed', 'square-library',
-  'square-plus', 'star', 'sun-moon', 'tags', 'text', 'trash-2', 'triangle-alert', 'undo-2', 'user-pen', 'user-plus',
-  'user-round', 'user-round-search', 'user-x', 'users', 'users-round', 'video', 'volume-2', 'volume-x', 'wallpaper',
-  'wand-sparkles', 'x', 'zap',
+  'square-plus', 'star', 'sun', 'sun-moon', 'swatch-book', 'tags', 'text', 'trash-2', 'triangle-alert', 'undo-2',
+  'user-pen', 'user-plus', 'user-round', 'user-round-search', 'user-x', 'users', 'users-round', 'video', 'volume-2',
+  'volume-x', 'wallpaper', 'wand-sparkles', 'x', 'zap',
 ]
 /** Icons that are drawn filled as well, as `<name>-filled`. */
 const FILLED = ['heart', 'star']

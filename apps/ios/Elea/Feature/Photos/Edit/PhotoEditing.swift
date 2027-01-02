@@ -54,6 +54,7 @@ final class EditDesk {
     let preview: EditPreview
     let looks: Looks
     private(set) var state: EditState
+    private var amounts: [Amount: Double] = [:]
     private(set) var isSaving = false
     /// Why the edit was not saved.
     private(set) var problem: Problem?
@@ -68,6 +69,32 @@ final class EditDesk {
         preview = EditPreview(of: editor, by: developer)
         looks = Looks(for: editor, session: session, side: side)
         looks.onChange = { [weak self] in self?.changed() }
+        readAmounts()
+    }
+
+    func dial(of amount: Amount) -> Dial { amount.dial(at: amounts[amount] ?? scaleOf(amount: amount).neutral) }
+
+    /// All until `letGo` is undone at once.
+    func set(_ amount: Amount, to value: Double) {
+        editor.setAmount(amount: amount, value: value)
+        changed()
+    }
+
+    func letGo() {
+        editor.letGo()
+        state = editor.state()
+        // What they were fitted to is another now, which takes too long to follow a finger.
+        looks.followEdit()
+    }
+
+    /// Sets a number back to where it changes nothing.
+    func reset(_ amount: Amount) {
+        set(amount, to: scaleOf(amount: amount).neutral)
+        letGo()
+    }
+
+    private func readAmounts() {
+        for amount in EditPart.allCases.flatMap(\.amounts) { amounts[amount] = editor.amount(amount: amount) }
     }
 
     func undo() { step { $0.undo() } }
@@ -84,6 +111,7 @@ final class EditDesk {
     private func changed() {
         problem = nil
         state = editor.state()
+        readAmounts()
         // What is compared is what was there before.
         if !state.hasColour { preview.isPlain = false }
         preview.changed()

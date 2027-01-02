@@ -64,6 +64,32 @@ struct PhotoEditingTests {
         #expect(!desk.preview.isPlain)
     }
 
+    @Test func `a drag along a slider is one step, which the looks follow once it ends`() async throws {
+        let editor = FakeEditor()
+        editor.change { $0.amounts = [.contrast: 12] }
+        let (desk, _, engine) = try await desk(editor)
+        engine.change { $0.looks = LookOffers(offers: [LookOffer(id: "golden", kind: .builtIn(key: "golden"))], later: 0) }
+        #expect(desk.dial(of: .contrast).value == 12 && desk.dial(of: .exposure).isNeutral)
+        await desk.looks.read()
+        desk.looks.want("golden")
+        for _ in 0..<500 where desk.looks["golden"] == nil { try await Task.sleep(for: .milliseconds(10)) }
+
+        for value in [0.5, 0.55, 0.6] { desk.set(.exposure, to: value) }
+        #expect(desk.dial(of: .exposure).value == 0.6 && editor.now.drags == 0)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(editor.now.fitted == ["golden"], "a finger does not wait for them")
+        desk.letGo()
+        #expect(editor.now.drags == 1)
+        for _ in 0..<500 where editor.now.fitted.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(editor.now.fitted == ["golden", "golden"])
+
+        desk.reset(.contrast)
+        #expect(desk.dial(of: .contrast).isNeutral && desk.dial(of: .exposure).value == 0.6 && editor.now.drags == 2)
+        editor.change { $0.amounts[.exposure] = -1 }
+        desk.undo()
+        #expect(desk.dial(of: .exposure).value == -1, "it shows what was there before")
+    }
+
     @Test func `keeps light and colour as a preset`() async throws {
         let editor = FakeEditor()
         let (desk, session, _) = try await desk(editor)

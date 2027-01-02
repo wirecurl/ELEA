@@ -26,6 +26,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var fitted: [String] = []
         var strengths: [Double] = []
         var drags = 0
+        var amounts: [Amount: Double] = [:]
         var saves = 0
         var problem: Problem?
         var presets: [String] = []
@@ -110,6 +111,13 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
 
     override func layExactly() { change { $0.laid?.isExact = true } }
     override func removeLook() { change { $0.laid = nil } }
+    override func amount(amount: Amount) -> Double { now.amounts[amount] ?? 0 }
+    override func setAmount(amount: Amount, value: Double) {
+        change {
+            $0.amounts[amount] = value
+            $0.ground += 1
+        }
+    }
     override func letGo() { change { $0.drags += 1 } }
     override func setStrength(strength: Double) {
         change {

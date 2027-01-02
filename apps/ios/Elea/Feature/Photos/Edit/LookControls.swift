@@ -86,30 +86,15 @@ struct LookControls: View {
 
     /// Without a look it is there as well, so that the photo stays put.
     private var strength: some View {
-        let value = looks.laid?.strength ?? 0
+        let dial = Dial(name: .lookStrength, value: looks.laid?.strength ?? 0, range: 0...100, neutral: 100)
+        let reset = {
+            looks.setStrength(dial.neutral)
+            looks.letGo()
+        }
         return HStack(spacing: 12) {
-            Text(.lookStrength).type(.labelLarge).foregroundStyle(Palette.text).accessibilityHidden(true)
-            Slider(
-                value: Binding {
-                    value
-                } set: {
-                    looks.setStrength($0.rounded())
-                },
-                in: 0...100
-            ) {
-                Text(.lookStrength)
-            } onEditingChanged: {
-                if !$0 { looks.letGo() }
-            }
-            .tint(Palette.accent)
-            .accessibilityValue(Text(verbatim: value.formatted(.number.precision(.fractionLength(0)))))
-            .sensoryFeedback(trigger: value) { $1 == 100 && $0 != 0 ? .selection : nil }
-            Text(value, format: .number.precision(.fractionLength(0)))
-                .type(.labelLarge)
-                .monospacedDigit()
-                .foregroundStyle(Palette.secondaryText)
-                .frame(minWidth: 30, alignment: .trailing)
-                .accessibilityHidden(true)
+            Text(dial.name).type(.labelLarge).foregroundStyle(Palette.text).accessibilityHidden(true)
+            DialSlider(dial: dial, onChange: looks.setStrength, onLetGo: looks.letGo, onReset: reset)
+            DialNumber(dial: dial, onReset: reset)
         }
         .disabled(looks.laid?.isMixable != true)
         .lineLimit(1)
