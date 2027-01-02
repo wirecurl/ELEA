@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -37,6 +38,23 @@ class SearchTest {
         val ids =
             database.look { it.query("SELECT key, id FROM assets") { row -> row.getLong(0) to row.getText(1) } }.toMap()
         return (0 until timeline.size).map { ids.getValue(timeline.key(it)) }
+    }
+
+    @Test
+    fun `a search without its filters keeps its text`() {
+        val query = SearchQuery("dog")
+        assertFalse(query.isFiltered)
+        for (filtered in listOf(
+            query.copy(scope = Scope.SHARED),
+            query.copy(kind = Kind.VIDEO),
+            query.copy(favourites = true),
+            query.copy(archived = true),
+            query.copy(subject = Subject(place = 7)),
+            query.copy(to = LocalDate.of(2024, 5, 1)),
+        )) {
+            assertTrue("$filtered", filtered.isFiltered)
+            assertEquals(query, filtered.unfiltered)
+        }
     }
 
     @Test

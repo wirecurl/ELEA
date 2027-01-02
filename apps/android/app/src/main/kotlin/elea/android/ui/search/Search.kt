@@ -98,7 +98,7 @@ internal class Search(
     override fun onUnused() = work.cancel()
 }
 
-private val SearchQuery.asksNothing: Boolean get() = text.isBlank() && this == SearchQuery(text)
+private val SearchQuery.asksNothing: Boolean get() = text.isBlank() && !isFiltered
 
 @Composable
 internal fun rememberSearch(library: Library): Search {

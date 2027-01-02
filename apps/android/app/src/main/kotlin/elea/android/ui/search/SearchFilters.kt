@@ -155,9 +155,9 @@ internal fun SearchFilters(
                 asks = Asks.LABELS
             }
         }
-        if (query != SearchQuery(query.text)) {
+        if (query.isFiltered) {
             IconAction(R.drawable.lucide_x, stringResource(R.string.search_clear_filters)) {
-                onChange(SearchQuery(query.text))
+                onChange(query.unfiltered)
             }
         }
     }

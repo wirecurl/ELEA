@@ -192,7 +192,7 @@ internal fun SearchTab(
         instead =
             standIn?.let { it ->
                 { covered ->
-                    Instead(it, search, state.empty, covered, onSearch = submit)
+                    Instead(it, search, state.empty, covered, onSearch = submit, onFilter = filter)
                 }
             },
         notice =
@@ -226,6 +226,7 @@ private fun Instead(
     scroll: ScrollState,
     contentPadding: PaddingValues,
     onSearch: (String) -> Unit,
+    onFilter: (SearchQuery) -> Unit,
 ) {
     @Composable
     fun Say(
@@ -263,7 +264,13 @@ private fun Instead(
         StandIn.NOTHING -> {
             val isByText = search.query.text.isNotBlank()
             val text = if (isByText) R.string.search_empty_text else R.string.search_empty_filters
-            Say(R.drawable.lucide_search_x, R.string.search_empty_title, text)
+            Say(R.drawable.lucide_search_x, R.string.search_empty_title, text) {
+                if (search.query.isFiltered) {
+                    OutlinedButton({ onFilter(search.query.unfiltered) }) {
+                        Text(stringResource(R.string.search_clear_filters))
+                    }
+                }
+            }
         }
     }
 }

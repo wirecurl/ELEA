@@ -39,6 +39,11 @@ public data class SearchQuery(
     val from: LocalDate? = null,
     val to: LocalDate? = null,
 ) {
+    /** The same text in all there is. */
+    val unfiltered: SearchQuery get() = SearchQuery(text)
+
+    val isFiltered: Boolean get() = this != unfiltered
+
     /** The view whose assets the results are. */
     val view: TimelineView
         get() =
