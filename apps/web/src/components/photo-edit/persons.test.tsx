@@ -33,6 +33,8 @@ const three = [anyone, another, third]
 const of = ({ map }: PhotoPerson): Mask => ({ subject: { map, kind: 'person' } })
 
 const server = (extra: object = {}) => ({
+  // The editor looks for a sky by itself.
+  'POST /api/assets/a/subject?kind=sky': () => json(200, { map: null }),
   'GET /api/server': () =>
     json(200, {
       version: '1.0.0',

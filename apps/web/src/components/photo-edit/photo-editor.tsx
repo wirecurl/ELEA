@@ -92,11 +92,13 @@ import { EditHistory } from './edit-history'
 import { type CanvasKeys, EditorCanvas } from './editor-canvas'
 import { EDITOR_KEYS, editorShortcuts } from './editor-shortcuts'
 import { Histogram } from './histogram'
+import { type Improved, ImprovementChips, SkyHint } from './improvement-chips'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
 import { MaskControls } from './mask-controls'
 import type { Offers } from './mask-list'
 import { RetouchControls } from './retouch-controls'
+import { SkyControls } from './sky-controls'
 import { useAim } from './use-aim'
 import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
@@ -112,6 +114,7 @@ import { usePicker } from './use-picker'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSensorLight } from './use-sensor-light'
+import { useSky } from './use-sky'
 import { useSpots } from './use-spots'
 import { useSubject } from './use-subject'
 import { useWidePreview } from './use-wide-preview'
@@ -188,6 +191,7 @@ function Editor({
   const [preview, setPreview] = useState<Preview | 'failed'>()
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('looks')
+  const [asked, setImproved] = useState<Improved>('photo')
   // Whether a tap is for a red eye instead of a spot.
   const [isOnEyes, setIsOnEyes] = useState(false)
   const [compares, setComparing] = useState(false)
@@ -353,9 +357,17 @@ function Editor({
     onEyes: (next) => change((held) => ({ ...held, eyes: next })),
     onSettle: settle,
   })
-  const subject = useSubject(assetId, tool)
-  const persons = usePersons(assetId, subject, draft, size)
   const { subjects = false, sky = false, persons: findsPersons = false, editing = 0 } = server.data ?? {}
+  const hasSkies = editing >= MASK_SKY
+  const skyTool = useSky({
+    assetId,
+    version: ready && shownResource(ready.asset)?.id,
+    source,
+    masks: tool.masks,
+    isOn: hasSkies && sky,
+  })
+  const subject = useSubject(assetId, tool, skyTool.subject)
+  const persons = usePersons(assetId, subject, draft, size)
   const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
   const offerOf = (kind: SubjectKind, isFound: boolean, tells: boolean) =>
     isFound || (kind !== 'person' && subjectOfKind(tool.masks, kind)) ? 'found' : tells ? 'off' : undefined
@@ -365,6 +377,8 @@ function Editor({
     sky: editing >= MASK_SKY ? offerOf('sky', sky, isAdmin && subjects) : undefined,
     person: editing >= MASK_PERSONS ? offerOf('person', findsPersons, isAdmin && subjects) : undefined,
   }
+  const improvesSky = hasSkies && skyTool.isOffered
+  const improved = improvesSky ? asked : 'photo'
   const hush = () => {
     spots.hush()
     eyes.hush()
@@ -812,15 +826,44 @@ function Editor({
               />
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>
-              <LookControls
-                assetId={assetId}
-                source={source}
-                edit={settings && { ...settings, raw }}
-                style={draft?.style}
-                disabled={disabled}
-                onChange={lay}
-                onSettle={settle}
-              />
+              {improvesSky && (
+                <ImprovementChips
+                  improved={improved}
+                  sky={skyTool.sky}
+                  onChoose={(next) => {
+                    setImproved(next)
+                    if (next === 'sky') skyTool.retry()
+                  }}
+                />
+              )}
+              {improved === 'sky' ? (
+                <SkyControls
+                  tool={skyTool}
+                  source={source}
+                  edit={settings && { ...settings, raw }}
+                  process={draft && processOf(draft, newestProcess(editing))}
+                  disabled={disabled}
+                  onChange={(next, subject) => change((held) => ({ ...held, raw, masks: next }), subject)}
+                  onSettle={settle}
+                  onAdjust={(mask) => {
+                    tool.choose(mask)
+                    show('masks')
+                    ref.current?.focus()
+                  }}
+                  onGone={() => ref.current?.focus()}
+                />
+              ) : (
+                <LookControls
+                  assetId={assetId}
+                  source={source}
+                  edit={settings && { ...settings, raw }}
+                  style={draft?.style}
+                  disabled={disabled}
+                  hint={hasSkies && isAdmin && !improvesSky && <SkyHint isOff={!subjects} />}
+                  onChange={lay}
+                  onSettle={settle}
+                />
+              )}
             </TabsContent>
           </Tabs>
         </div>

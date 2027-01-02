@@ -22,6 +22,8 @@ import {
   UNEDITED,
 } from './photo-edit'
 import { formatDateTime } from './format'
+import { IMPROVEMENT_NAMES } from './improvement-words'
+import { improvementIn, type Laying } from './improvements'
 import { kindOf, MASK_NAMES, maskName } from './mask-names'
 import { type Joining, joiningOf, MASK_AMOUNTS, sameMasks } from './masks'
 import { NO_EYES, sameEyes } from './retouch/eyes'
@@ -155,8 +157,24 @@ function colourWords(before: EditState, after: EditState): string[] {
   ]
 }
 
+/** What changed about an improvement of the sky, unless other masks changed as well. */
+function improvementWords(before: PhotoEdit, after: PhotoEdit): string[] | undefined {
+  const [was, is] = [before, after].map(({ masks = [], raw }) => {
+    const laid = improvementIn(masks, raw)
+    return { laid, others: masks.filter((_, index) => !laid?.masks.includes(index)) }
+  })
+  if ((!was.laid && !is.laid) || !sameMasks(was.others, is.others)) return undefined
+  const nameOf = ({ improvement }: Laying) => m.history_sky({ name: IMPROVEMENT_NAMES[improvement]() })
+  if (!is.laid) return was.laid && [m.history_mask_removed({ name: nameOf(was.laid) })]
+  const { improvement, strength } = is.laid
+  if (was.laid?.improvement === improvement && was.laid.strength === strength) return undefined
+  return [`${nameOf(is.laid)}, ${m.history_strength({ strength: plain(strength) })}`]
+}
+
 /** What changed about the masks of a photo. */
 function maskWords(before: PhotoEdit, after: PhotoEdit): string[] {
+  const improvement = improvementWords(before, after)
+  if (improvement) return improvement
   const [old, next] = [before.masks ?? [], after.masks ?? []]
   if (next.length > old.length) {
     return next.slice(old.length).map((_, index) => m.history_mask_added({ name: maskName(next, old.length + index) }))

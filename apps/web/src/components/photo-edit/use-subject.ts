@@ -68,18 +68,23 @@ const NONE: Record<SubjectKind, () => string> = {
   person: m.edit_persons_none,
 }
 
-function noticeOf(error: unknown, wanted: Search): SubjectNotice {
-  const isOneOf = (codes: string[]) => codes.some((code) => isApiError(error, code))
-  const mayPass = isOneOf(PASSING) || (isTransient(error) && !isOneOf(LASTING))
-  const own = isApiError(error) ? ERRORS[wanted.kind]?.[error.code] : undefined
-  return { words: own?.() ?? errorMessage(error), again: mayPass ? wanted : undefined }
+const isOneOf = (error: unknown, codes: string[]) => codes.some((code) => isApiError(error, code))
+
+/** Why a search came to nothing, and whether another one may not. */
+export function problemOf(error: unknown, kind: SubjectKind): { words: string; mayPass: boolean } {
+  const own = isApiError(error) ? ERRORS[kind]?.[error.code] : undefined
+  const mayPass = isOneOf(error, PASSING) || (isTransient(error) && !isOneOf(error, LASTING))
+  return { words: own?.() ?? errorMessage(error), mayPass }
 }
+
+/** Whether what the server is known to find has changed. */
+export const isGone = (error: unknown): boolean => isOneOf(error, GONE)
 
 /**
  * Finds the subject of a photo, its sky or one of its persons and makes it a mask, or a further shape of the chosen
- * one.
+ * one. `sky` is that of the photo if it was found already.
  */
-export function useSubject(assetId: string, tool: MaskTool) {
+export function useSubject(assetId: string, tool: MaskTool, sky: MaskSubject | undefined) {
   const queryClient = useQueryClient()
   const { mutateAsync: find } = useMutation({
     mutationFn: async ({ kind, signal }: { kind: SubjectKind; signal: AbortSignal }) =>
@@ -124,7 +129,7 @@ export function useSubject(assetId: string, tool: MaskTool) {
     // Which one is for the user to say.
     if (kind === 'person') return undefined
     const own = ownOf(joining !== undefined)
-    return own && isOf(own, kind) ? own : subjectOfKind(tool.masks, kind)
+    return own && isOf(own, kind) ? own : (subjectOfKind(tool.masks, kind) ?? (kind === 'sky' ? sky : undefined))
   }
   const subjects = subjectsOf(tool.masks)
   const isFull = subjects.length >= MAX_SUBJECTS
@@ -156,9 +161,9 @@ export function useSubject(assetId: string, tool: MaskTool) {
   })
   const fail = useEffectEvent((wanted: Search, error: unknown) => {
     setSearch(undefined)
-    setNotice(noticeOf(error, wanted))
-    if (GONE.some((code) => isApiError(error, code)))
-      void queryClient.invalidateQueries({ queryKey: serverInfoQuery.queryKey })
+    const { words, mayPass } = problemOf(error, wanted.kind)
+    setNotice({ words, again: mayPass ? wanted : undefined })
+    if (isGone(error)) void queryClient.invalidateQueries({ queryKey: serverInfoQuery.queryKey })
   })
   useEffect(() => {
     if (!search) return

@@ -23,7 +23,7 @@ test('a change to one client checks that alone', () => {
 test('a change to a crate checks it and all that is built on it', () => {
   assert.deepEqual(touched('crates/ios/src/lib.rs'), { parts: ['rules', 'rust', 'ios'], crates: ['elea-ios'] })
   const editing = touched('crates/editing/src/lib.rs')
-  assert.deepEqual(editing.parts, ['rules', 'rust', 'desktop', 'android', 'ios'])
+  assert.deepEqual(editing.parts, PARTS)
   for (const name of ['elea-editing', 'elea-library', 'elea-android', 'elea-bridge', 'elea-ios']) {
     assert.ok(editing.crates.includes(name), name)
   }

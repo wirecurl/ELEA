@@ -26,7 +26,7 @@ export const TESTED_WITH = {
 }
 
 /** What a client reads beside the crate it is built on. */
-export const READ_BY = { 'elea-code-text': ['web'] }
+export const READ_BY = { 'elea-code-text': ['web'], 'elea-editing': ['web'] }
 
 /** What is touched by a path outside of `crates`, the first that fits. Everything by one that none fits. */
 export const PATHS = [

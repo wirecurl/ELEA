@@ -5,6 +5,7 @@ import { overwriteGetLocale } from '@/paraglide/runtime'
 
 import { resultOf, withOwnChange } from './edit-style'
 import { changeWords, versionsOf } from './edit-words'
+import { type Laying, withImprovement } from './improvements'
 import {
   draftOf,
   type EditState,
@@ -44,6 +45,24 @@ describe('what an edit changed', () => {
     overwriteGetLocale(() => 'de')
     expect(words(UNEDITED, adjusted({ exposure: -1.25 }))).toBe('Belichtung -1,25')
     expect(words(UNEDITED, adjusted({ dehaze: 40 }))).toBe('Dunst entfernen +40')
+  })
+
+  it('names an improvement of the sky instead of all its masks do', () => {
+    const line: Mask = { gradient: { from: [0.5, 0.1], to: [0.5, 0.4] }, adjustments: { contrast: 20 } }
+    const improved = (next: Laying | undefined, masks: Mask[] = [line]): PhotoEdit => {
+      const made = withImprovement(masks, next, { map: '5b'.repeat(32), kind: 'sky' }, undefined)
+      return { ...UNEDITED, masks: typeof made === 'string' ? [] : made }
+    }
+    const [none, evening] = [improved(undefined), improved({ improvement: 'evening', strength: 60 })]
+    expect(words(none, evening)).toBe('Sky: Evening light, 60 %')
+    expect(words(evening, improved({ improvement: 'evening', strength: 35 }))).toBe('Sky: Evening light, 35 %')
+    expect(words(evening, improved({ improvement: 'bluer', strength: 90 }))).toBe('Sky: Bluer, 90 %')
+    expect(words(evening, none)).toBe('Sky: Evening light removed')
+    // What is done by hand is told as what it is.
+    const [first, ...others] = evening.masks ?? []
+    const moved = { ...evening, masks: [{ ...first, adjustments: { contrast: 30 } }, ...others] }
+    expect(words(evening, moved)).toBe('Gradient 1: Contrast +30')
+    expect(words(evening, { ...evening, masks: [first, others[0]] })).toBe('Everything but the sky 1 removed')
   })
 
   it('names looks, how strong they are, and that one is gone', () => {

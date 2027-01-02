@@ -1,20 +1,17 @@
-import { Radio } from '@base-ui/react/radio'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { WandSparklesIcon } from 'lucide-react'
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { toast } from 'sonner'
 
 import { LoadError } from '@/components/load-error'
 import { ActionButton } from '@/components/selection/action-button'
 import { RadioGroup } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { styled } from '@/lib/adjustments'
 import { presetsQuery } from '@/lib/api/endpoints'
 import { laid } from '@/lib/base'
-import type { Adjustments, EditStyle, PhotoEdit, Preset } from '@/lib/api/schema.gen'
+import type { EditStyle, PhotoEdit, Preset } from '@/lib/api/schema.gen'
 import { laidExactlyOn, laidOn, ownOf, styleIn } from '@/lib/edit-style'
 import { UNEDITED } from '@/lib/photo-edit'
 import { agreed } from '@/lib/process'
@@ -27,12 +24,14 @@ import {
   notesOf,
   presetsIn,
   type Style,
+  styleName,
   styleOf,
 } from '@/lib/presets'
 import { m } from '@/paraglide/messages'
 
 import { ChosenStyle } from './chosen-style'
-import { EditPreview } from './edit-preview'
+import { EditTile } from './edit-tile'
+import { endOfRow, LAYOUTS, useTilesInView } from './tile-layout'
 import { type FittingProblem, useFittedStyles } from './use-fitted-styles'
 import type { PreviewSource } from './use-preview-source'
 
@@ -54,24 +53,6 @@ const PROBLEMS: Record<FittingProblem, () => string> = {
   failed: m.edit_looks_not_fitted,
 }
 
-const LAYOUTS = {
-  /** A strip where there is little room, with a place below it for what is chosen, so that the photo above stays put. */
-  panel: {
-    grid: 'flex flex-col gap-3 p-1 max-lg:min-h-57 lg:grid lg:grid-cols-3 lg:gap-x-2.5',
-    tiles:
-      'gap-2.5 max-lg:-m-1 max-lg:auto-cols-[5rem] max-lg:grid-flow-col max-lg:overflow-x-auto max-lg:p-1 max-lg:pb-3 lg:contents',
-    chosen: 'lg:order-(--after-3) lg:col-span-full',
-  },
-  dialog: {
-    grid: 'grid grid-cols-3 gap-x-2.5 gap-y-3 p-1 sm:grid-cols-5',
-    tiles: 'contents',
-    chosen: 'order-(--after-3) col-span-full sm:order-(--after-5)',
-  },
-} as const
-
-/** The place of the last tile in the row of the one at `index`. What has the same place but comes later follows it. */
-const endOfRow = (index: number, columns: number) => (Math.floor(index / columns) + 1) * columns - 1
-
 /**
  * The correction, the built-in looks and the user's presets, each as a preview of the very photo with it, and how
  * strong the chosen one is. `onChange` gets what is then laid on the photo in the place of what was.
@@ -86,6 +67,7 @@ export function LookPicker({
   disabled,
   layout,
   action,
+  hint,
   onChange,
   onSettle,
 }: {
@@ -102,6 +84,8 @@ export function LookPicker({
   layout: keyof typeof LAYOUTS
   /** What else there is to do, at the end of the line of the collection. */
   action?: ReactNode
+  /** What else there is to know, as a paragraph. */
+  hint?: ReactNode
   /** With `subject` it is one change with those before it of the same subject. */
   onChange: (style: EditStyle | undefined, subject?: string) => void
   onSettle: () => void
@@ -179,15 +163,7 @@ export function LookPicker({
     return agreed({ ...edit, adjustments: styled(laid(edit?.raw, offered.settings), own) }, own.process).adjustments
   }
   const place = tiles.findIndex((offered) => offered !== undefined && offered.id === chosen?.id)
-  const strip = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    strip.current?.querySelector('[data-checked]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
-  }, [collection])
-  // Below a look at the bottom its strength would be out of sight.
-  const strength = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    strength.current?.scrollIntoView({ block: 'nearest' })
-  }, [chosen?.id])
+  const { strip, strength } = useTilesInView(collection, chosen?.id)
   const { grid, tiles: tilesLayout, chosen: chosenLayout } = LAYOUTS[layout]
 
   return (
@@ -232,24 +208,27 @@ export function LookPicker({
           disabled={disabled}
           className={tilesLayout}
         >
-          {tiles.map((offered, index) => (
-            <Tile
-              key={offered?.id ?? NONE}
-              value={offered?.id ?? NONE}
-              name={offered?.name ?? m.edit_look_none()}
-              order={index}
-              source={source}
-              edit={edit}
-              adjustments={shownOf(offered)}
-              waiting={offered !== undefined && offered.id === awaited}
-              disabled={offered?.id === auto.id && problem !== undefined && lay(auto) === undefined}
-            />
-          ))}
+          {tiles.map((offered, index) => {
+            const shown = shownOf(offered)
+            return (
+              <EditTile
+                key={offered?.id ?? NONE}
+                value={offered?.id ?? NONE}
+                name={offered?.name ?? m.edit_look_none()}
+                order={index}
+                source={source}
+                edit={shown && { ...(edit ?? UNEDITED), adjustments: shown }}
+                waiting={offered !== undefined && offered.id === awaited}
+                disabled={offered?.id === auto.id && problem !== undefined && lay(auto) === undefined}
+              />
+            )
+          })}
         </RadioGroup>
         {style && (
           <ChosenStyle
             ref={strength}
-            style={style}
+            name={styleName(style)}
+            strength={style.strength}
             notes={notesOf(chosen?.preset?.notes ?? [])}
             disabled={disabled}
             onStrength={(strength) => onChange({ ...style, strength }, 'strength')}
@@ -258,65 +237,17 @@ export function LookPicker({
             className={cn('flex flex-col gap-2 rounded-xl bg-muted/60 p-3 pt-2', chosenLayout)}
           />
         )}
+        <div
+          className={cn(
+            'order-last col-span-full flex flex-col gap-3 text-xs text-pretty text-muted-foreground empty:hidden',
+            // The strength takes their place where there is little room.
+            style && layout === 'panel' && 'max-lg:hidden',
+          )}
+        >
+          {query.isSuccess && presets.length === 0 && <p>{m.edit_looks_import_hint()}</p>}
+          {hint}
+        </div>
       </div>
-      {query.isSuccess && presets.length === 0 && (
-        <p className="text-xs text-pretty text-muted-foreground">{m.edit_looks_import_hint()}</p>
-      )}
     </div>
-  )
-}
-
-/** A look over the photo. Without `adjustments` it is not known yet what they become with it. */
-function Tile({
-  value,
-  name,
-  order,
-  source,
-  edit,
-  adjustments,
-  waiting,
-  disabled,
-}: {
-  value: string
-  name: string
-  order: number
-  source: PreviewSource | undefined
-  /** The crop and rotation. */
-  edit: PhotoEdit | undefined
-  adjustments: Adjustments | undefined
-  /** Whether it was chosen and is laid on as soon as it can be. */
-  waiting: boolean
-  disabled: boolean
-}) {
-  const picture = cn(
-    'aspect-square w-full rounded-lg ring-offset-2 ring-offset-background',
-    'group-focus-visible:ring-3 group-focus-visible:ring-ring/60 group-data-checked:ring-2 group-data-checked:ring-primary',
-  )
-  return (
-    <Radio.Root
-      value={value}
-      disabled={disabled}
-      style={{ order }}
-      className="group flex min-w-0 cursor-pointer flex-col gap-1.5 outline-none data-disabled:cursor-default data-disabled:opacity-50"
-    >
-      <span className="relative">
-        {adjustments ? (
-          <EditPreview source={source} edit={{ ...(edit ?? UNEDITED), adjustments }} className={picture} />
-        ) : (
-          <Skeleton className={picture} />
-        )}
-        {waiting && (
-          <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/50">
-            <Spinner aria-label={m.edit_look_fitting({ name })} />
-          </span>
-        )}
-      </span>
-      <span
-        title={name}
-        className="w-full truncate text-center text-xs text-muted-foreground group-data-checked:font-medium group-data-checked:text-foreground"
-      >
-        {name}
-      </span>
-    </Radio.Root>
   )
 }

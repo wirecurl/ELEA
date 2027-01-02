@@ -420,7 +420,7 @@ describe('the sky of a photo in the editor', () => {
     expect([says(editor, m.edit_sky_searching()), isSearching(editor)]).toEqual([true, false])
     await user.click(button(editor, m.edit_sky_cancel()))
     expect(says(editor, m.edit_sky_searching())).toBe(false)
-    await act(async () => answers.shift()?.(json(200, { map: skyMap })))
+    await act(async () => answers.forEach((answer) => answer(json(200, { map: skyMap }))))
     expect(names(editor)).toEqual([])
   })
 
@@ -455,7 +455,11 @@ describe('the sky of a photo in the editor', () => {
     ['nobody while the switch for both is off', { editing: 15, subjects: false, sky: false }, true, 'none'],
     ['everybody while it is found', { editing: 15, subjects: true, sky: true }, false, 'both'],
   ])('is shown to %s', async (_, info, isAdmin, shown) => {
-    api(withMasks(line), { ...server(info), 'GET /api/me': () => json(200, { ...me, isAdmin }) })
+    api(withMasks(line), {
+      ...server(info),
+      'GET /api/me': () => json(200, { ...me, isAdmin }),
+      [SEARCH_SKY]: () => json(200, { map: skyMap }),
+    })
     const { user } = renderApp('/photos/a')
     const editor = await openMasks(user)
     await openMenu(user, editor)
@@ -498,7 +502,7 @@ describe('the sky of a photo in the editor', () => {
     await user.click(button(editor, m.edit_undo()))
     await join(user, editor, m.edit_shape_add(), SKY)
     await user.click(button(editor, m.edit_redo()))
-    await act(async () => answers.shift()?.(json(200, { map: skyMap })))
+    await act(async () => answers.forEach((answer) => answer(json(200, { map: skyMap }))))
     expect(says(editor, m.edit_subject_other())).toBe(true)
     expect((await saved(user, editor, calls)).edit.masks?.[0]?.parts).toEqual([{ subject: { map } }])
   })

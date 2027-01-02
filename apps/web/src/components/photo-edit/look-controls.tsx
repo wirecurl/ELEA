@@ -13,7 +13,7 @@ import { SavePresetDialog } from './save-preset-dialog'
 export function LookControls(
   props: Pick<
     ComponentProps<typeof LookPicker>,
-    'assetId' | 'source' | 'edit' | 'style' | 'disabled' | 'onChange' | 'onSettle'
+    'assetId' | 'source' | 'edit' | 'style' | 'disabled' | 'hint' | 'onChange' | 'onSettle'
   >,
 ) {
   const [saving, setSaving] = useState(false)
