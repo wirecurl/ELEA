@@ -14,13 +14,13 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{ASSET, DEVICE, drawn, key_of, one_user, quarters, quit, sent, signed_in, stand_in};
 use super::testing::{
-    MemorySecrets, PASSWORD, TestServer, User, left_half, named, open, open_for, paths, upper_half, wait_for,
-    wait_until,
+    MemorySecrets, PASSWORD, TestServer, User, either_half, left_half, named, open, open_for, paths, upper_half,
+    wait_for, wait_until,
 };
 use crate::media::{MediaCache, MediaKind};
 use crate::{
-    Darkroom, EditStatus, ErrorKind, Event, ImageSize, Library, Paths, PersonsAnswer, Scope, Settings, Sought,
-    SubjectAnswer, SubjectSearch, Subjects, masks,
+    Darkroom, EditStatus, ErrorKind, Event, FoundPersons, ImageSize, Library, Paths, PersonsAnswer, Scope, Settings,
+    Sought, SubjectAnswer, SubjectSearch, Subjects, masks,
 };
 
 /// A mask around each of these.
@@ -361,14 +361,20 @@ fn persons_are_told_in_the_order_of_the_server_once_all_their_maps_are_here() {
     for (name, map) in names.iter().zip(maps) {
         home.give_map(name, png(map), 1);
     }
+    let together = named(&either_half());
+    home.give_map(&together, png(either_half()), 1);
     home.answer_persons(problem(404, "not_ready"), 1);
     let told = names.each_ref().map(|name| person(name));
     home.answer_persons(persons(&told), 1);
-    // A later server has a map of everyone together as well, which nothing here asks for.
-    let together = json!({ "persons": told, "everyone": "0c".repeat(32) });
-    home.answer_persons(ResponseTemplate::new(200).set_body_json(together), 1);
-    for searches in [2, 3] {
-        let Ok(PersonsAnswer::Found(found)) = home.find_persons() else { panic!("persons") };
+    // An earlier server says nothing of everyone together.
+    let all = json!({ "persons": told, "everyone": together });
+    home.answer_persons(ResponseTemplate::new(200).set_body_json(all), 1);
+    for (searches, map) in [(2, None), (3, Some(together))] {
+        let Ok(PersonsAnswer::Found(FoundPersons { persons: found, everyone })) = home.find_persons() else {
+            panic!("persons")
+        };
+        let everyone = everyone.map(|everyone| everyone.subject);
+        assert_eq!(everyone, map.map(|map| MaskSubject { map, kind: SubjectKind::Everyone }));
         let subjects: Vec<_> = found.iter().map(|person| person.found.subject.clone()).collect();
         assert_eq!(subjects, names.each_ref().map(|map| MaskSubject { map: map.clone(), kind: SubjectKind::Person }));
         assert_eq!(home.searches(), searches);
@@ -378,7 +384,9 @@ fn persons_are_told_in_the_order_of_the_server_once_all_their_maps_are_here() {
     }
 
     home.answer_persons(persons(&[]), 1);
-    assert!(matches!(home.find_persons(), Ok(PersonsAnswer::Found(found)) if found.is_empty()));
+    assert!(
+        matches!(home.find_persons(), Ok(PersonsAnswer::Found(found)) if found.persons.is_empty() && found.everyone.is_none())
+    );
 }
 
 #[test]
@@ -394,6 +402,10 @@ fn nobody_is_told_where_one_of_the_persons_cannot_be_shown() {
         (persons(&[beside]), ErrorKind::Other),
         (problem(503, "not_enough_memory"), ErrorKind::ServerMemoryLow),
         (problem(502, ""), ErrorKind::Offline),
+        (
+            ResponseTemplate::new(200).set_body_json(json!({ "persons": [person(&here)], "everyone": "../../me" })),
+            ErrorKind::Other,
+        ),
     ] {
         home.answer_persons(answer, 1);
         assert_eq!(home.find_persons().map(drop).expect_err("nobody").kind(), kind);

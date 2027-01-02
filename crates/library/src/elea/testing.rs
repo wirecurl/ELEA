@@ -854,6 +854,10 @@ pub(crate) fn upper_half() -> Vec<u8> {
     subject_map(|_, row| row < 24)
 }
 
+pub(crate) fn either_half() -> Vec<u8> {
+    subject_map(|column, row| column < 32 || row < 24)
+}
+
 fn subject_map(is_in: impl Fn(u32, u32) -> bool) -> Vec<u8> {
     let mut map = Vec::new();
     let mut encoder = png::Encoder::new(&mut map, 64, 48);

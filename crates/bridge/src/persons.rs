@@ -4,11 +4,12 @@
 use elea_library::masks::full_for_person;
 use elea_library::{FoundPerson, Mask, MaskSubject, Rect, Subject, SubjectKind, cut_out};
 
+use crate::improvements::Improvable;
 use crate::masks::tinted;
-use crate::{Editor, FoundSubject, at, empty_image, ffi, place};
+use crate::{Darkroom, Editor, FoundSubject, at, empty_image, ffi, place};
 
 #[derive(Default)]
-pub struct FoundPersons(pub(crate) Vec<FoundPerson>);
+pub struct FoundPersons(pub(crate) elea_library::FoundPersons);
 
 pub(crate) fn new_found_persons() -> Box<FoundPersons> {
     Box::default()
@@ -25,20 +26,50 @@ impl FoundPersons {
                 Rect { left, top, width: across, height: down },
             )
         };
-        self.0.extend(place.map(person));
+        self.0.persons.extend(place.map(person));
+    }
+
+    pub(crate) fn add_everyone(&mut self, map: &str, width: u32, height: u32, cells: Vec<u8>) {
+        let subject = MaskSubject { map: map.to_owned(), kind: SubjectKind::Everyone };
+        let place = Subject::new((width, height), cells);
+        self.0.everyone = place.map(|place| elea_library::FoundSubject::new(subject, place));
     }
 
     pub(crate) fn count(&self) -> usize {
-        self.0.len()
+        self.0.persons.len()
+    }
+
+    pub(crate) fn has_everyone(&self) -> bool {
+        self.0.everyone.is_some()
+    }
+
+    /// Everyone together first.
+    fn all(&self) -> impl Iterator<Item = &elea_library::FoundSubject> {
+        self.0.everyone.iter().chain(self.0.persons.iter().map(|person| &person.found))
+    }
+
+    /// As the editing crate wants them.
+    pub(crate) fn subjects(&self) -> Vec<MaskSubject> {
+        self.all().map(|found| found.subject.clone()).collect()
+    }
+
+    pub(crate) fn improvable(&self, place: u32) -> Box<Improvable> {
+        Box::new(Improvable(self.all().nth(at(place)).map(|found| found.subject.clone())))
     }
 
     pub(crate) fn subject_of(&self, index: u32) -> Box<FoundSubject> {
-        Box::new(FoundSubject(self.0.get(at(index)).map(|person| person.found.clone())))
+        Box::new(FoundSubject(self.0.persons.get(at(index)).map(|person| person.found.clone())))
     }
 
     pub(crate) fn tint(&self, index: u32, color: [u8; 4]) -> ffi::Image {
-        let Some(person) = self.0.get(at(index)) else { return empty_image() };
+        let Some(person) = self.0.persons.get(at(index)) else { return empty_image() };
         tinted(person.place().size(), person.place().cells(), color)
+    }
+}
+
+impl Darkroom {
+    pub(crate) fn learn_persons(&self, persons: &FoundPersons) {
+        persons.all().for_each(|found| found.teach(&self.0));
     }
 }
 
@@ -65,12 +96,12 @@ impl Editor {
                 y,
             }
         };
-        let mut all: Vec<_> = (0..).zip(&persons.0).map(placed).collect();
+        let mut all: Vec<_> = (0..).zip(&persons.0.persons).map(placed).collect();
         all.sort_by(|one, other| one.across.total_cmp(&other.across));
         all
     }
 
     pub(crate) fn person_at(&self, persons: &FoundPersons, x: f64, y: f64) -> i32 {
-        place(elea_library::person_at(&persons.0, &self.0, [x, y]))
+        place(elea_library::person_at(&persons.0.persons, &self.0, [x, y]))
     }
 }

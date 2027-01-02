@@ -1,11 +1,12 @@
 //! Improvements of the sky, or of the persons or the subject of a photo, in the editor.
 
-use elea_library::{Improved, Improvement, MaskSubject, Unsuited};
+use elea_library::{ForWhom, Improved, Improvement, MaskSubject, Somebody, SubjectKind, Unsuited};
 
 use crate::masks::subject_kind;
+use crate::persons::FoundPersons;
 use crate::{Darkroom, Editor, Stage, ffi, original_stage};
 
-pub struct Improvable(Option<MaskSubject>);
+pub struct Improvable(pub(crate) Option<MaskSubject>);
 
 impl From<ffi::Improved> for Improved {
     fn from(improved: ffi::Improved) -> Self {
@@ -66,6 +67,10 @@ pub(crate) fn improvements_of(improved: ffi::Improved) -> Vec<ffi::Improvement> 
     Improved::from(improved).improvements().map(ffi::Improvement::from).to_vec()
 }
 
+pub(crate) fn no_improvable() -> Box<Improvable> {
+    Box::new(Improvable(None))
+}
+
 impl Improvable {
     pub(crate) fn is_any(&self) -> bool {
         self.0.is_some()
@@ -73,6 +78,15 @@ impl Improvable {
 
     pub(crate) fn is_same(&self, other: &Self) -> bool {
         self.0 == other.0
+    }
+
+    pub(crate) fn is_of_persons(&self) -> bool {
+        let is_any = |kind| matches!(kind, SubjectKind::Person | SubjectKind::Everyone);
+        self.0.as_ref().is_some_and(|subject| is_any(subject.kind))
+    }
+
+    pub(crate) fn is_everyone(&self) -> bool {
+        self.0.as_ref().is_some_and(|subject| subject.kind == SubjectKind::Everyone)
     }
 }
 
@@ -91,6 +105,17 @@ impl Darkroom {
 impl Editor {
     pub(crate) fn improvable(&self, kind: ffi::SubjectKind) -> Box<Improvable> {
         Box::new(Improvable(self.subject(subject_kind(kind), None).cloned()))
+    }
+
+    pub(crate) fn for_whom(&self, persons: &FoundPersons, is_known: bool, held: &Improvable) -> ffi::ForWhom {
+        let all = persons.subjects();
+        let somebody = Somebody {
+            persons: is_known.then_some(&all),
+            held: held.0.as_ref(),
+            subject: self.subject(SubjectKind::Subject, None),
+        };
+        let ForWhom { subject, free, is_full } = self.0.for_whom(somebody);
+        ffi::ForWhom { subject: Box::new(Improvable(subject)), free, is_full }
     }
 
     pub(crate) fn improvement(&self, improved: ffi::Improved) -> ffi::LaidImprovement {

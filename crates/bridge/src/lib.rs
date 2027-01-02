@@ -13,7 +13,7 @@ use elea_library::{
 
 use criteria::{criteria_are_set, new_criteria};
 use eyes::{EyeAnswer, EyeTask, EyeTool, most_eyes, new_eye_tool};
-use improvements::{Improvable, improvements_of};
+use improvements::{Improvable, improvements_of, no_improvable};
 use masks::{
     MaskArea, Stroke, brush_radius, most_mask_shapes, most_masks, most_shapes, new_tolerance, number, subject_kind,
 };
@@ -1582,6 +1582,16 @@ mod ffi {
         subject: Box<Improvable>,
     }
 
+    /// Who or what gets the next one that is not for the sky.
+    struct ForWhom {
+        /// Nothing while that is not known, or when there is no room for anybody.
+        subject: Box<Improvable>,
+        /// Whether each of the persons can have it, in the order of `FoundPersons::improvable`.
+        free: Vec<bool>,
+        /// Whether masks that were made by hand are of as much as they can be.
+        is_full: bool,
+    }
+
     /// A photo with an improvement, which is meaningful unless it is `full`.
     struct ImprovedStage {
         full: MaskFull,
@@ -2727,6 +2737,13 @@ mod ffi {
         type Improvable;
         fn is_any(self: &Improvable) -> bool;
         fn is_same(self: &Improvable, other: &Improvable) -> bool;
+        fn is_of_persons(self: &Improvable) -> bool;
+        fn is_everyone(self: &Improvable) -> bool;
+        fn no_improvable() -> Box<Improvable>;
+        /// Everyone together is at 0 where they were found, and the persons follow in their order.
+        fn improvable(self: &FoundPersons, place: u32) -> Box<Improvable>;
+        /// Whom the next one is for: who has one, or else who was `held` last. `persons` count once they are known.
+        fn for_whom(self: &Editor, persons: &FoundPersons, is_known: bool, held: &Improvable) -> ForWhom;
         /// What masks may be of, as `has_subject` has it.
         fn improvable(self: &Editor, kind: SubjectKind) -> Box<Improvable>;
         /// In the order in which they are offered.
@@ -3038,7 +3055,11 @@ mod ffi {
         /// Somebody whose `map` is as that of `new_found_subject`, and what is around them in parts of the photo as its file
         /// is: left, top, width and height.
         fn add(self: &mut FoundPersons, map: &str, frame: [f64; 4], width: u32, height: u32, cells: Vec<u8>);
+        /// The same for a map of everyone together.
+        fn add_everyone(self: &mut FoundPersons, map: &str, width: u32, height: u32, cells: Vec<u8>);
+        /// How many persons there are, and whether there is a map of everyone beside them.
         fn count(self: &FoundPersons) -> usize;
+        fn has_everyone(self: &FoundPersons) -> bool;
         /// For a mask of them.
         fn subject_of(self: &FoundPersons, index: u32) -> Box<FoundSubject>;
         /// Where they are in the photo as its file is, in a colour that is red, green, blue and alpha; as `area`.
@@ -3050,6 +3071,7 @@ mod ffi {
         fn person_at(self: &Editor, persons: &FoundPersons, x: f64, y: f64) -> i32;
         /// Lets masks in this room of its photo and in those made of it be of this subject.
         fn learn_subject(self: &Darkroom, found: &FoundSubject);
+        fn learn_persons(self: &Darkroom, persons: &FoundPersons);
         /// Whether the masks that are of something found are drawn there as they were in this state of the photo.
         fn knows_subject_of(self: &Darkroom, stage: &Stage) -> bool;
         /// Makes them so with the maps of that. Blocks on the network without them.
@@ -4062,11 +4084,11 @@ impl Library {
     fn find_persons(&self, key: i64, search: &SubjectSearch) -> ffi::PersonsAnswer {
         use elea_library::PersonsAnswer;
         let (state, error, found) = match self.0.find_persons(key, &search.0) {
-            Ok(PersonsAnswer::Found(found)) => (ffi::SubjectState::Found, ffi::ErrorKind::None, found),
-            Ok(PersonsAnswer::Stopped) => (ffi::SubjectState::Stopped, ffi::ErrorKind::None, Vec::new()),
-            Err(error) => (ffi::SubjectState::Failed, error_kind(error.kind()), Vec::new()),
+            Ok(PersonsAnswer::Found(found)) => (ffi::SubjectState::Found, ffi::ErrorKind::None, FoundPersons(found)),
+            Ok(PersonsAnswer::Stopped) => (ffi::SubjectState::Stopped, ffi::ErrorKind::None, FoundPersons::default()),
+            Err(error) => (ffi::SubjectState::Failed, error_kind(error.kind()), FoundPersons::default()),
         };
-        ffi::PersonsAnswer { state, error, persons: Box::new(FoundPersons(found)) }
+        ffi::PersonsAnswer { state, error, persons: Box::new(found) }
     }
 
     fn learn_subject_of(&self, key: i64, room: &Darkroom, stage: &Stage) -> ffi::ErrorKind {

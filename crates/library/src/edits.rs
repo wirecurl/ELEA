@@ -32,7 +32,7 @@ pub use crate::store::{EditStatus, EditSummary};
 use crate::{Backend, Error, Library, MAX_COMMAND_ASSETS, Result, elea_id, lock};
 pub use full::FullSize;
 pub use light::LightBehind;
-pub use persons::{FoundPerson, PersonsAnswer, cut_out, person_at};
+pub use persons::{FoundPerson, FoundPersons, PersonsAnswer, cut_out, person_at};
 pub use styling::{Stylable, Styled, Styling};
 pub use subject::{FoundSubject, Sought, SubjectAnswer, SubjectSearch};
 

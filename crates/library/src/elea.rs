@@ -11,7 +11,7 @@ use elea_protocol::{
     ContributionRules, Copies, CopyProgress, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform,
     DeviceUse, ErrorBody, GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library,
     LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
-    PhotoPerson, PhotoPersons, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo,
+    PhotoPersons, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo,
     SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SubjectKind,
     SubjectMap, TimelineAsset, TimelineScope, TrimHistory, TrimHistoryEntry, UploadCheck, UploadCheckResult,
     UploadChecked,
@@ -614,9 +614,9 @@ impl Client {
     }
 
     /// Has the server tell the persons in a photo apart, which takes as long.
-    pub async fn find_persons(&self, asset: Uuid) -> Result<Vec<PhotoPerson>> {
+    pub async fn find_persons(&self, asset: Uuid) -> Result<PhotoPersons> {
         let request = self.request(Method::POST, &format!("assets/{asset}/persons"));
-        json(self.send(request).await?).await.map(|PhotoPersons { persons, .. }| persons)
+        json(self.send(request).await?).await
     }
 
     /// The map of a subject as PNG.

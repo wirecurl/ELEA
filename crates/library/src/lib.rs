@@ -64,8 +64,8 @@ pub use backup::{
 pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{
-    EditStatus, EditSummary, Edited, FoundPerson, FoundSubject, FullSize, LightBehind, Originals, PersonsAnswer,
-    Sought, Stylable, Styled, Styling, SubjectAnswer, SubjectSearch, WideRoom, cut_out, person_at,
+    EditStatus, EditSummary, Edited, FoundPerson, FoundPersons, FoundSubject, FullSize, LightBehind, Originals,
+    PersonsAnswer, Sought, Stylable, Styled, Styling, SubjectAnswer, SubjectSearch, WideRoom, cut_out, person_at,
 };
 pub use elea::browser::BrowserPages;
 pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
@@ -73,10 +73,10 @@ pub use elea_color::{Base, Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE
 pub use elea_detail::Amounts;
 pub use elea_editing::{
     Area, Channel, ColorPart, Colour, Darkroom, Development, Editor, EditorState, Excerpt, EyeAnswer, EyeMark,
-    EyeMarks, EyeNotice, EyeTask, EyeTool, Finish, Fitting, FittingProblem, Grip, Ground, Image, Improved, Improvement,
-    Levelling, MAX_EYES, MaskHold, Offer, Phrase, Preset, Ratio, Rect, Retouching, Section, SensorLight, Setting,
-    Settings, Sitting, SpotAnswer, SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Subjects, Tilt,
-    Under, Unpicked, Unsuited, Version, Words, history_of, masks, spot_shape, stroke,
+    EyeMarks, EyeNotice, EyeTask, EyeTool, Finish, Fitting, FittingProblem, ForWhom, Grip, Ground, Image, Improved,
+    Improvement, Levelling, MAX_EYES, MaskHold, Offer, Phrase, Preset, Ratio, Rect, Retouching, Section, SensorLight,
+    Setting, Settings, Sitting, Somebody, SpotAnswer, SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords,
+    Subjects, Tilt, Under, Unpicked, Unsuited, Version, Words, history_of, masks, spot_shape, stroke,
 };
 pub use elea_immich::{AddressProblem, AssetDetails, Location};
 pub use elea_protocol::{

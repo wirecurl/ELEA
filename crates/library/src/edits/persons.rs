@@ -3,7 +3,7 @@
 
 use elea_color::Subject;
 use elea_editing::{Editor, Rect};
-use elea_protocol::{MaskSubject, PhotoPerson, SubjectKind};
+use elea_protocol::{MaskSubject, PhotoPerson, PhotoPersons, SubjectKind};
 
 use super::subject::{FoundSubject, SubjectSearch};
 use crate::elea::Error as EleaError;
@@ -25,11 +25,20 @@ pub struct FoundPerson {
     middle: Option<[f64; 2]>,
 }
 
+/// The persons of a photo.
+#[derive(Debug, Default)]
+pub struct FoundPersons {
+    /// From left to right in the photo as its file is. Nobody where the photo has no clear one.
+    pub persons: Vec<FoundPerson>,
+    /// All of them together and whoever else is there. `None` without several of them, and from a server that does not
+    /// draw masks of that yet.
+    pub everyone: Option<FoundSubject>,
+}
+
 /// What came of [`Library::find_persons`].
 #[derive(Debug)]
 pub enum PersonsAnswer {
-    /// From left to right in the photo as its file is. Nobody where the photo has no clear one.
-    Found(Vec<FoundPerson>),
+    Found(FoundPersons),
     Stopped,
 }
 
@@ -101,7 +110,7 @@ impl Library {
         let session = self.live_session()?;
         let asset = elea_id(&photo.id)?;
         let answer = self.ask(&session, search, async |client| client.find_persons(asset).await)?;
-        let Some(persons) = answer else { return Ok(PersonsAnswer::Stopped) };
+        let Some(PhotoPersons { persons, everyone }) = answer else { return Ok(PersonsAnswer::Stopped) };
         let mut found = Vec::with_capacity(persons.len());
         for person in persons {
             let frame = frame_of(&person)?;
@@ -111,7 +120,17 @@ impl Library {
             };
             found.push(FoundPerson::new(subject, frame));
         }
-        Ok(PersonsAnswer::Found(found))
+        let everyone = match everyone {
+            Some(map) => {
+                let subject = MaskSubject { map, kind: SubjectKind::Everyone };
+                let Some(everyone) = self.found(&session, &photo, subject, search)? else {
+                    return Ok(PersonsAnswer::Stopped);
+                };
+                Some(everyone)
+            }
+            None => None,
+        };
+        Ok(PersonsAnswer::Found(FoundPersons { persons: found, everyone }))
     }
 }
 
