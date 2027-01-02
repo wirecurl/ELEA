@@ -953,8 +953,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   of a photo together are of two. Several masks may share a map. All apps offer it but the one for iOS, which leaves such
   an edit, or one of two maps, to the server.
 - **One person of several** is a subject as well, with `kind: "person"`. Two persons of a photo are two maps, so a mask
-  is of one of them, and what tells them apart is the map. Nothing says who it is. The web app and the Android app offer
-  it, the others leave such an edit to the server.
+  is of one of them, and what tells them apart is the map. Nothing says who it is. All apps offer it but the one for iOS,
+  which leaves such an edit to the server.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.

@@ -473,12 +473,17 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   over the picture in it. While it is there the photo follows these amounts once they rest, so that the workers have
   time for it. It shows no grain. When the full size cannot be had, it says so. The original shows noise and sharpness
   as in the file.
-- **Masks of the subject and the sky** (see [Concept](concept.md#masks)): "Subject" and "Background", "Sky" and
+- **Masks of the subject, the sky and persons** (see [Concept](concept.md#masks)): "Subject" and "Background", "Sky" and
   "Everything but the sky" stand under the same plus where the server said last that it finds them, or where a mask of
   the photo is of it already. Where it does not, only admins see them, with a hint where to turn that on. What a mask or
   the photo has no room for cannot be chosen, and the menu says why. While the server looks, the rest of the editor goes
   on; Escape ends the search, and so do undo, saving, another photo and removing the mask it was for. Taken from a mask
   or as what that is only within, there are only the subject and the sky themselves.
+  - **One person of several** is chosen as in the web app, from all the server finds: on the photo, or in the panel from
+    small pictures in place of the other controls. Who is under the pointer or has the focus shows on the photo. The arrow
+    keys go through them and Enter takes one. Escape and undo give up the choice or the search and do nothing else; the
+    history and another part of the editor give it up as well. A further shape of a mask that is of somebody already is
+    of the same person without asking.
   - **The maps** are kept with the pictures of the photo and are the ones of them that never make room for others, as an
     edit that is not on the server yet is drawn with them. The SHA-256 is checked whenever one is read. Without all that
     its masks name, the photo shows the last picture of the server, and the editor says what is missing instead of
