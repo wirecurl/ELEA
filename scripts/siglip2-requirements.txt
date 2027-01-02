@@ -7,5 +7,5 @@ onnxscript==0.7.2
 onnxruntime==1.32.0
 tokenizers==0.23.3
 numpy==2.5.5
-pillow==13.0.0
+pillow==13.1.0
 safetensors==0.8.0
