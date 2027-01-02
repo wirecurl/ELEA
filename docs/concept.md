@@ -990,6 +990,35 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   it can be changed without the models, and further ones take their map. A mask of the subject takes no shape of the
   sky, nor the other way round, and a photo no third map; the entry in the menu says why. Where only the models for the
   sky are missing, admins see where to download them.
+- **Improvements of the sky** are masks at a touch: "Bluer" deepens its blue and leaves clouds alone, "Dramatic" brings
+  its clouds out and leaves alone what was lost in white, and "Evening light" has all but its blue glow and some of that
+  fall on the rest of the photo. `improvements.json` in `crates/editing` holds the one or two masks of each at full
+  strength.
+  - **An edit does not say that it has one.** It is told by its masks, which have exactly the values of a recipe at a
+    strength from 1 to 100, in two decimals. So every app and server draws it as any other edit, and as soon as somebody
+    changes one of its masks by hand they are masks like all others. What a recipe does never changes once it is
+    released; a better one gets another name.
+  - **On the light of a sensor** the temperatures are laid on as those of looks are, so that a RAW is as warm as a JPEG.
+    When such an edit goes back to the picture of the camera, its temperatures are worked out anew. The improvement is
+    still told then, unless the photo has a temperature of its own: the picture stays the same, but the masks are only
+    masks.
+  - **What suits a sky** goes by its colours in the unedited photo: how light it is, how colourful, how much of it is
+    blue, warm or lost in white, and how far its lightness is from the even change of a clear one, which tells clouds.
+    None is offered for a white sky, for a dark one at night and for one that glows already, "Bluer" not without blue,
+    "Dramatic" not without clouds, "Evening light" not where all is blue or would turn green. The paler a sky, the
+    stronger "Bluer" begins, and the lighter, the stronger "Dramatic". The limits were set by looking at 178 skies, most
+    of them from the research set ADE20K, whose photos are not part of the repository.
+  - `improvement-cases.json` holds examples of laying them on, telling them and choosing among them for the web app,
+    which works out the same by itself.
+- **Improving the sky in the web app** has its place on the first page of the editor, where chips choose between the
+  whole photo with its looks and the sky. A tile replaces the one before, the same one again takes it away, and each tap
+  and each drag of the strength is one step to undo. The look and other masks stay, those of the sky as well. From there
+  one goes on with the masks themselves. What does not suit the sky is left out, with a sentence why; what a photo has
+  is always there.
+  - **The search begins by itself** once the editor shows the photo, for the sky alone, and nobody has to wait for it.
+    It is given up when the editor closes. What goes wrong is said only to those who choose the sky, which tries once
+    more. Masks of the sky that a photo has tell where it is without a search, and what was found serves new ones.
+  - Where the selection of subjects is off, admins see where to turn it on, and everyone else sees the looks alone.
 - **Persons in the web app** are two further entries of that plus, one person or everything but one. The server is asked
   for all of them at once, and then one is to be chosen: each is tinted on the photo with a letter, from left to right
   as it lies there, and the panel has a cut-out of each, of somebody tall the head and shoulders. A tap on either takes
@@ -2620,8 +2649,8 @@ Choices made when building stage 1, with the reason for each.
   the first. For another version of the model, run the script on its file as its docstring says, and put the sizes and
   hashes it prints and a new `id` into `crates/server/src/subjects/mod.rs`.
 - **Finding a subject:** `POST /api/assets/{id}/subject` looks at the 2048 px preview, always the unedited picture, when
-  an editor asks, never in the background. It answers with the name of a map, or `null` for a photo without a clear
-  subject: when less than 1 % of the photo belongs to it, or when the model is sure of less than 90 % of what it holds
+  an editor asks, never for a library on its own. It answers with the name of a map, or `null` for a photo without a
+  clear subject: when less than 1 % of the photo belongs to it, or when the model is sure of less than 90 % of what it holds
   possible, as in a landscape. In doubt there is a map, as whoever asks sees it and can take it back. Of 105 free photos
   83 got one, about four of them of something nobody would call the subject. Of the 22 others one clearly has a subject,
   the earth before black.
