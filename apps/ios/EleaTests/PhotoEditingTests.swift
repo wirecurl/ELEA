@@ -1,0 +1,106 @@
+import EleaEngine
+import Foundation
+import Testing
+
+@testable import Elea
+
+@MainActor
+struct PhotoEditingTests {
+    private func session(_ answers: FakeEngine.Answers) async -> (session: Session, engine: FakeEngine) {
+        let engine = FakeEngine(answers)
+        let session = Session(device: "") { engine.opened(for: $0) }
+        await session.start()
+        return (session, engine)
+    }
+
+    private func desk(_ editor: FakeEditor) async throws -> (desk: EditDesk, session: Session, engine: FakeEngine) {
+        let (session, engine) = await session(.init(account: FakeEngine.anna, openings: [1: .ready(editor: editor)]))
+        let editing = PhotoEditing(.sample(1), session: session, side: 2)
+        await editing.open()
+        guard case .ready(let desk) = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
+        return (desk, session, engine)
+    }
+
+    @Test func `says why a photo does not open, and opens it once it can`() async throws {
+        let (session, engine) = await session(.init(account: FakeEngine.anna, openings: [1: .locked(lock: .lookAway)]))
+        let editing = PhotoEditing(.sample(1), session: session, side: 2)
+        await editing.open()
+        guard case .locked(.lookAway) = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
+        engine.change { $0.openings = [:] }
+        await editing.open()
+        guard case .failed(.Unreachable) = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
+        engine.change { $0.openings = [1: .ready(editor: FakeEditor())] }
+        await editing.open()
+        guard case .ready(let desk) = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
+        await editing.open()
+        guard case .ready(let same) = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
+        #expect(same === desk, "what was changed is not lost")
+    }
+
+    @Test func `saves an edit, which can be taken back`() async throws {
+        let editor = FakeEditor()
+        let (desk, session, engine) = try await desk(editor)
+        editor.change { $0.problem = .InTrash }
+        #expect(await !desk.save())
+        #expect(desk.problem == .InTrash && !desk.isSaving && session.notices.current == nil)
+        editor.change { $0.problem = nil }
+        desk.undo()
+        #expect(desk.problem == nil, "it goes with the next change")
+        #expect(await desk.save())
+        #expect(editor.now.saves == 1 && session.notices.current?.text == String(localized: .editSaved))
+        await session.notices.undo()
+        #expect(engine.now.undone == ["the edit"])
+    }
+
+    @Test func `compares only what has light and colour`() async throws {
+        let editor = FakeEditor()
+        editor.change { $0.state.hasColour = true }
+        let (desk, _, _) = try await desk(editor)
+        desk.preview.isPlain = true
+        desk.redo()
+        #expect(desk.preview.isPlain)
+        editor.change { $0.state.hasColour = false }
+        desk.reset()
+        #expect(!desk.preview.isPlain)
+    }
+
+    @Test func `keeps light and colour as a preset`() async throws {
+        let editor = FakeEditor()
+        let (desk, session, _) = try await desk(editor)
+        try await desk.createPreset("Evening", in: "Film", isWhole: false)
+        #expect(editor.now.presets == ["Evening, Film, without exposure"])
+        #expect(session.notices.current?.text == String(localized: .presetSaved("Evening")))
+        editor.change { $0.problem = .TooManyPresets }
+        await #expect(throws: Problem.TooManyPresets) { try await desk.createPreset("Night", in: nil, isWhole: true) }
+    }
+
+    @Test func `lets go of the photo once it is closed`() async throws {
+        weak var preview: EditPreview?
+        weak var looks: Looks?
+        weak var left: FakeEditor?
+        try await {
+            let editor = FakeEditor()
+            let (desk, _, engine) = try await desk(editor)
+            (preview, looks, left) = (desk.preview, desk.looks, editor)
+            desk.preview.stage = PixelSize(width: 40, height: 30)
+            desk.looks.want("golden")
+            try await Task.sleep(for: .milliseconds(200))
+            desk.close()
+            engine.change { $0.openings = [:] }
+        }()
+        for _ in 0..<200 where preview != nil || looks != nil || left != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(preview == nil && looks == nil && left == nil)
+    }
+
+    @Test func `goes back to the original, which can be taken back as well`() async throws {
+        let (session, engine) = await session(.init(account: FakeEngine.anna, photos: [.sample(1)], edits: [1: .ready]))
+        let model = try #require(ViewerModel(key: 1, of: session.library, session: session))
+        await model.readEdit()
+        #expect(model.isEdited && model.canEdit)
+        try await session.resetEdits(of: [1])
+        await model.readEdit()
+        #expect(!model.isEdited && session.notices.current?.text == String(localized: .editResetDone))
+        await session.notices.undo()
+        #expect(engine.now.undone.count == 1)
+    }
+}

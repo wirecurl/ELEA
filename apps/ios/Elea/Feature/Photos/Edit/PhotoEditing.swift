@@ -1,0 +1,118 @@
+import EleaEngine
+import Foundation
+import Observation
+
+/// A photo that somebody wants to edit.
+@Observable
+final class PhotoEditing {
+    enum State {
+        case opening
+        case ready(EditDesk)
+        /// It shows as the server draws it.
+        case locked(EditLock)
+        case failed(Problem)
+        /// There is no graphics chip to draw with.
+        case undrawn
+    }
+
+    private(set) var state = State.opening
+
+    @ObservationIgnored let photo: Photo
+    @ObservationIgnored let session: Session
+    /// Pixels along each side of the picture of a look.
+    @ObservationIgnored private let side: UInt32
+
+    init(_ photo: Photo, session: Session, side: UInt32) {
+        self.photo = photo
+        self.session = session
+        self.side = side
+    }
+
+    func open() async {
+        if case .ready = state { return }
+        state = .opening
+        do throws(Problem) {
+            switch try await session.openEditor(of: photo.key) {
+            case .locked(let lock): state = .locked(lock)
+            case .ready(let editor):
+                guard let developer = try? Developer.shared else { return state = .undrawn }
+                state = .ready(EditDesk(editor, session: session, developer: developer, side: side))
+            }
+        } catch {
+            state = .failed(error)
+        }
+    }
+
+    func close() {
+        if case .ready(let desk) = state { desk.close() }
+    }
+}
+
+/// What a photo is edited with.
+@Observable
+final class EditDesk {
+    let preview: EditPreview
+    let looks: Looks
+    private(set) var state: EditState
+    private(set) var isSaving = false
+    /// Why the edit was not saved.
+    private(set) var problem: Problem?
+
+    @ObservationIgnored let session: Session
+    @ObservationIgnored private let editor: PhotoEditor
+
+    init(_ editor: PhotoEditor, session: Session, developer: Developer, side: UInt32) {
+        self.editor = editor
+        self.session = session
+        state = editor.state()
+        preview = EditPreview(of: editor, by: developer)
+        looks = Looks(for: editor, session: session, side: side)
+        looks.onChange = { [weak self] in self?.changed() }
+    }
+
+    func undo() { step { $0.undo() } }
+    func redo() { step { $0.redo() } }
+    /// Shows the photo as its file is. Like any other step it can be undone, and counts once it is saved.
+    func reset() { step { $0.reset() } }
+
+    private func step(_ act: (PhotoEditor) -> Void) {
+        act(editor)
+        changed()
+        looks.followEdit()
+    }
+
+    private func changed() {
+        problem = nil
+        state = editor.state()
+        // What is compared is what was there before.
+        if !state.hasColour { preview.isPlain = false }
+        preview.changed()
+    }
+
+    /// Returns whether it is saved.
+    func save() async -> Bool {
+        guard !isSaving else { return false }
+        isSaving = true
+        defer { isSaving = false }
+        do throws(Problem) {
+            try await session.save(editor)
+            return true
+        } catch {
+            problem = error
+            return false
+        }
+    }
+
+    var hasMoreThanExposure: Bool { editor.hasMoreThanExposure() }
+
+    func createPreset(_ name: String, in group: String?, isWhole: Bool) async throws(Problem) {
+        let editor = editor
+        try await blocking { try editor.createPreset(name: name, group: group, isWhole: isWhole) }
+        session.notices.tell(String(localized: .presetSaved(name)))
+    }
+
+    func close() {
+        preview.close()
+        looks.close()
+    }
+}

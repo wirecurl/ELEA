@@ -20,6 +20,8 @@ final class Session {
     let library = LibraryState()
     let notices = Notices()
     let recentSearches: RecentSearches
+    /// Counts how often the presets of the person were others than before.
+    private(set) var presetChanges = 0
     @ObservationIgnored private(set) lazy var albums = Albums { [weak self] in self?.engine }
     @ObservationIgnored private(set) lazy var people = People { [weak self] in self?.engine }
 
@@ -136,8 +138,7 @@ final class Session {
             search?.refreshEnded()
             if !library.isComplete { Task { await timeline.again() } }
         case .refreshFailed(let problem): library.refreshEnded(problem: problem)
-        // Nothing shows them yet.
-        case .presetsChanged: break
+        case .presetsChanged: presetChanges += 1
         }
     }
 

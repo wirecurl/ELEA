@@ -25,6 +25,8 @@ final class ViewerModel {
     var shownPerson: String?
     /// Nothing is left to show.
     private(set) var isOver = false
+    /// The photo does not show as its file is.
+    private(set) var isEdited = false
 
     @ObservationIgnored let session: Session
     @ObservationIgnored let dealings: PeopleDealings
@@ -184,6 +186,15 @@ final class ViewerModel {
     func trash() async {
         let key = photo.key
         await change { () throws(Problem) in try await self.session.trash([key]) }
+    }
+
+    /// There is nothing to edit of what an album alone shows, and a video is not edited here.
+    var canEdit: Bool { !photo.isVideo && !photo.isAlbumOnly }
+
+    func readEdit() async {
+        let key = photo.key
+        let status = try? await session.editStatus(of: key)
+        if key == photo.key { isEdited = status.map { $0 != EditStatus.none } ?? false }
     }
 
     /// The album the photo is shown in, if any.
