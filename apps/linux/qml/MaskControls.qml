@@ -233,8 +233,6 @@ ColumnLayout {
         onTriggered: root.tool.joining = joiningItem.facts.value
     }
 
-    x: moreButton.width - width
-    y: moreButton.height + 6
     // Whether a mask is left in a range or in everything but that.
     component Sides: Flow {
         id: sides
@@ -527,6 +525,8 @@ ColumnLayout {
             AppMenu {
                 id: maskMenu
                 objectName: "maskMenu"
+                x: moreButton.width - width
+                y: moreButton.height + 6
 
                 // Whether it is about a shape as well, and about one that joins others.
                 readonly property bool ofShape: root.several && !root.tool.beginsShape

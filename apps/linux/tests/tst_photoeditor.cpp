@@ -889,6 +889,22 @@ private slots:
         QCOMPARE(titles().at(titles().size() - 3), u"Gradient 1: Circle subtracted"_s);
     }
 
+    void theMenuOfAMaskOpensBelowItsButton()
+    {
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Circle);
+        settleLayout();
+        click("maskMore");
+        const auto *menu = m_view->findChild<QObject *>(u"maskMenu"_s);
+        QVERIFY(menu);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        const QQuickItem *button = part("maskMore");
+        const auto side = [menu](const char *name) { return menu->property(name).toReal(); };
+        QCOMPARE(side("y"), button->height() + 6);
+        QCOMPARE(side("x") + side("width"), button->width());
+    }
+
     void aMaskIsOfTheSubjectOnceThatIsFound()
     {
         const HeldWorkers held(m_library->subjectWorker());
