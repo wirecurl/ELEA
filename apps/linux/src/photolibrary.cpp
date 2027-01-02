@@ -627,19 +627,33 @@ PhotoLibrary::ExportControl PhotoLibrary::exportOriginal(
     return control;
 }
 
-PhotoLibrary::SubjectSearch PhotoLibrary::findSubject(qint64 key, elea::bridge::SubjectKind kind,
-                                                      std::function<void(const SubjectAnswer &)> done)
+PhotoLibrary::SubjectSearch PhotoLibrary::search(Ask ask)
 {
     const auto search =
         std::make_shared<const rust::Box<elea::bridge::SubjectSearch>>(elea::bridge::new_subject_search());
     std::erase_if(m_searches, [](const auto &ended) { return ended.expired(); });
     m_searches.push_back(search);
-    m_subjectWorker.start([this, key, kind, search, done = std::move(done)] {
-        const auto answer =
-            std::make_shared<const elea::bridge::SubjectAnswer>(m_bridge->find_subject(key, kind, **search));
-        QMetaObject::invokeMethod(this, [answer, done] { done(answer); }, Qt::QueuedConnection);
+    m_subjectWorker.start([this, search, ask = std::move(ask)] {
+        QMetaObject::invokeMethod(this, ask(**search), Qt::QueuedConnection);
     });
     return search;
+}
+
+PhotoLibrary::SubjectSearch PhotoLibrary::findSubject(qint64 key, elea::bridge::SubjectKind kind,
+                                                      std::function<void(const SubjectAnswer &)> done)
+{
+    return search([this, key, kind, done = std::move(done)](const elea::bridge::SubjectSearch &search) {
+        const auto answer = std::make_shared<const elea::bridge::SubjectAnswer>(m_bridge->find_subject(key, kind, search));
+        return [answer, done] { done(answer); };
+    });
+}
+
+PhotoLibrary::SubjectSearch PhotoLibrary::findPersons(qint64 key, std::function<void(const PersonsAnswer &)> done)
+{
+    return search([this, key, done = std::move(done)](const elea::bridge::SubjectSearch &search) {
+        const auto answer = std::make_shared<const elea::bridge::PersonsAnswer>(m_bridge->find_persons(key, search));
+        return [answer, done] { done(answer); };
+    });
 }
 
 void PhotoLibrary::stopSearches()
@@ -815,6 +829,11 @@ bool PhotoLibrary::findsSky() const
     return m_account.finds_sky;
 }
 
+bool PhotoLibrary::findsPersons() const
+{
+    return m_account.finds_persons;
+}
+
 bool PhotoLibrary::missesSubjects() const
 {
     return m_account.misses_subjects;
@@ -823,6 +842,11 @@ bool PhotoLibrary::missesSubjects() const
 bool PhotoLibrary::missesSky() const
 {
     return m_account.misses_sky;
+}
+
+bool PhotoLibrary::missesPersons() const
+{
+    return m_account.misses_persons;
 }
 
 QString PhotoLibrary::avatarColor() const
@@ -2039,7 +2063,8 @@ void PhotoLibrary::setAccount(const elea::bridge::Account &account)
         && account.chooses_link_files == m_account.chooses_link_files
         && account.makes_copies == m_account.makes_copies && account.copies_versions == m_account.copies_versions
         && account.finds_subjects == m_account.finds_subjects && account.finds_sky == m_account.finds_sky
-        && account.misses_subjects == m_account.misses_subjects && account.misses_sky == m_account.misses_sky;
+        && account.misses_subjects == m_account.misses_subjects && account.misses_sky == m_account.misses_sky
+        && account.finds_persons == m_account.finds_persons && account.misses_persons == m_account.misses_persons;
     m_account = account;
     if (!same)
         emit accountChanged();

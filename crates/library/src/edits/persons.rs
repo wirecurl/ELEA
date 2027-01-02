@@ -1,6 +1,7 @@
 //! The persons of a photo: having the server tell them apart, and where each of them is for who is to choose one. Who
 //! they are, nothing here knows.
 
+use elea_color::Subject;
 use elea_editing::{Editor, Rect};
 use elea_protocol::{MaskSubject, PhotoPerson, SubjectKind};
 
@@ -38,6 +39,12 @@ impl FoundPerson {
     pub fn new(found: FoundSubject, frame: Rect) -> Self {
         let middle = found.place.middle();
         Self { found, frame, middle }
+    }
+
+    /// How much of each part of the photo is theirs.
+    #[must_use]
+    pub fn place(&self) -> &Subject {
+        &self.found.place
     }
 
     /// Around them where an editor has the photo turned, straightened and tilted, in pixels of its frame.
@@ -121,8 +128,6 @@ fn frame_of(person: &PhotoPerson) -> Result<Rect> {
 
 #[cfg(test)]
 mod tests {
-    use elea_color::Subject;
-
     use super::*;
 
     /// A photo of 400 by 200 pixels with somebody tall in the left quarter of it and somebody small to the right, of whom

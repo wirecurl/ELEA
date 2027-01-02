@@ -16,6 +16,7 @@ use eyes::{EyeAnswer, EyeTask, EyeTool, most_eyes, new_eye_tool};
 use masks::{
     MaskArea, Stroke, brush_radius, most_mask_shapes, most_masks, most_shapes, new_tolerance, number, subject_kind,
 };
+use persons::{FoundPersons, new_found_persons};
 use spots::{SpotAnswer, SpotSearch, SpotTool, most_spots, new_spot_tool};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
 use versions::{CopiedVersions, PhotoState, PhotoStates, new_copied_versions, original_state, photo_states_of};
@@ -25,6 +26,7 @@ mod criteria;
 mod eyes;
 mod labels;
 mod masks;
+mod persons;
 mod spots;
 mod text;
 mod trims;
@@ -111,12 +113,14 @@ mod ffi {
         makes_copies: bool,
         /// The same of several versions of a photo.
         copies_versions: bool,
-        /// Whether it finds the subject of a photo for masks of that, and its sky.
+        /// Whether it finds the subject of a photo for masks of that, its sky, and each person in it.
         finds_subjects: bool,
         finds_sky: bool,
+        finds_persons: bool,
         /// Whether it does not though the user could have it do so.
         misses_subjects: bool,
         misses_sky: bool,
+        misses_persons: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -1141,8 +1145,8 @@ mod ffi {
     }
 
     /// What is in the way of a further mask or shape: nothing, that there are as many masks as can be, that this one has
-    /// as many shapes as it can, or that all of them together have. For one of the subject or the sky also that the masks
-    /// are of as many of these as they can and of none of its kind, or that this one is of the other.
+    /// as many shapes as it can, or that all of them together have. For one of something found also that the masks are of
+    /// as many selections as they can and of none of its kind, or that this one is of another.
     #[repr(u32)]
     enum MaskFull {
         Nothing,
@@ -1157,10 +1161,12 @@ mod ffi {
         mask: MaskFull,
         subject: MaskFull,
         sky: MaskFull,
+        person: MaskFull,
         /// For a further shape of the mask that was asked about.
         shape: MaskFull,
         shape_of_subject: MaskFull,
         shape_of_sky: MaskFull,
+        shape_of_person: MaskFull,
         /// For a copy of it.
         copy: MaskFull,
     }
@@ -1217,6 +1223,27 @@ mod ffi {
         but_colour: bool,
         /// How many it has.
         shapes: u32,
+        /// Whether one of them is of a person, as all further ones of persons then are.
+        is_of_person: bool,
+    }
+
+    /// Somebody who can be chosen for a mask.
+    struct PlacedPerson {
+        /// The index among those that were found.
+        person: u32,
+        /// Whether the masks can be of them, too.
+        is_free: bool,
+        /// Where their middle is between the left and the right of the frame, from 0 to 1.
+        across: f64,
+        /// What a small picture shows of them, in pixels of the frame.
+        left: f64,
+        top: f64,
+        width: f64,
+        height: f64,
+        /// A place on them for their letter, unless they are nowhere.
+        has_letter: bool,
+        x: f64,
+        y: f64,
     }
 
     /// How a mask lies in the frame of the crop.
@@ -1424,6 +1451,13 @@ mod ffi {
         state: SubjectState,
         error: ErrorKind,
         subject: Box<FoundSubject>,
+    }
+
+    /// The same for the persons, who may be none when `state` is `Found`. It never is `NothingClear`.
+    struct PersonsAnswer {
+        state: SubjectState,
+        error: ErrorKind,
+        persons: Box<FoundPersons>,
     }
 
     /// What a preset sets that is not drawn as the program it is from would.
@@ -2614,7 +2648,7 @@ mod ffi {
         fn masks(self: &Editor) -> Vec<MaskSummary>;
         /// How many a photo can have.
         fn most_masks() -> usize;
-        /// From now on masks may be of this subject or sky.
+        /// From now on masks may be of this subject or sky, or of this person as the one who was chosen last.
         fn use_subject(self: &mut Editor, found: &FoundSubject);
         /// Whether they may be of one of this kind, which is known by the masks there are or since then.
         fn has_subject(self: &Editor, kind: SubjectKind) -> bool;
@@ -2902,6 +2936,24 @@ mod ffi {
             height: u32,
             cells: Vec<u8>,
         ) -> Box<FoundSubject>;
+        type FoundPersons;
+        /// As `find_subject`, for each person in a photo.
+        fn find_persons(self: &Library, key: i64, search: &SubjectSearch) -> PersonsAnswer;
+        /// From elsewhere: nobody yet.
+        fn new_found_persons() -> Box<FoundPersons>;
+        /// Somebody whose `map` is as that of `new_found_subject`, and what is around them in parts of the photo as its file
+        /// is: left, top, width and height.
+        fn add(self: &mut FoundPersons, map: &str, frame: [f64; 4], width: u32, height: u32, cells: Vec<u8>);
+        fn count(self: &FoundPersons) -> usize;
+        /// For a mask of them.
+        fn subject_of(self: &FoundPersons, index: u32) -> Box<FoundSubject>;
+        /// Where they are in the photo as its file is, in a colour that is red, green, blue and alpha; as `area`.
+        fn tint(self: &FoundPersons, index: u32, color: [u8; 4]) -> Image;
+        /// From left to right as the photo lies, with pictures of them that are `aspect` times as wide as high. They are for
+        /// a shape of the mask at `mask`, or with -1 for one of its own.
+        fn place_persons(self: &Editor, persons: &FoundPersons, mask: i32, aspect: f64) -> Vec<PlacedPerson>;
+        /// The index of who is at a point of the frame; -1 for nobody.
+        fn person_at(self: &Editor, persons: &FoundPersons, x: f64, y: f64) -> i32;
         /// Lets masks in this room of its photo and in those made of it be of this subject.
         fn learn_subject(self: &Darkroom, found: &FoundSubject);
         /// Whether the masks that are of something found are drawn there as they were in this state of the photo.
@@ -3910,6 +3962,16 @@ impl Library {
             Err(error) => (ffi::SubjectState::Failed, error_kind(error.kind()), None),
         };
         ffi::SubjectAnswer { state, error, subject: Box::new(FoundSubject(found)) }
+    }
+
+    fn find_persons(&self, key: i64, search: &SubjectSearch) -> ffi::PersonsAnswer {
+        use elea_library::PersonsAnswer;
+        let (state, error, found) = match self.0.find_persons(key, &search.0) {
+            Ok(PersonsAnswer::Found(found)) => (ffi::SubjectState::Found, ffi::ErrorKind::None, found),
+            Ok(PersonsAnswer::Stopped) => (ffi::SubjectState::Stopped, ffi::ErrorKind::None, Vec::new()),
+            Err(error) => (ffi::SubjectState::Failed, error_kind(error.kind()), Vec::new()),
+        };
+        ffi::PersonsAnswer { state, error, persons: Box::new(FoundPersons(found)) }
     }
 
     fn learn_subject_of(&self, key: i64, room: &Darkroom, stage: &Stage) -> ffi::ErrorKind {
@@ -5894,8 +5956,10 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             copies_versions: account.copies_versions(),
             finds_subjects: account.finds_subjects(),
             finds_sky: account.finds_sky(),
+            finds_persons: account.finds_persons(),
             misses_subjects: account.misses_subjects(),
             misses_sky: account.misses_sky(),
+            misses_persons: account.misses_persons(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -5935,8 +5999,10 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             copies_versions: false,
             finds_subjects: false,
             finds_sky: false,
+            finds_persons: false,
             misses_subjects: false,
             misses_sky: false,
+            misses_persons: false,
             expired: false,
         },
     }

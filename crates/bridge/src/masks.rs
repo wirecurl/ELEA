@@ -176,15 +176,21 @@ impl Editor {
                 tolerance: mask.color.map_or(0.0, |range| range.tolerance),
                 but_colour: mask.color.is_some_and(|range| range.inverted),
                 shapes: small(mask.shapes().count()),
+                is_of_person: mask.subject().is_some_and(|subject| subject.kind == SubjectKind::Person),
             })
         };
         masks.iter().enumerate().filter_map(summary).collect()
     }
 
-    /// What is known of this kind, before all else that which `mask` is of already: it takes no other.
+    /// What is known of this kind, before all else that which `mask` is of already: it takes no other. Of the persons it is
+    /// who was chosen last, as another mask may be of somebody else.
     fn subject<'a>(&'a self, kind: SubjectKind, mask: Option<&'a Mask>) -> Option<&'a MaskSubject> {
-        let used = mask.and_then(Mask::subject).into_iter().chain(Mask::subjects_of(self.0.masks()));
-        used.chain(&self.1).find(|subject| subject.kind == kind)
+        let used = match kind {
+            SubjectKind::Person => Vec::new(),
+            _ => Mask::subjects_of(self.0.masks()),
+        };
+        let own = mask.and_then(Mask::subject);
+        own.into_iter().chain(used).chain(&self.1).find(|subject| subject.kind == kind)
     }
 
     pub(crate) fn use_subject(&mut self, found: &FoundSubject) {
@@ -210,6 +216,8 @@ impl Editor {
             ffi::MaskKind::Background => of(SubjectKind::Subject, true),
             ffi::MaskKind::Sky => of(SubjectKind::Sky, false),
             ffi::MaskKind::AroundSky => of(SubjectKind::Sky, true),
+            ffi::MaskKind::Person => of(SubjectKind::Person, false),
+            ffi::MaskKind::AroundPerson => of(SubjectKind::Person, true),
             _ => None,
         }
     }
@@ -238,9 +246,11 @@ impl Editor {
             mask: further.into(),
             subject: of(further, SubjectKind::Subject, None),
             sky: of(further, SubjectKind::Sky, None),
+            person: of(further, SubjectKind::Person, None),
             shape: shape.into(),
             shape_of_subject: of(shape, SubjectKind::Subject, mask),
             shape_of_sky: of(shape, SubjectKind::Sky, mask),
+            shape_of_person: of(shape, SubjectKind::Person, mask),
             copy: mask.and_then(|mask| masks::full_for_mask(all, mask.shapes().count())).into(),
         }
     }
@@ -423,19 +433,24 @@ fn cells((width, height): (usize, usize), pixels: Vec<u8>) -> ffi::Image {
 /// Of what a product of two channels is divided by.
 const HALF: u32 = 255 * 255 / 2;
 
+/// As much of a colour as there is of something in each of these cells.
 #[expect(clippy::cast_possible_truncation, reason = "channels of 8 bits, and the places in a table of them")]
+pub(crate) fn tinted(size: (usize, usize), amounts: &[u8], color: [u8; 4]) -> ffi::Image {
+    let [red, green, blue, alpha] = color.map(u32::from);
+    let part = |cell: u8| {
+        let alpha = alpha * u32::from(cell);
+        let channel = |channel: u32| ((channel * alpha + HALF) / (255 * 255)) as u8;
+        [channel(red), channel(green), channel(blue), ((alpha + 127) / 255) as u8]
+    };
+    let parts: [_; 256] = std::array::from_fn(|cell| part(cell as u8));
+    cells(size, amounts.iter().flat_map(|cell| parts[usize::from(*cell)]).collect())
+}
+
 impl Darkroom {
     pub(crate) fn area(&self, area: &MaskArea, color: [u8; 4]) -> ffi::Image {
         let stroke = area.stroke.as_ref().map(|(shape, stroke)| (*shape, stroke));
         let Ok(area) = self.0.area(&area.mask, stroke) else { return empty_image() };
-        let [red, green, blue, alpha] = color.map(u32::from);
-        let part = |cell: u8| {
-            let alpha = alpha * u32::from(cell);
-            let channel = |channel: u32| ((channel * alpha + HALF) / (255 * 255)) as u8;
-            [channel(red), channel(green), channel(blue), ((alpha + 127) / 255) as u8]
-        };
-        let parts: [_; 256] = std::array::from_fn(|cell| part(cell as u8));
-        cells(area.size(), area.cells().iter().flat_map(|cell| parts[usize::from(*cell)]).collect())
+        tinted(area.size(), &area.cells(), color)
     }
 }
 

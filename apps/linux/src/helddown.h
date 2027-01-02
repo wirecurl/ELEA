@@ -12,6 +12,8 @@ public:
     explicit HeldDown(QObject *parent = nullptr);
 
     bool isAny() const;
+    // Whether what went down last was a key.
+    bool isByKeys() const;
 
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -26,4 +28,5 @@ private:
     Qt::MouseButtons m_buttons;
     bool m_touched = false;
     bool m_written = false;
+    bool m_byKeys = false;
 };

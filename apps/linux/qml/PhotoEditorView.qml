@@ -23,12 +23,14 @@ FocusScope {
     property bool masking: Library.drawsMasks
     property bool maskColours: Library.drawsMaskColours
     property bool maskShapes: Library.drawsMaskShapes
-    // Whether the server finds the subject of a photo and its sky for masks, or the user could have it do so. What it said
-    // last counts while it is out of reach.
+    // Whether the server finds the subject of a photo, its sky and each person in it for masks, or the user could have it do
+    // so. What it said last counts while it is out of reach.
     property bool subjects: Library.findsSubjects
     property bool sky: Library.findsSky
+    property bool persons: Library.findsPersons
     property bool missesSubjects: Library.missesSubjects
     property bool missesSky: Library.missesSky
+    property bool missesPersons: Library.missesPersons
     property bool retouching: Library.drawsSpots
     property bool eyes: Library.drawsEyes
     property bool naming: Library.keepsVersions
@@ -46,6 +48,12 @@ FocusScope {
     // The same for the colour that the chosen mask is to be left in.
     property bool tinting: false
     readonly property int chosenMask: maskTool.chosen
+    // Whether one of the persons in the photo is to be chosen for a mask, and whether that or they are looked for.
+    readonly property bool choosing: maskTool.choosing
+    readonly property bool asksWho: root.choosing
+                                    || maskTool.search === MaskTool.Search.Running && maskTool.sought === MaskTool.Kind.Person
+    // Who of them the pointer or the keys are at; -1 for nobody.
+    readonly property int pointedPerson: !root.choosing ? -1 : personStage.at >= 0 ? personStage.at : personChoice.at
     // Whether a drag over the photo changes the colour ranges of what it begins on, and the names of those it last did.
     property bool aiming: false
     property string aimedAt: ""
@@ -114,8 +122,16 @@ FocusScope {
 
     function undo() {
         // What is still being looked for is no step yet.
-        if (!redEyeTool.dropLast() && !spotTool.dropLast())
+        if (!root.askNobody() && !redEyeTool.dropLast() && !spotTool.dropLast())
             draft.undo()
+    }
+
+    // Whether there was somebody to choose, or to be looked for.
+    function askNobody(): bool {
+        const asked = root.asksWho
+        if (asked)
+            maskTool.stopSearch()
+        return asked
     }
 
     // One of the tools looks for nothing more, and what it did last is `done`.
@@ -188,7 +204,7 @@ FocusScope {
 
     // Whether the key did something to the masks.
     function takeForMasks(event: var): bool {
-        if (event.modifiers & ~Qt.KeypadModifier)
+        if (event.modifiers & ~Qt.KeypadModifier || root.choosing)
             return false
         const chosen = maskTool.chosen >= 0
         if (event.key === Qt.Key_Delete && chosen && !maskTool.begins)
@@ -279,7 +295,7 @@ FocusScope {
         const letter = !shift && (plain || event.modifiers === Qt.ControlModifier)
         if (event.key === Qt.Key_Escape && (root.picking || root.aiming || root.tinting))
             root.stopPicking()
-        else if (event.key === Qt.Key_Escape && maskTool.search === MaskTool.Search.Running)
+        else if (event.key === Qt.Key_Escape && (maskTool.search === MaskTool.Search.Running || root.choosing))
             maskTool.stopSearch()
         else if (event.key === Qt.Key_Escape)
             root.leave()
@@ -327,6 +343,12 @@ FocusScope {
 
     onChosenMaskChanged: root.tinting = false
 
+    onChoosingChanged: {
+        // What had the focus is gone.
+        if (!root.choosing && root.part === PhotoEditorView.Part.Masks && !root.historyShown)
+            canvas.forceActiveFocus()
+    }
+
     onPickingChanged: {
         note.say("")
         if (root.picking)
@@ -339,9 +361,17 @@ FocusScope {
             root.picking = false
     }
     onTintingChanged: note.say("")
-    onPartChanged: root.stopPicking()
+    onPartChanged: {
+        root.stopPicking()
+        if (root.part !== PhotoEditorView.Part.Masks)
+            root.askNobody()
+    }
     onEyesShownChanged: if (!root.eyesShown) eyePicture.kept = false
-    onHistoryShownChanged: root.stopPicking()
+    onHistoryShownChanged: {
+        root.stopPicking()
+        if (root.historyShown)
+            root.askNobody()
+    }
 
     focus: true
     // Nothing else is done to photos meanwhile, whichever part has the focus.
@@ -476,7 +506,7 @@ FocusScope {
         }
         Tool {
             objectName: "undo"
-            enabled: root.ready && (draft.canUndo || root.searching)
+            enabled: root.ready && (draft.canUndo || root.searching || root.asksWho)
             iconName: "undo"
             tip: qsTr("Undo (%1)").arg(undoKey.nativeText)
             onClicked: root.undo()
@@ -608,7 +638,7 @@ FocusScope {
             Item {
                 objectName: "otherShapes"
                 anchors.fill: parent
-                visible: root.ready && maskTool.active && maskTool.otherLines.length > 0 && !root.tinting
+                visible: root.ready && maskTool.active && maskTool.otherLines.length > 0 && !root.tinting && !root.choosing
                 clip: true
 
                 MarkLine {
@@ -625,10 +655,22 @@ FocusScope {
                 width: draft.frame.width * canvas.scaling
                 height: draft.frame.height * canvas.scaling
                 visible: root.ready && maskTool.active && maskTool.grips.length > 0 && !maskTool.painting && !root.tinting
+                         && !root.choosing
                 editor: draft
                 tool: maskTool
                 scaling: canvas.scaling
                 margin: root.margin
+            }
+            PersonStage {
+                id: personStage
+                objectName: "personStage"
+                anchors.fill: parent
+                visible: root.ready && maskTool.active && root.choosing
+                editor: draft
+                tool: maskTool
+                scaling: canvas.scaling
+                placing: picture.placing
+                pointed: root.pointedPerson
             }
             CropFrame {
                 objectName: "cropFrame"
@@ -642,7 +684,7 @@ FocusScope {
         BrushLayer {
             objectName: "brushLayer"
             anchors.fill: parent
-            visible: root.ready && maskTool.active && maskTool.painting && !root.tinting
+            visible: root.ready && maskTool.active && maskTool.painting && !root.tinting && !root.choosing
             tool: maskTool
             scaling: canvas.scaling
             corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
@@ -949,26 +991,42 @@ FocusScope {
             Page {
                 id: maskPage
 
-                MaskControls {
-                    objectName: "maskControls"
+                ColumnLayout {
                     x: maskPage.slack
                     y: x
                     width: maskPage.availableWidth - 2 * x
-                    editor: draft
-                    tool: maskTool
-                    brushKey: paintKey.nativeText
-                    removeKey: deleteKey.nativeText
-                    colours: root.maskColours
-                    joins: root.maskShapes
-                    finds: root.subjects || maskTool.knowsSubject
-                    findsSky: root.sky || maskTool.knowsSky
-                    missesSubject: root.missesSubjects
-                    missesSky: root.missesSky
-                    tinting: root.tinting
-                    onTintingToggled: root.tinting = !root.tinting
-                    onTold: text => root.Accessible.announce(text)
-                    onRemoved: root.removeMask()
-                    onShapeRemoved: root.removeShape()
+
+                    MaskControls {
+                        objectName: "maskControls"
+                        Layout.fillWidth: true
+                        visible: !root.choosing
+                        editor: draft
+                        tool: maskTool
+                        brushKey: paintKey.nativeText
+                        removeKey: deleteKey.nativeText
+                        colours: root.maskColours
+                        joins: root.maskShapes
+                        finds: root.subjects || maskTool.knowsSubject
+                        findsSky: root.sky || maskTool.knowsSky
+                        findsPersons: root.persons
+                        missesSubject: root.missesSubjects
+                        missesSky: root.missesSky
+                        missesPersons: root.missesPersons
+                        tinting: root.tinting
+                        onTintingToggled: root.tinting = !root.tinting
+                        onTold: text => root.Accessible.announce(text)
+                        onRemoved: root.removeMask()
+                        onShapeRemoved: root.removeShape()
+                    }
+                    PersonChoice {
+                        id: personChoice
+                        objectName: "personChoice"
+                        Layout.fillWidth: true
+                        visible: root.choosing
+                        editor: draft
+                        tool: maskTool
+                        pointed: root.pointedPerson
+                    }
                 }
             }
             Page {

@@ -39,6 +39,11 @@ bool HeldDown::isAny() const
     return !m_keys.isEmpty() || m_buttons != Qt::NoButton || m_touched || m_written;
 }
 
+bool HeldDown::isByKeys() const
+{
+    return m_byKeys;
+}
+
 bool HeldDown::eventFilter(QObject *watched, QEvent *event)
 {
     const bool wasAny = isAny();
@@ -47,6 +52,7 @@ bool HeldDown::eventFilter(QObject *watched, QEvent *event)
     case QEvent::ShortcutOverride:
     case QEvent::KeyPress:
         m_keys.insert(nameOf(*static_cast<QKeyEvent *>(event)));
+        m_byKeys = true;
         break;
     case QEvent::KeyRelease:
         if (!static_cast<QKeyEvent *>(event)->isAutoRepeat())
@@ -56,9 +62,11 @@ bool HeldDown::eventFilter(QObject *watched, QEvent *event)
     case QEvent::MouseButtonDblClick:
     case QEvent::MouseButtonRelease:
         m_buttons = static_cast<QMouseEvent *>(event)->buttons();
+        m_byKeys = false;
         break;
     case QEvent::TouchBegin:
         m_touched = true;
+        m_byKeys = false;
         break;
     case QEvent::TouchEnd:
     case QEvent::TouchCancel:

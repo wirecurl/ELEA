@@ -12,6 +12,7 @@
 #include "sensorlight.h"
 #include "spottool.h"
 
+#include <QAccessible>
 #include <QColorSpace>
 #include <QElapsedTimer>
 #include <QQmlComponent>
@@ -1108,7 +1109,7 @@ private slots:
         tool()->add(MaskTool::Kind::Subject);
         tool()->setAnswer(found());
         QTRY_COMPARE(chips(), QStringList{u"Subject 1"_s});
-        const QString other = u"A mask is of either the subject or the sky. Add a mask of its own for this."_s;
+        const QString other = u"A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this."_s;
         QCOMPARE(rows("uniteMenu", {"uniteSubject", "uniteBackground", "uniteSubjectProblem", "uniteSky", "uniteAroundSky",
                                     "uniteSkyProblem"}),
                  (QStringList{u"Subject"_s, u"Background"_s, u"(Sky)"_s, u"(Everything but the sky)"_s, other}));
@@ -1145,7 +1146,7 @@ private slots:
         tool()->setAnswer(foundTheSky());
         QTRY_COMPARE(tool()->search(), MaskTool::Search::NoRoom);
         QCOMPARE(part("searchText")->property("text").toString(),
-                 u"A mask is of either the subject or the sky. Add a mask of its own for this."_s);
+                 u"A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this."_s);
         QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Add: Subject"_s}));
         tool()->stopSearch();
         QCOMPARE(tool()->searchFull(), MaskTool::Full::Nothing);
@@ -1206,7 +1207,7 @@ private slots:
         QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("sky", true));
         QCOMPARE(rows("addMaskMenu", {"addSubject", "subjectProblem", "addSky", "addAroundSky", "skyProblem"}),
                  (QStringList{u"Subject"_s, u"(Sky)"_s, u"(Everything but the sky)"_s,
-                              u"The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first."_s}));
+                              u"The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first."_s}));
         tool()->add(MaskTool::Kind::Sky);
         QCOMPARE(tool()->search(), MaskTool::Search::None);
     }
@@ -1221,6 +1222,9 @@ private slots:
         QTest::newRow("both") << QStringList{u"subjects"_s, u"sky"_s}
                               << QStringList{u"Subject"_s, u"Background"_s, u"Sky"_s, u"Everything but the sky"_s};
         QTest::newRow("nothing, for admins") << QStringList{u"missesSubjects"_s} << QStringList{u"(Subject)"_s, missing};
+        QTest::newRow("persons") << QStringList{u"persons"_s} << QStringList{u"Person"_s, u"Everything but one person"_s};
+        QTest::newRow("no persons, for admins") << QStringList{u"subjects"_s, u"missesPersons"_s}
+                                                << QStringList{u"Subject"_s, u"Background"_s, u"(Person)"_s, missing};
         QTest::newRow("no sky, for admins") << QStringList{u"subjects"_s, u"missesSky"_s}
                                             << QStringList{u"Subject"_s, u"Background"_s, u"(Sky)"_s, missing};
     }
@@ -1233,7 +1237,8 @@ private slots:
         openMasks();
         for (const QString &name : is)
             QVERIFY(m_view->setProperty(name.toLatin1().constData(), true));
-        QCOMPARE(this->rows("addMaskMenu", {"addSubject", "addBackground", "subjectProblem", "addSky", "addAroundSky", "skyProblem"}),
+        QCOMPARE(this->rows("addMaskMenu", {"addSubject", "addBackground", "subjectProblem", "addSky", "addAroundSky", "skyProblem",
+                                             "addPerson", "addAroundPerson", "personProblem"}),
                  rows);
     }
 
@@ -1264,6 +1269,301 @@ private slots:
         QTRY_VERIFY(tool()->search() != MaskTool::Search::Running);
         QCOMPARE(part("searchText")->property("text").toString(), told);
         QVERIFY(chips().isEmpty());
+    }
+
+    void aMaskIsOfThePersonWhoIsChosen()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("persons", true));
+        QSignalSpy told(part("maskControls"), SIGNAL(told(QString)));
+        pick("addMask", "addMaskMenu", "addPerson");
+        QCOMPARE(part("searchText")->property("text").toString(), u"Looking for persons …"_s);
+        QVERIFY(!part("personChoice")->isVisible());
+        // Nobody is to be chosen under what is held.
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, middleOf(part("canvas")));
+        tool()->setAnswer(foundThree());
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, middleOf(part("canvas")));
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::Choosing);
+        QCOMPARE(told.takeLast().front().toString(), u"3 person(s) in the photo"_s);
+        settleLayout();
+        QVERIFY(part("personChoice")->isVisible() && part("personStage")->isVisible() && !part("maskControls")->isVisible());
+        QCOMPARE(part("personsHeading")->property("text").toString(), u"Choose a person, here or on the photo."_s);
+        QCOMPARE(part("personsLimit")->property("text").toString(),
+                 u"All masks of a photo together can be of two selections at most: subject, sky or persons."_s);
+        QCOMPARE(personNames(), (QStringList{u"Person A, left"_s, u"Person B, middle"_s, u"Person C, right"_s}));
+        QCOMPARE(readOut("persons"), u"3 person(s) in the photo"_s);
+        // The keys go on from there, though nothing shows it before one is pressed.
+        QVERIFY(part("person0")->hasActiveFocus());
+        QCOMPARE(m_view->property("pointedPerson").toInt(), -1);
+
+        // A picture of somebody tall is of their upper part, and one of somebody wide of all of them.
+        const auto cut = [&](int index) { return tool()->persons().at(index).toMap().value(u"cut"_s).toRectF(); };
+        QCOMPARE(cut(0), QRectF(30, 13.6, 60, 80));
+        QCOMPARE(cut(2), QRectF(210, 120, 75, 40));
+        const auto tint = [&](int index) { return find(m_view, u"personArea%1"_s.arg(index)); };
+        QTRY_VERIFY(!qobject_cast<PersonLayer *>(tint(1))->picture().isNull());
+        const QImage picture = qobject_cast<PersonLayer *>(tint(1))->picture();
+        QVERIFY(qAlpha(picture.pixel(picture.width() / 2, picture.height() / 2)) > 100 && qAlpha(picture.pixel(2, 2)) == 0);
+
+        QTest::mouseMove(m_window.get(), onPhoto(0.2, 0.5));
+        QTRY_COMPARE(m_view->property("pointedPerson").toInt(), 0);
+        QCOMPARE(tint(0)->opacity(), 1);
+        QCOMPARE(tint(1)->opacity(), 0.15);
+        QCOMPARE(part("personStage")->cursor().shape(), Qt::PointingHandCursor);
+        QTest::mouseMove(m_window.get(), onPhoto(0.4, 0.5));
+        QTRY_COMPARE(m_view->property("pointedPerson").toInt(), -1);
+        QCOMPARE(tint(1)->opacity(), 0.5);
+        QTest::mouseMove(m_window.get(), middleOf(part("person1")));
+        QTRY_COMPARE(m_view->property("pointedPerson").toInt(), 1);
+        QTest::mouseMove(m_window.get(), middleOf(part("person2")));
+        QTRY_COMPARE(m_view->property("pointedPerson").toInt(), 2);
+
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, onPhoto(0.4, 0.5));
+        QCOMPARE(tool()->search(), MaskTool::Search::Choosing);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, onPhoto(0.5, 0.5));
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+        QCOMPARE(chips(), QStringList{u"Person 1"_s});
+        QCOMPARE(told.takeLast().front().toString(), u"Person 1"_s);
+        settleLayout();
+        QVERIFY(part("maskControls")->isVisible() && !part("personChoice")->isVisible() && !part("personStage")->isVisible());
+        QVERIFY(part("canvas")->hasActiveFocus());
+        const auto covered = [&](qreal x) {
+            const QImage area = qobject_cast<MaskAreaLayer *>(part("maskArea"))->picture();
+            return area.isNull() ? -1 : qAlpha(area.pixel(int(x * area.width()), area.height() / 2));
+        };
+        QTRY_VERIFY(covered(0.52) > 100 && covered(0.2) == 0);
+
+        // Who the next one is of is asked again.
+        pick("addMask", "addMaskMenu", "addAroundPerson");
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        tool()->setAnswer(foundThree());
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::Choosing);
+        settleLayout();
+        QCOMPARE(part("personsHeading")->property("text").toString(), u"Choose the person to leave out, here or on the photo."_s);
+        click("person0");
+        QCOMPARE(chips(), (QStringList{u"Person 1"_s, u"Everything but person 2"_s}));
+        QTRY_VERIFY(covered(0.2) == 0 && covered(0.52) > 100 && covered(0.9) > 100);
+        tool()->choose(0);
+        QTRY_VERIFY(covered(0.52) > 100 && covered(0.9) == 0);
+
+        // A mask is of one of them only, so there is nobody to ask for. Nobody has to be found for it either.
+        QVERIFY(m_view->setProperty("persons", false));
+        QCOMPARE(rows("subtractMenu", {"subtractPerson", "subtractAroundPerson", "subtractPersonProblem"}), QStringList{u"Person"_s});
+        pickShape("uniteMenu", "uniteAroundPerson");
+        QCOMPARE(shapes(), (QStringList{u"Person"_s, u"Add: Everything but one person"_s}));
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+        QTRY_VERIFY(covered(0.52) > 100 && covered(0.2) > 100);
+    }
+
+    void aPersonIsChosenByKeys()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("persons", true));
+        tool()->add(MaskTool::Kind::Person);
+        QTest::keyClick(m_window.get(), Qt::Key_Shift);
+        tool()->setAnswer(personsFound({{'a', 0.05, 0.15, 0.2, 0.9}, {'b', 0.25, 0.35, 0.2, 0.9}, {'c', 0.45, 0.55, 0.2, 0.9},
+                                        {'d', 0.65, 0.75, 0.2, 0.9}, {'e', 0.85, 0.95, 0.2, 0.9}}));
+        QTRY_VERIFY(part("person0")->hasActiveFocus());
+        const auto at = [&](const char *name) { return part(name)->hasActiveFocus(); };
+        const auto press = [&](Qt::Key key) { QTest::keyClick(m_window.get(), key); };
+        QCOMPARE(m_view->property("pointedPerson").toInt(), 0);
+        press(Qt::Key_Left);
+        QVERIFY(at("person0"));
+        press(Qt::Key_Down);
+        QVERIFY(at("person4"));
+        press(Qt::Key_Up);
+        press(Qt::Key_Right);
+        QVERIFY(at("person1"));
+        QCOMPARE(m_view->property("pointedPerson").toInt(), 1);
+        press(Qt::Key_Tab);
+        QVERIFY(!at("person2"));
+        QCOMPARE(m_view->property("pointedPerson").toInt(), -1);
+        QTest::keyClick(m_window.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(at("person1"));
+
+        // As the photo lies now.
+        press(Qt::Key_M);
+        QCOMPARE(tool()->persons().constFirst().toMap().value(u"person"_s).toInt(), 4);
+        QCOMPARE(personNames().constFirst(), u"Person A, left"_s);
+        // What changes masks otherwise would have nothing to show.
+        press(Qt::Key_B);
+        press(Qt::Key_Delete);
+        QVERIFY(tool()->search() == MaskTool::Search::Choosing && !tool()->begins());
+        press(Qt::Key_Return);
+        QCOMPARE(chips(), QStringList{u"Person 1"_s});
+        QVERIFY(at("canvas"));
+        // The second from the left is the second from the right in the file.
+        const auto covered = [&](qreal x) {
+            const QImage area = qobject_cast<MaskAreaLayer *>(part("maskArea"))->picture();
+            return area.isNull() ? -1 : qAlpha(area.pixel(int(x * area.width()), area.height() / 2));
+        };
+        QTRY_VERIFY(covered(0.7) > 100 && covered(0.3) == 0);
+    }
+
+    void onlyWhoHasAMaskCanBeChosenBesideTwoSelections()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openStates(R"([{"subject":{"map":"A","kind":"person"},"adjustments":{"exposure":1}},)"
+                   R"({"subject":{"map":"C","kind":"person"},"adjustments":{"exposure":1}}])",
+                   {u"Person 1 added, Person 2 added"_s});
+        editor()->darkroom()->learnSubject(*foundSubject('a'));
+        editor()->darkroom()->learnSubject(*foundSubject('c'));
+        settleLayout();
+        click("state1");
+        QTRY_COMPARE(tool()->names().size(), 2);
+        choose("showHistory");
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("persons", true)
+                && m_view->setProperty("sky", true));
+        QCOMPARE(rows("addMaskMenu", {"addSky", "skyProblem", "addPerson", "addAroundPerson", "personProblem"}),
+                 (QStringList{u"(Sky)"_s,
+                              u"The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first."_s,
+                              u"Person"_s, u"Everything but one person"_s}));
+        tool()->add(MaskTool::Kind::Circle);
+        tool()->addShape(MaskTool::Kind::Person, MaskTool::Joining::Within);
+        tool()->setAnswer(personsFound({{'b', 0.1, 0.3, 0.1, 1}, {'a', 0.45, 0.6, 0.2, 0.9}, {'c', 0.7, 0.95, 0.6, 0.8}}));
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::Choosing);
+        settleLayout();
+        QCOMPARE(part("personsLimit")->property("text").toString(),
+                 u"The masks of this photo are of two selections already. Only a person who has a mask can be chosen."_s);
+        QVERIFY(!part("person0")->isEnabled() && part("person1")->hasActiveFocus() && part("person2")->isEnabled());
+        QCOMPARE(part("personArea0")->opacity(), 0.15);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QVERIFY(part("person1")->hasActiveFocus());
+        // Who they are still shows.
+        QTest::mouseMove(m_window.get(), middleOf(part("person0")));
+        QTRY_COMPARE(part("personArea0")->opacity(), 1);
+        click("person0");
+        QTest::mouseMove(m_window.get(), onPhoto(0.2, 0.5));
+        QTRY_COMPARE(part("personStage")->cursor().shape(), Qt::ArrowCursor);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, onPhoto(0.2, 0.5));
+        QCOMPARE(tool()->search(), MaskTool::Search::Choosing);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, onPhoto(0.8, 0.7));
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+        QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Only within: Person"_s}));
+
+        // That mask takes nobody else any more, but the sky has to go elsewhere.
+        QCOMPARE(rows("uniteMenu", {"uniteSky", "uniteSkyProblem", "unitePerson", "uniteAroundPerson", "unitePersonProblem"}),
+                 (QStringList{u"(Sky)"_s, u"A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this."_s,
+                              u"Person"_s, u"Everything but one person"_s}));
+        tool()->addShape(MaskTool::Kind::Person, MaskTool::Joining::Subtract);
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+        QCOMPARE(shapes().size(), 3);
+    }
+
+    void nobodyIsChosenAfterAll()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("persons", true));
+        QSignalSpy closed(m_view, SIGNAL(closed()));
+        tool()->add(MaskTool::Kind::Gradient);
+        for (const QString &by : {u"button"_s, u"escape"_s, u"undo"_s, u"key"_s, u"part"_s, u"history"_s}) {
+            for (const bool isFound : {false, true}) {
+                tool()->add(MaskTool::Kind::Person);
+                if (isFound)
+                    tool()->setAnswer(foundThree());
+                QTRY_COMPARE(tool()->search(), isFound ? MaskTool::Search::Choosing : MaskTool::Search::Running);
+                settleLayout();
+                if (by == u"button"_s)
+                    click(isFound ? "stopChoosing" : "stopSearch");
+                else if (by == u"escape"_s)
+                    QTest::keyClick(m_window.get(), Qt::Key_Escape);
+                else if (by == u"undo"_s)
+                    click("undo");
+                else if (by == u"key"_s)
+                    QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
+                else if (by == u"part"_s)
+                    open(Part::Light);
+                else
+                    choose("showHistory");
+                QVERIFY2(tool()->search() == MaskTool::Search::None && !tool()->isChoosing(), qPrintable(by));
+                QVERIFY2(tool()->persons().isEmpty(), qPrintable(by));
+                QCOMPARE(tool()->names().size(), 1);
+                // That of a search comes all the same.
+                tool()->setAnswer(foundThree());
+                QCoreApplication::processEvents();
+                QVERIFY2(!tool()->isChoosing(), qPrintable(by));
+                if (by == u"history"_s)
+                    choose("showHistory");
+                open(Part::Masks);
+            }
+        }
+        QCOMPARE(closed.size(), 0);
+
+        // The subject is still looked for elsewhere.
+        QVERIFY(m_view->setProperty("subjects", true));
+        tool()->add(MaskTool::Kind::Subject);
+        open(Part::Light);
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+
+        tool()->add(MaskTool::Kind::Person);
+        tool()->setAnswer(foundThree());
+        QTRY_VERIFY(tool()->isChoosing());
+        editor()->setKey(2);
+        QVERIFY(!tool()->isChoosing() && tool()->persons().isEmpty());
+    }
+
+    void whyThereIsNobodyToChooseIsTold()
+    {
+        using elea::bridge::ErrorKind;
+        using elea::bridge::SubjectState;
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("persons", true) && m_view->setProperty("maskShapes", true));
+        const auto toldOf = [&](const PhotoLibrary::PersonsAnswer &answer) {
+            tool()->add(MaskTool::Kind::AroundPerson);
+            tool()->setAnswer(answer);
+            if (!QTest::qWaitFor([&] { return tool()->search() != MaskTool::Search::Running; }) || tool()->isChoosing())
+                return u"nothing"_s;
+            return part("searchText")->property("text").toString();
+        };
+        const auto failed = [](ErrorKind error) {
+            return std::make_shared<const elea::bridge::PersonsAnswer>(
+                elea::bridge::PersonsAnswer{SubjectState::Failed, error, elea::bridge::new_found_persons()});
+        };
+        QCOMPARE(toldOf(personsFound({})),
+                 u"No persons were found in this photo. You can paint over somebody with the brush instead."_s);
+        QCOMPARE(toldOf(personsFound({{'a', 0.1, 0.3, 0.1, 1}})),
+                 u"Only one person was found in this photo. Choose “Subject” or “Background” for them instead."_s);
+        for (const auto &[error, told] : {
+                 std::pair{ErrorKind::SubjectsDisabled, u"Telling persons apart is turned off on this server."_s},
+                 std::pair{ErrorKind::SubjectsNotReady, u"The models that tell persons apart are not on the server yet. Try again later."_s},
+                 std::pair{ErrorKind::TooManySubjects, u"Too many photos are waiting to have their persons told apart. Try again in a moment."_s},
+                 std::pair{ErrorKind::ServerMemoryLow, u"The server has too little free memory to tell persons apart right now. Try again later."_s},
+                 std::pair{ErrorKind::SubjectFailed, u"The persons in the photo could not be looked for. Try again."_s},
+                 std::pair{ErrorKind::Offline, PhotoLibrary::describeLive(PhotoLibrary::Problem::Offline)},
+             })
+            QCOMPARE(toldOf(failed(error)), told);
+        QVERIFY(chips().isEmpty() && !part("personChoice")->isVisible());
+
+        // Meanwhile the mask they were looked for became one of the sky.
+        editor()->change([](elea::bridge::Editor &editor) { editor.use_subject(*foundSky()); });
+        tool()->add(MaskTool::Kind::Circle);
+        tool()->addShape(MaskTool::Kind::Person, MaskTool::Joining::Add);
+        tool()->addShape(MaskTool::Kind::Sky, MaskTool::Joining::Add);
+        tool()->setAnswer(foundThree());
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::NoRoom);
+        QCOMPARE(part("searchText")->property("text").toString(),
+                 u"A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this."_s);
+    }
+
+    // No server knows the photo.
+    void thePersonsAreAskedFor()
+    {
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Person);
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::Failed);
+        QCOMPARE(tool()->sought(), MaskTool::Kind::Person);
     }
 
     void aStateWithoutTheMapOfItsSubjectIsNotGoneBackTo()
@@ -3245,6 +3545,40 @@ private:
     {
         return std::make_shared<const elea::bridge::SubjectAnswer>(
             elea::bridge::SubjectAnswer{elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundSky()});
+    }
+
+    static PhotoLibrary::PersonsAnswer personsFound(std::initializer_list<Somebody> all)
+    {
+        return std::make_shared<const elea::bridge::PersonsAnswer>(elea::bridge::PersonsAnswer{
+            elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundPersons(all)});
+    }
+
+    // Somebody tall, somebody in the middle and somebody wide.
+    static PhotoLibrary::PersonsAnswer foundThree()
+    {
+        return personsFound({{'a', 0.1, 0.3, 0.1, 1}, {'b', 0.45, 0.6, 0.2, 0.9}, {'c', 0.7, 0.95, 0.6, 0.8}});
+    }
+
+    // What a screen reader calls it.
+    QString readOut(const char *name) const
+    {
+        const QAccessibleInterface *read = QAccessible::queryAccessibleInterface(part(name));
+        return read ? read->text(QAccessible::Name) : QString();
+    }
+
+    QStringList personNames() const
+    {
+        QStringList names;
+        for (int index = 0; index < tool()->persons().size(); ++index)
+            names.append(readOut(qPrintable(u"person%1"_s.arg(index))));
+        return names;
+    }
+
+    // On the screen, of a place in a photo that is not cropped, in parts of it.
+    QPoint onPhoto(qreal x, qreal y) const
+    {
+        const QQuickItem *stage = part("personStage");
+        return stage->mapToScene(QPointF(x * stage->width(), y * stage->height())).toPoint();
     }
 
     // Which only a server that draws them lets one change.

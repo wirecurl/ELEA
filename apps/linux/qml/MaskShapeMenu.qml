@@ -10,11 +10,13 @@ AppMenu {
     required property int joining
     // As MaskControls has them.
     required property var kinds
-    // Whether a shape can be of the subject and of the sky, and why it still cannot; empty when it can.
+    // Whether a shape can be of the subject, of the sky and of a person, and why it still cannot; empty when it can.
     required property bool finds
     required property bool findsSky
+    required property bool findsPersons
     required property string subjectProblem
     required property string skyProblem
+    required property string personProblem
     // The object names of its rows begin with it.
     required property string prefix
 
@@ -71,5 +73,21 @@ AppMenu {
         width: root.availableWidth
         leftPadding: 42
         text: root.skyProblem
+    }
+    KindItem {
+        place: 7
+        visible: root.findsPersons
+        enabled: root.tool.personShapesFull === MaskTool.Full.Nothing
+    }
+    KindItem {
+        place: 8
+        visible: root.findsPersons && root.joining === MaskTool.Joining.Add
+        enabled: root.tool.personShapesFull === MaskTool.Full.Nothing
+    }
+    MenuNote {
+        objectName: root.prefix + "PersonProblem"
+        width: root.availableWidth
+        leftPadding: 42
+        text: root.personProblem
     }
 }

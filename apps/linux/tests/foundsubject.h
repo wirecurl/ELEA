@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <string>
 
 // A round subject in the middle of the left of a photo, with an edge that is soft on one side. Its map is named by a letter.
@@ -37,4 +38,34 @@ inline rust::Box<elea::bridge::FoundSubject> foundSky()
     }
     return elea::bridge::new_found_subject(std::string(64, 'b'), elea::bridge::SubjectKind::Sky, kAcross, kDown,
                                            std::move(cells));
+}
+
+// From `left` to `right` and from `top` to `bottom` in parts of a photo, with a map that is named by a letter.
+struct Somebody
+{
+    char name;
+    double left;
+    double right;
+    double top;
+    double bottom;
+};
+
+inline rust::Box<elea::bridge::FoundPersons> foundPersons(std::initializer_list<Somebody> all)
+{
+    constexpr int kAcross = 60;
+    constexpr int kDown = 40;
+    auto persons = elea::bridge::new_found_persons();
+    for (const auto &[name, left, right, top, bottom] : all) {
+        rust::Vec<std::uint8_t> cells;
+        cells.reserve(size_t(kAcross) * kDown);
+        for (int y = 0; y < kDown; ++y) {
+            for (int x = 0; x < kAcross; ++x) {
+                const double across = (x + 0.5) / kAcross;
+                const double down = (y + 0.5) / kDown;
+                cells.push_back(across > left && across < right && down > top && down < bottom ? 255 : 0);
+            }
+        }
+        persons->add(std::string(64, name), {left, top, right - left, bottom - top}, kAcross, kDown, std::move(cells));
+    }
+    return persons;
 }

@@ -13,8 +13,11 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 
 // What an editor does with the masks of its photo: which of them and of their shapes is chosen, what of it is held and how the brush paints.
@@ -38,19 +41,34 @@ class MaskTool : public QObject
     Q_PROPERTY(Full full READ full NOTIFY changed)
     Q_PROPERTY(Full shapesFull READ shapesFull NOTIFY changed)
     Q_PROPERTY(Full copyFull READ copyFull NOTIFY changed)
-    // The first two for one of the subject, and for one of the sky.
+    // The first two for one of the subject, for one of the sky, and for one of a person. That there is room for somebody
+    // does not mean for each of them.
     Q_PROPERTY(Full subjectFull READ subjectFull NOTIFY changed)
     Q_PROPERTY(Full subjectShapesFull READ subjectShapesFull NOTIFY changed)
     Q_PROPERTY(Full skyFull READ skyFull NOTIFY changed)
     Q_PROPERTY(Full skyShapesFull READ skyShapesFull NOTIFY changed)
+    Q_PROPERTY(Full personFull READ personFull NOTIFY changed)
+    Q_PROPERTY(Full personShapesFull READ personShapesFull NOTIFY changed)
     Q_PROPERTY(int most READ most CONSTANT)
     Q_PROPERTY(int mostOfMask READ mostOfMask CONSTANT)
     Q_PROPERTY(int mostShapes READ mostShapes CONSTANT)
     // Whether masks can be of the subject of the photo or of its sky at once, as that was found already.
     Q_PROPERTY(bool knowsSubject READ knowsSubject NOTIFY changed)
     Q_PROPERTY(bool knowsSky READ knowsSky NOTIFY changed)
-    // How the search for one of them went, and whether it was for the Sky or else the Subject. A problem tells why it Failed,
-    // and a full why there is NoRoom for what it found.
+    // Whether further shapes of the chosen mask can be of a person at once, as it is of one already.
+    Q_PROPERTY(bool knowsPerson READ knowsPerson NOTIFY changed)
+    // Whether one of `persons` is to be chosen, which choosePerson() does and stopSearch() gives up, and whether it is
+    // for everything but them.
+    Q_PROPERTY(bool choosing READ isChoosing NOTIFY searchChanged)
+    Q_PROPERTY(bool choosesAround READ choosesAround NOTIFY searchChanged)
+    // {person, letter, free, across, cut, marked, mark} of each, from left to right as the photo lies: what PersonLayer
+    // calls them, whether they can be chosen, where they are between its left and its right from 0 to 1, what a small
+    // picture shows of them, and a point on them unless they are nowhere.
+    Q_PROPERTY(QVariantList persons READ persons NOTIFY changed)
+    // Of these pictures, width by height.
+    Q_PROPERTY(qreal cutAspect READ cutAspect CONSTANT)
+    // How the search for one of them went, and whether it was for the Sky, a Person or else the Subject. A problem tells why
+    // it Failed, and a full why there is NoRoom for what it found.
     Q_PROPERTY(Search search READ search NOTIFY searchChanged)
     Q_PROPERTY(Kind sought READ sought NOTIFY searchChanged)
     Q_PROPERTY(PhotoLibrary::Problem searchProblem READ searchProblem NOTIFY searchChanged)
@@ -111,8 +129,9 @@ public:
     enum class Grip { None, Whole, From, To, Width, Height, Edge, Turn };
     Q_ENUM(Grip)
 
-    // None once something was found, but NoRoom when nothing can be of that any more.
-    enum class Search { None, Running, NothingClear, Failed, NoRoom };
+    // None once something was found, but NoRoom when nothing can be of that any more. Alone is a person nobody is to be
+    // told apart from, and Choosing that there are several.
+    enum class Search { None, Running, NothingClear, Alone, Choosing, Failed, NoRoom };
     Q_ENUM(Search)
 
     explicit MaskTool(QObject *parent = nullptr);
@@ -133,11 +152,18 @@ public:
     Full subjectShapesFull() const;
     Full skyFull() const;
     Full skyShapesFull() const;
+    Full personFull() const;
+    Full personShapesFull() const;
     static int most();
     static int mostOfMask();
     static int mostShapes();
     bool knowsSubject() const;
     bool knowsSky() const;
+    bool knowsPerson() const;
+    bool isChoosing() const;
+    bool choosesAround() const;
+    QVariantList persons() const;
+    static qreal cutAspect();
     Search search() const;
     Kind sought() const;
     PhotoLibrary::Problem searchProblem() const;
@@ -181,10 +207,13 @@ public:
     void setReshaping(bool reshaping);
     // Goes on with what the library found, unless nobody waits for it any more.
     void setAnswer(const PhotoLibrary::SubjectAnswer &answer);
+    void setAnswer(const PhotoLibrary::PersonsAnswer &answer);
+    // Null while nobody is to be chosen.
+    PhotoLibrary::PersonsAnswer found() const;
     // Null when it is not to be seen.
     std::shared_ptr<const rust::Box<elea::bridge::MaskArea>> area() const;
 
-    // One of the subject or the sky comes once that is found.
+    // One of the subject or the sky comes once that is found, and one of a person once they are chosen.
     Q_INVOKABLE void add(MaskTool::Kind kind);
     // Has the next stroke begin a mask.
     Q_INVOKABLE void beginBrush();
@@ -193,6 +222,11 @@ public:
     Q_INVOKABLE void beginShape(MaskTool::Joining joining);
     // Also puts away what is told of the last one.
     Q_INVOKABLE void stopSearch();
+    // Who of `persons` is at a point of the frame, by their index; -1 for nobody.
+    Q_INVOKABLE int personAt(QPointF at) const;
+    Q_INVOKABLE void choosePerson(int index);
+    // Whether the user last pressed a key rather than the pointer, and is to see what has the focus.
+    Q_INVOKABLE bool isByKeys() const;
     Q_INVOKABLE void choose(int index, int shape = 0);
     Q_INVOKABLE void duplicate();
     Q_INVOKABLE void remove();
@@ -232,7 +266,7 @@ signals:
 private:
     static constexpr qreal kUsualBrush = 50;
 
-    // What is added once the subject or the sky is found: a mask, or with `joining` a further shape of one.
+    // What is added once what it is of is found: a mask, or with `joining` a further shape of one.
     struct Wanted
     {
         Kind kind;
@@ -260,6 +294,9 @@ private:
     bool looksFor(const Wanted &wanted);
     void setSearch(Search search, PhotoLibrary::Problem problem = PhotoLibrary::Problem::None, Full full = Full::Nothing);
     void take();
+    void finish(const elea::bridge::SubjectAnswer &answer);
+    void finish(const PhotoLibrary::PersonsAnswer &answer);
+    void addFound(const elea::bridge::FoundSubject &found, const Wanted &wanted);
     void addWanted(const Wanted &wanted);
     void goOnWith(int index, int shape = 0);
     elea::bridge::ShapePlace place() const;
@@ -299,48 +336,91 @@ private:
     PhotoLibrary::SubjectSearch m_running;
     std::optional<Wanted> m_wanted;
     // Until nothing is held.
-    PhotoLibrary::SubjectAnswer m_answer;
+    std::variant<std::monostate, PhotoLibrary::SubjectAnswer, PhotoLibrary::PersonsAnswer> m_answer;
+    PhotoLibrary::PersonsAnswer m_persons;
+    std::vector<elea::bridge::PlacedPerson> m_placed;
+};
+
+// A tint over all of the photo.
+class TintLayer : public QQuickItem
+{
+    Q_OBJECT
+    QML_ANONYMOUS
+    Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged)
+    // Whether there is something to be seen.
+    Q_PROPERTY(bool shown READ isShown NOTIFY shownChanged)
+
+public:
+    bool isShown() const;
+    QImage picture() const;
+
+signals:
+    void colorChanged();
+    void shownChanged();
+
+protected:
+    explicit TintLayer(QQuickItem *parent);
+
+    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
+    std::array<std::uint8_t, 4> channels() const;
+    void show(const QImage &picture);
+
+private:
+    QColor m_color;
+    QImage m_picture;
 };
 
 // Where the chosen mask is, over all of the photo.
-class MaskAreaLayer : public QQuickItem
+class MaskAreaLayer : public TintLayer
 {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(MaskTool *tool READ tool WRITE setTool NOTIFY toolChanged)
-    Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged)
-    // Whether there is something to be seen.
-    Q_PROPERTY(bool shown READ isShown NOTIFY shownChanged)
 
 public:
     explicit MaskAreaLayer(QQuickItem *parent = nullptr);
 
     MaskTool *tool() const;
     void setTool(MaskTool *tool);
-    bool isShown() const;
-    QImage picture() const;
 
 signals:
     void toolChanged();
-    void colorChanged();
-    void shownChanged();
-
-protected:
-    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
 
 private:
     using Area = std::shared_ptr<const rust::Box<elea::bridge::MaskArea>>;
 
     void follow();
     void draw();
-    void show(const QImage &picture);
 
     QPointer<MaskTool> m_tool;
-    QColor m_color;
-    // What is to be seen, and the picture of it or of the one before.
+    // What is to be seen; the picture may still be of the one before.
     Area m_area;
     std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_room;
-    QImage m_picture;
     bool m_busy = false;
     bool m_stale = false;
+};
+
+// Where one of the persons is who can be chosen.
+class PersonLayer : public TintLayer
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(MaskTool *tool MEMBER m_tool NOTIFY toolChanged)
+    // As MaskTool::persons names them.
+    Q_PROPERTY(int person MEMBER m_person NOTIFY personChanged)
+
+public:
+    explicit PersonLayer(QQuickItem *parent = nullptr);
+
+    void componentComplete() override;
+
+signals:
+    void toolChanged();
+    void personChanged();
+
+private:
+    void draw();
+
+    QPointer<MaskTool> m_tool;
+    int m_person = -1;
 };

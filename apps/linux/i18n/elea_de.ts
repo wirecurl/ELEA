@@ -4295,6 +4295,14 @@
         </translation>
     </message>
     <message>
+        <source>The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first.</source>
+        <translation>Die Masken eines Fotos können höchstens zwei verschiedene Auswahlen von Motiv, Himmel und Personen enthalten. Lösche zuerst eine dieser Masken.</translation>
+    </message>
+    <message>
+        <source>A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this.</source>
+        <translation>Eine Maske enthält nur eines davon: das Motiv, den Himmel oder eine Person. Lege dafür eine eigene Maske an.</translation>
+    </message>
+    <message>
         <source>Masks</source>
         <translation>Masken</translation>
     </message>
@@ -4350,14 +4358,6 @@
         <translation>Alles außer Person %1</translation>
     </message>
     <message>
-        <source>The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first.</source>
-        <translation>Die Masken eines Fotos können höchstens zwei verschiedene Auswahlen von Motiv und Himmel enthalten. Lösche zuerst eine dieser Masken.</translation>
-    </message>
-    <message>
-        <source>A mask is of either the subject or the sky. Add a mask of its own for this.</source>
-        <translation>Eine Maske enthält entweder das Motiv oder den Himmel. Lege dafür eine eigene Maske an.</translation>
-    </message>
-    <message>
         <source>Not set up yet. In the browser, the administration says what is missing under “Subject selection”.</source>
         <translation>Noch nicht eingerichtet. Was fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“.</translation>
     </message>
@@ -4382,12 +4382,40 @@
         <translation>Der Himmel des Fotos konnte nicht gesucht werden. Versuche es noch einmal.</translation>
     </message>
     <message>
+        <source>Telling persons apart is turned off on this server.</source>
+        <translation>Die Personenauswahl ist auf diesem Server ausgeschaltet.</translation>
+    </message>
+    <message>
+        <source>The models that tell persons apart are not on the server yet. Try again later.</source>
+        <translation>Die Modelle für Personen sind noch nicht auf dem Server. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Too many photos are waiting to have their persons told apart. Try again in a moment.</source>
+        <translation>Es warten schon zu viele Fotos auf ihre Personen. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>The server has too little free memory to tell persons apart right now. Try again later.</source>
+        <translation>Der Server hat gerade zu wenig freien Arbeitsspeicher, um Personen zu finden. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>The persons in the photo could not be looked for. Try again.</source>
+        <translation>Die Personen im Foto konnten nicht gesucht werden. Versuche es noch einmal.</translation>
+    </message>
+    <message>
         <source>Looking for the subject …</source>
         <translation>Motiv wird gesucht …</translation>
     </message>
     <message>
         <source>Looking for the sky …</source>
         <translation>Himmel wird gesucht …</translation>
+    </message>
+    <message>
+        <source>Looking for persons …</source>
+        <translation>Personen werden gesucht …</translation>
+    </message>
+    <message>
+        <source>No persons were found in this photo. You can paint over somebody with the brush instead.</source>
+        <translation>In diesem Foto sind keine Personen zu erkennen. Du kannst jemanden stattdessen mit dem Pinsel ausmalen.</translation>
     </message>
     <message>
         <source>No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.</source>
@@ -4398,12 +4426,23 @@
         <translation>In diesem Foto ist kein klares Motiv zu erkennen. Du kannst es stattdessen mit dem Pinsel ausmalen.</translation>
     </message>
     <message>
+        <source>Only one person was found in this photo. Choose “Subject” or “Background” for them instead.</source>
+        <translation>In diesem Foto ist nur eine Person zu erkennen. Nimm dafür „Motiv“ oder „Hintergrund“.</translation>
+    </message>
+    <message>
         <source>The subject was found.</source>
         <translation>Das Motiv wurde gefunden.</translation>
     </message>
     <message>
         <source>The sky was found.</source>
         <translation>Der Himmel wurde gefunden.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n person(s) in the photo</source>
+        <translation>
+            <numerusform>%n Person im Foto</numerusform>
+            <numerusform>%n Personen im Foto</numerusform>
+        </translation>
     </message>
     <message>
         <source>New mask</source>
@@ -4959,6 +4998,52 @@
     <message>
         <source>Given to %1</source>
         <translation>%1 zugeordnet</translation>
+    </message>
+</context>
+<context>
+    <name>PersonChoice</name>
+    <message>
+        <source>Choose the person to leave out, here or on the photo.</source>
+        <translation>Wähle die Person, die ausgenommen wird, hier oder auf dem Foto.</translation>
+    </message>
+    <message>
+        <source>Choose a person, here or on the photo.</source>
+        <translation>Wähle eine Person, hier oder auf dem Foto.</translation>
+    </message>
+    <message>
+        <source>Choose nobody</source>
+        <translation>Niemanden wählen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n person(s) in the photo</source>
+        <translation>
+            <numerusform>%n Person im Foto</numerusform>
+            <numerusform>%n Personen im Foto</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>left</source>
+        <translation>links</translation>
+    </message>
+    <message>
+        <source>right</source>
+        <translation>rechts</translation>
+    </message>
+    <message>
+        <source>middle</source>
+        <translation>Mitte</translation>
+    </message>
+    <message>
+        <source>Person %1, %2</source>
+        <translation>Person %1, %2</translation>
+    </message>
+    <message>
+        <source>The masks of this photo are of two selections already. Only a person who has a mask can be chosen.</source>
+        <translation>Die Masken dieses Fotos enthalten schon zwei verschiedene Auswahlen. Wählbar ist nur, wer schon eine Maske hat.</translation>
+    </message>
+    <message>
+        <source>All masks of a photo together can be of two selections at most: subject, sky or persons.</source>
+        <translation>Alle Masken eines Fotos zusammen können höchstens zwei verschiedene Auswahlen enthalten: Motiv, Himmel oder Personen.</translation>
     </message>
 </context>
 <context>

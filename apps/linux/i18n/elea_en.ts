@@ -556,6 +556,13 @@
             <numerusform>The masks of a photo have at most %n shapes together.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%n person(s) in the photo</source>
+        <translation>
+            <numerusform>%n person in the photo</numerusform>
+            <numerusform>%n persons in the photo</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MemoriesPage</name>
@@ -706,6 +713,16 @@
         <translation>
             <numerusform>Who is in this photo instead?</numerusform>
             <numerusform>Who is in these %Ln photos instead?</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PersonChoice</name>
+    <message numerus="yes">
+        <source>%n person(s) in the photo</source>
+        <translation>
+            <numerusform>%n person in the photo</numerusform>
+            <numerusform>%n persons in the photo</numerusform>
         </translation>
     </message>
 </context>

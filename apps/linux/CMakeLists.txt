@@ -192,6 +192,9 @@ qt_add_qml_module(eleaui
         qml/MaskFrame.qml
         qml/MaskRow.qml
         qml/MaskShapeMenu.qml
+        qml/PersonChoice.qml
+        qml/PersonLetter.qml
+        qml/PersonStage.qml
         qml/BrushLayer.qml
         qml/EyeLayer.qml
         qml/MarkLine.qml

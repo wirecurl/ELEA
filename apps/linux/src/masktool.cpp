@@ -23,6 +23,8 @@ using elea::bridge::SubjectKind;
 
 constexpr qreal kLeastBrush = 1;
 constexpr qreal kGreatestBrush = 100;
+// Upright, as most people are.
+constexpr qreal kCutAspect = 0.75;
 
 MaskTool::Kind toKind(MaskKind kind)
 {
@@ -190,6 +192,19 @@ qreal distance(QPointF point, QPointF from, QPointF to)
     return std::hypot(off.x(), off.y());
 }
 
+// The bridge has the alpha in the colours of an area.
+QImage toTint(const elea::bridge::Image &area)
+{
+    QImage picture = toQImage(area);
+    picture.reinterpretAsFormat(QImage::Format_RGBA8888_Premultiplied);
+    return picture;
+}
+
+bool isOfPerson(MaskTool::Kind kind)
+{
+    return kind == MaskTool::Kind::Person || kind == MaskTool::Kind::AroundPerson;
+}
+
 } // namespace
 
 MaskTool::MaskTool(QObject *parent)
@@ -252,6 +267,7 @@ void MaskTool::follow()
     m_grips.clear();
     m_lines.clear();
     m_otherLines.clear();
+    m_placed.clear();
     if (m_editor) {
         const elea::bridge::Editor &settings = m_editor->settings();
         for (const elea::bridge::MaskSummary &mask : settings.masks())
@@ -271,6 +287,11 @@ void MaskTool::follow()
             const elea::bridge::MaskOutline own = outline(shape());
             m_grips = toPoints(own.grips);
             m_lines = toPoints(own.lines);
+        }
+        if (m_persons) {
+            const int joined = m_wanted->joining ? m_wanted->mask : -1;
+            for (const elea::bridge::PlacedPerson &person : settings.place_persons(*m_persons->persons, joined, kCutAspect))
+                m_placed.push_back(person);
         }
     }
     emit changed();
@@ -407,6 +428,16 @@ MaskTool::Full MaskTool::skyFull() const
 MaskTool::Full MaskTool::skyShapesFull() const
 {
     return toFull(m_room.shape_of_sky);
+}
+
+MaskTool::Full MaskTool::personFull() const
+{
+    return toFull(m_room.person);
+}
+
+MaskTool::Full MaskTool::personShapesFull() const
+{
+    return toFull(m_room.shape_of_person);
 }
 
 int MaskTool::most()
@@ -621,7 +652,8 @@ void MaskTool::setReshaping(bool reshaping)
 std::shared_ptr<const rust::Box<elea::bridge::MaskArea>> MaskTool::area() const
 {
     using Area = rust::Box<elea::bridge::MaskArea>;
-    if (!m_active || !m_editor || (!m_showsArea && !isReshaping()))
+    // Under it nobody to choose could be told from the rest.
+    if (!m_active || !m_editor || isChoosing() || (!m_showsArea && !isReshaping()))
         return nullptr;
     if (m_stroke)
         return std::make_shared<const Area>(m_editor->settings().painted_area(**m_stroke));
@@ -636,6 +668,51 @@ bool MaskTool::knowsSubject() const
 bool MaskTool::knowsSky() const
 {
     return m_editor && m_editor->settings().has_subject(SubjectKind::Sky);
+}
+
+bool MaskTool::knowsPerson() const
+{
+    return has() && summary()->is_of_person;
+}
+
+bool MaskTool::isChoosing() const
+{
+    return m_persons != nullptr;
+}
+
+bool MaskTool::choosesAround() const
+{
+    return isChoosing() && m_wanted->kind == Kind::AroundPerson;
+}
+
+QVariantList MaskTool::persons() const
+{
+    QVariantList persons;
+    for (const elea::bridge::PlacedPerson &person : m_placed)
+        persons.append(QVariantMap{{u"person"_s, person.person},
+                                   // The server tells no more of them apart than there are letters.
+                                   {u"letter"_s, QString(QChar(ushort(u'A' + persons.size())))},
+                                   {u"free"_s, person.is_free},
+                                   {u"across"_s, person.across},
+                                   {u"cut"_s, QRectF(person.left, person.top, person.width, person.height)},
+                                   {u"marked"_s, person.has_letter},
+                                   {u"mark"_s, QPointF(person.x, person.y)}});
+    return persons;
+}
+
+qreal MaskTool::cutAspect()
+{
+    return kCutAspect;
+}
+
+PhotoLibrary::PersonsAnswer MaskTool::found() const
+{
+    return m_persons;
+}
+
+bool MaskTool::isByKeys() const
+{
+    return m_down.isByKeys();
 }
 
 MaskTool::Search MaskTool::search() const
@@ -672,14 +749,38 @@ void MaskTool::stopSearch()
 {
     if (const auto running = std::exchange(m_running, nullptr))
         (*running)->stop();
-    m_answer.reset();
+    m_answer = {};
     m_wanted.reset();
+    const bool wasChoosing = std::exchange(m_persons, nullptr) != nullptr;
     setSearch(Search::None);
+    if (wasChoosing)
+        follow();
+}
+
+int MaskTool::personAt(QPointF at) const
+{
+    if (!isChoosing())
+        return -1;
+    const int person = m_editor->settings().person_at(*m_persons->persons, at.x(), at.y());
+    const auto placed = std::ranges::find(m_placed, std::int64_t(person), &elea::bridge::PlacedPerson::person);
+    return placed == m_placed.end() ? -1 : int(placed - m_placed.begin());
+}
+
+void MaskTool::choosePerson(int index)
+{
+    if (!isChoosing() || index < 0 || index >= int(m_placed.size()) || !m_placed[size_t(index)].is_free)
+        return;
+    const auto chosen = m_persons->persons->subject_of(m_placed[size_t(index)].person);
+    const Wanted wanted = *m_wanted;
+    stopSearch();
+    addFound(*chosen, wanted);
 }
 
 MaskTool::Full MaskTool::fullFor(const Wanted &wanted) const
 {
     const elea::bridge::MaskRoom room = m_editor->settings().mask_room(std::uint32_t(wanted.mask));
+    if (isOfPerson(wanted.kind))
+        return toFull(wanted.joining ? room.shape_of_person : room.person);
     const auto kind = foundFor(wanted.kind);
     if (!kind)
         return toFull(wanted.joining ? room.shape : room.mask);
@@ -696,19 +797,24 @@ void MaskTool::begin(const Wanted &wanted)
 
 bool MaskTool::looksFor(const Wanted &wanted)
 {
+    const bool ofPerson = isOfPerson(wanted.kind);
     const auto kind = foundFor(wanted.kind);
-    if (!kind || m_editor->settings().has_subject(*kind) || !m_editor->library())
+    // Which person it is to be is asked each time, except for a mask that takes no other.
+    const bool isKnown = ofPerson ? wanted.joining && m_masks[size_t(wanted.mask)].is_of_person
+                                  : !kind || m_editor->settings().has_subject(*kind);
+    if (isKnown || !m_editor->library())
         return false;
     stopSearch();
     m_wanted = wanted;
-    m_sought = *kind == SubjectKind::Sky ? Kind::Sky : Kind::Subject;
+    m_sought = ofPerson ? Kind::Person : *kind == SubjectKind::Sky ? Kind::Sky : Kind::Subject;
     // Tells the answers apart: one that nobody waits for any more comes, too.
     const auto asked = std::make_shared<PhotoLibrary::SubjectSearch>();
-    *asked = m_editor->library()->findSubject(
-        m_editor->key(), *kind, [self = QPointer(this), asked](const PhotoLibrary::SubjectAnswer &answer) {
-            if (self && self->m_running == *asked)
-                self->setAnswer(answer);
-        });
+    const auto done = [self = QPointer(this), asked](const auto &answer) {
+        if (self && self->m_running == *asked)
+            self->setAnswer(answer);
+    };
+    PhotoLibrary *library = m_editor->library();
+    *asked = ofPerson ? library->findPersons(m_editor->key(), done) : library->findSubject(m_editor->key(), *kind, done);
     m_running = *asked;
     setSearch(Search::Running);
     return true;
@@ -721,37 +827,78 @@ void MaskTool::setAnswer(const PhotoLibrary::SubjectAnswer &answer)
     take();
 }
 
-// Goes on with the answer, though not while something is held: another mask would come under it.
+void MaskTool::setAnswer(const PhotoLibrary::PersonsAnswer &answer)
+{
+    m_running.reset();
+    m_answer = answer;
+    take();
+}
+
+// Goes on with the answer, though not while something is held: another mask would come under it, or a choice.
 void MaskTool::take()
 {
-    if (!m_answer || !m_wanted || m_down.isAny())
+    if (!m_wanted || m_down.isAny())
         return;
-    const auto answer = std::exchange(m_answer, nullptr);
+    const auto answer = std::exchange(m_answer, {});
+    if (const auto *found = std::get_if<PhotoLibrary::SubjectAnswer>(&answer))
+        finish(**found);
+    else if (const auto *persons = std::get_if<PhotoLibrary::PersonsAnswer>(&answer))
+        finish(*persons);
+}
+
+void MaskTool::finish(const elea::bridge::SubjectAnswer &answer)
+{
     const Wanted wanted = *std::exchange(m_wanted, std::nullopt);
-    switch (answer->state) {
-    case elea::bridge::SubjectState::Found: {
-        m_editor->darkroom()->learnSubject(*answer->subject);
-        m_editor->change([&answer](elea::bridge::Editor &editor) { editor.use_subject(*answer->subject); });
-        // Others may have come since it was asked for.
-        if (const Full full = fullFor(wanted); full != Full::Nothing) {
-            setSearch(Search::NoRoom, PhotoLibrary::Problem::None, full);
-            break;
-        }
-        addWanted(wanted);
+    switch (answer.state) {
+    case elea::bridge::SubjectState::Found:
         setSearch(Search::None);
-        emit subjectAdded();
+        addFound(*answer.subject, wanted);
         break;
-    }
     case elea::bridge::SubjectState::NothingClear:
         setSearch(Search::NothingClear);
         break;
     case elea::bridge::SubjectState::Failed:
-        setSearch(Search::Failed, toProblem(answer->error));
+        setSearch(Search::Failed, toProblem(answer.error));
         break;
     default:
         setSearch(Search::None);
         break;
     }
+}
+
+void MaskTool::finish(const PhotoLibrary::PersonsAnswer &answer)
+{
+    const std::size_t count = answer->persons->count();
+    // Others may have come since they were asked for.
+    const Full full = fullFor(*m_wanted);
+    if (answer->state == elea::bridge::SubjectState::Found && count > 1 && full == Full::Nothing) {
+        m_persons = answer;
+        follow();
+        setSearch(Search::Choosing);
+        return;
+    }
+    m_wanted.reset();
+    if (answer->state == elea::bridge::SubjectState::Failed)
+        setSearch(Search::Failed, toProblem(answer->error));
+    else if (answer->state != elea::bridge::SubjectState::Found)
+        setSearch(Search::None);
+    else if (count > 1)
+        setSearch(Search::NoRoom, PhotoLibrary::Problem::None, full);
+    else
+        setSearch(count == 1 ? Search::Alone : Search::NothingClear);
+}
+
+void MaskTool::addFound(const elea::bridge::FoundSubject &found, const Wanted &wanted)
+{
+    m_editor->darkroom()->learnSubject(found);
+    m_editor->change([&found](elea::bridge::Editor &editor) { editor.use_subject(found); });
+    // Others may have come since it was asked for.
+    if (const Full full = fullFor(wanted); full != Full::Nothing) {
+        setSearch(Search::NoRoom, PhotoLibrary::Problem::None, full);
+        return;
+    }
+    addWanted(wanted);
+    emit subjectAdded();
 }
 
 void MaskTool::addWanted(const Wanted &wanted)
@@ -1009,10 +1156,59 @@ void MaskTool::endStroke(bool keeps)
         emit changed();
 }
 
-MaskAreaLayer::MaskAreaLayer(QQuickItem *parent)
+TintLayer::TintLayer(QQuickItem *parent)
     : QQuickItem(parent)
 {
     setFlag(ItemHasContents);
+}
+
+bool TintLayer::isShown() const
+{
+    return !m_picture.isNull();
+}
+
+QImage TintLayer::picture() const
+{
+    return m_picture;
+}
+
+std::array<std::uint8_t, 4> TintLayer::channels() const
+{
+    return {std::uint8_t(m_color.red()), std::uint8_t(m_color.green()), std::uint8_t(m_color.blue()),
+            std::uint8_t(m_color.alpha())};
+}
+
+void TintLayer::show(const QImage &picture)
+{
+    const bool wasShown = isShown();
+    if (!wasShown && picture.isNull())
+        return;
+    m_picture = picture;
+    update();
+    if (wasShown != isShown())
+        emit shownChanged();
+}
+
+QSGNode *TintLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
+{
+    auto *node = static_cast<QSGImageNode *>(oldNode);
+    if (m_picture.isNull() || size().isEmpty()) {
+        delete node;
+        return nullptr;
+    }
+    if (!node) {
+        node = window()->createImageNode();
+        node->setOwnsTexture(true);
+        node->setFiltering(QSGTexture::Linear);
+    }
+    node->setTexture(window()->createTextureFromImage(m_picture, QQuickWindow::TextureHasAlphaChannel));
+    node->setRect(boundingRect());
+    return node;
+}
+
+MaskAreaLayer::MaskAreaLayer(QQuickItem *parent)
+    : TintLayer(parent)
+{
 }
 
 MaskTool *MaskAreaLayer::tool() const
@@ -1031,16 +1227,6 @@ void MaskAreaLayer::setTool(MaskTool *tool)
         connect(m_tool, &MaskTool::changed, this, &MaskAreaLayer::follow);
     follow();
     emit toolChanged();
-}
-
-bool MaskAreaLayer::isShown() const
-{
-    return !m_picture.isNull();
-}
-
-QImage MaskAreaLayer::picture() const
-{
-    return m_picture;
 }
 
 void MaskAreaLayer::follow()
@@ -1069,11 +1255,9 @@ void MaskAreaLayer::draw()
     }
     m_stale = false;
     PhotoLibrary *library = m_tool->editor()->library();
-    const std::array<std::uint8_t, 4> color{std::uint8_t(m_color.red()), std::uint8_t(m_color.green()),
-                                            std::uint8_t(m_color.blue()), std::uint8_t(m_color.alpha())};
-    library->workers().start([library, self = QPointer<MaskAreaLayer>(this), area = m_area, room = m_room, color] {
-        QImage picture = toQImage((*room)->area(**area, color));
-        picture.reinterpretAsFormat(QImage::Format_RGBA8888_Premultiplied);
+    library->workers().start([library, self = QPointer<MaskAreaLayer>(this), area = m_area, room = m_room,
+                              color = channels()] {
+        const QImage picture = toTint((*room)->area(**area, color));
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
             library, [self, picture] {
@@ -1089,30 +1273,32 @@ void MaskAreaLayer::draw()
     });
 }
 
-void MaskAreaLayer::show(const QImage &picture)
+PersonLayer::PersonLayer(QQuickItem *parent)
+    : TintLayer(parent)
 {
-    const bool wasShown = isShown();
-    if (!wasShown && picture.isNull())
-        return;
-    m_picture = picture;
-    update();
-    if (wasShown != isShown())
-        emit shownChanged();
 }
 
-QSGNode *MaskAreaLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
+void PersonLayer::componentComplete()
 {
-    auto *node = static_cast<QSGImageNode *>(oldNode);
-    if (m_picture.isNull() || size().isEmpty()) {
-        delete node;
-        return nullptr;
-    }
-    if (!node) {
-        node = window()->createImageNode();
-        node->setOwnsTexture(true);
-        node->setFiltering(QSGTexture::Linear);
-    }
-    node->setTexture(window()->createTextureFromImage(m_picture, QQuickWindow::TextureHasAlphaChannel));
-    node->setRect(boundingRect());
-    return node;
+    TintLayer::componentComplete();
+    connect(this, &PersonLayer::personChanged, this, &PersonLayer::draw);
+    draw();
+}
+
+void PersonLayer::draw()
+{
+    const auto persons = m_tool ? m_tool->found() : nullptr;
+    if (!persons || m_person < 0)
+        return;
+    PhotoLibrary *library = m_tool->editor()->library();
+    library->workers().start([library, self = QPointer(this), persons, person = m_person, color = channels()] {
+        const QImage picture = toTint(persons->persons->tint(std::uint32_t(person), color));
+        QMetaObject::invokeMethod(
+            library, [self, person, picture] {
+                // Another one has their place once the photo was turned.
+                if (self && self->m_person == person)
+                    self->show(picture);
+            },
+            Qt::QueuedConnection);
+    });
 }

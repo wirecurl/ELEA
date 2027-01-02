@@ -17,12 +17,15 @@ ColumnLayout {
     required property bool tinting
     // Whether it knows masks of several shapes, and all but a range.
     required property bool joins
-    // Whether masks can be of the subject of the photo and of its sky: it is known, or there is a server to find it.
+    // Whether masks can be of the subject of the photo and of its sky: it is known, or there is a server to find it. The
+    // persons in it are asked for each time.
     required property bool finds
     required property bool findsSky
+    required property bool findsPersons
     // Whether the user could have the server find it, and is to hear of that.
     required property bool missesSubject
     required property bool missesSky
+    required property bool missesPersons
     readonly property bool has: root.tool.chosen >= 0 && !root.tool.begins
     readonly property bool canJoin: root.joins && root.has
     readonly property bool several: root.has && root.tool.shapes.length > 1
@@ -121,9 +124,9 @@ ColumnLayout {
         case MaskTool.Full.Shapes:
             return qsTr("The masks of a photo have at most %n shapes together.", "", root.tool.mostShapes)
         case MaskTool.Full.Subjects:
-            return qsTr("The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first.")
+            return qsTr("The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first.")
         case MaskTool.Full.OtherSubject:
-            return qsTr("A mask is of either the subject or the sky. Add a mask of its own for this.")
+            return qsTr("A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this.")
         default:
             return ""
         }
@@ -155,16 +158,39 @@ ColumnLayout {
         }
     }
 
+    // And why it told nobody apart.
+    function personsProblem(problem: int): string {
+        switch (problem) {
+        case Library.Problem.SubjectsDisabled:
+            return qsTr("Telling persons apart is turned off on this server.")
+        case Library.Problem.SubjectsNotReady:
+            return qsTr("The models that tell persons apart are not on the server yet. Try again later.")
+        case Library.Problem.TooManySubjects:
+            return qsTr("Too many photos are waiting to have their persons told apart. Try again in a moment.")
+        case Library.Problem.ServerMemoryLow:
+            return qsTr("The server has too little free memory to tell persons apart right now. Try again later.")
+        case Library.Problem.SubjectFailed:
+            return qsTr("The persons in the photo could not be looked for. Try again.")
+        default:
+            return Library.describeLive(problem)
+        }
+    }
+
     readonly property string searchText: {
         const ofSky = root.tool.sought === MaskTool.Kind.Sky
+        const ofPersons = root.tool.sought === MaskTool.Kind.Person
         switch (root.tool.search) {
         case MaskTool.Search.Running:
-            return ofSky ? qsTr("Looking for the sky …") : qsTr("Looking for the subject …")
+            return ofPersons ? qsTr("Looking for persons …") : ofSky ? qsTr("Looking for the sky …") : qsTr("Looking for the subject …")
         case MaskTool.Search.NothingClear:
-            return ofSky ? qsTr("No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.")
+            return ofPersons ? qsTr("No persons were found in this photo. You can paint over somebody with the brush instead.")
+                 : ofSky ? qsTr("No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.")
                          : qsTr("No clear subject was found in this photo. You can paint over it with the brush instead.")
+        case MaskTool.Search.Alone:
+            return qsTr("Only one person was found in this photo. Choose “Subject” or “Background” for them instead.")
         case MaskTool.Search.Failed:
-            return ofSky ? root.skyProblem(root.tool.searchProblem) : Library.describeLive(root.tool.searchProblem)
+            return ofPersons ? root.personsProblem(root.tool.searchProblem)
+                 : ofSky ? root.skyProblem(root.tool.searchProblem) : Library.describeLive(root.tool.searchProblem)
         case MaskTool.Search.NoRoom:
             return root.problem(root.tool.searchFull)
         default:
@@ -179,7 +205,16 @@ ColumnLayout {
     Connections {
         target: root.tool
         function onSubjectAdded() {
-            root.told(root.tool.sought === MaskTool.Kind.Sky ? qsTr("The sky was found.") : qsTr("The subject was found."))
+            root.told(root.tool.sought === MaskTool.Kind.Person ? root.maskName(root.tool.chosen)
+                    : root.tool.sought === MaskTool.Kind.Sky ? qsTr("The sky was found.") : qsTr("The subject was found."))
+        }
+        function onSearchChanged() {
+            if (!root.tool.choosing)
+                return
+            root.told(qsTr("%n person(s) in the photo", "", root.tool.persons.length))
+            // They would stay open over the choice.
+            addMenu.close()
+            maskMenu.close()
         }
     }
 
@@ -346,6 +381,23 @@ ColumnLayout {
                     leftPadding: 42
                     text: root.whyNot(root.findsSky, root.missesSky, root.tool.full, root.tool.skyFull)
                 }
+                FoundItem {
+                    place: 7
+                    full: root.tool.personFull
+                    visible: root.findsPersons || root.missesPersons
+                    enabled: root.findsPersons && full === MaskTool.Full.Nothing
+                }
+                FoundItem {
+                    place: 8
+                    full: root.tool.personFull
+                    visible: root.findsPersons
+                }
+                MenuNote {
+                    objectName: "personProblem"
+                    width: addMenu.availableWidth
+                    leftPadding: 42
+                    text: root.whyNot(root.findsPersons, root.missesPersons, root.tool.full, root.tool.personFull)
+                }
                 MenuNote {
                     objectName: "masksProblem"
                     width: addMenu.availableWidth
@@ -369,8 +421,10 @@ ColumnLayout {
                     kinds: root.kinds
                     finds: root.finds
                     findsSky: root.findsSky
+                    findsPersons: root.findsPersons || root.tool.knowsPerson
                     subjectProblem: root.whyNot(root.finds, false, root.tool.shapesFull, root.tool.subjectShapesFull)
                     skyProblem: root.whyNot(root.findsSky, false, root.tool.shapesFull, root.tool.skyShapesFull)
+                    personProblem: root.whyNot(findsPersons, false, root.tool.shapesFull, root.tool.personShapesFull)
                     prefix: "unite"
                 }
                 MaskShapeMenu {
@@ -383,8 +437,10 @@ ColumnLayout {
                     kinds: root.kinds
                     finds: root.finds
                     findsSky: root.findsSky
+                    findsPersons: root.findsPersons || root.tool.knowsPerson
                     subjectProblem: root.whyNot(root.finds, false, root.tool.shapesFull, root.tool.subjectShapesFull)
                     skyProblem: root.whyNot(root.findsSky, false, root.tool.shapesFull, root.tool.skyShapesFull)
+                    personProblem: root.whyNot(findsPersons, false, root.tool.shapesFull, root.tool.personShapesFull)
                     prefix: "subtract"
                 }
                 MaskShapeMenu {
@@ -397,8 +453,10 @@ ColumnLayout {
                     kinds: root.kinds
                     finds: root.finds
                     findsSky: root.findsSky
+                    findsPersons: root.findsPersons || root.tool.knowsPerson
                     subjectProblem: root.whyNot(root.finds, false, root.tool.shapesFull, root.tool.subjectShapesFull)
                     skyProblem: root.whyNot(root.findsSky, false, root.tool.shapesFull, root.tool.skyShapesFull)
+                    personProblem: root.whyNot(findsPersons, false, root.tool.shapesFull, root.tool.personShapesFull)
                     prefix: "within"
                 }
                 MenuNote {

@@ -362,6 +362,16 @@ pub fn full_for_subject(masks: &[Mask], kind: SubjectKind, mask: Option<&Mask>) 
     (is_new && subjects.len() >= MAX_SUBJECTS).then_some(Full::Subjects)
 }
 
+/// What is in the way of a further mask because it is of this very person, or of such a shape of `mask`.
+#[must_use]
+pub fn full_for_person(masks: &[Mask], person: &MaskSubject, mask: Option<&Mask>) -> Option<Full> {
+    if let Some(own) = mask.and_then(Mask::subject) {
+        return (own != person).then_some(Full::OtherSubject);
+    }
+    let subjects = Mask::subjects_of(masks);
+    (!subjects.contains(&person) && subjects.len() >= MAX_SUBJECTS).then_some(Full::Subjects)
+}
+
 fn full_for(masks: &[Mask], more: usize) -> Option<Full> {
     (masks.iter().flat_map(Mask::shapes).count() + more > MAX_SHAPES).then_some(Full::Shapes)
 }
@@ -1034,6 +1044,30 @@ mod tests {
             (Some(Full::Shapes), Some(Full::Shapes))
         );
         assert_eq!(full_for_mask(&vec![gradient(); MAX_MASKS], 1), Some(Full::Masks));
+    }
+
+    #[test]
+    fn only_those_with_a_mask_can_have_another_one_beside_two_subjects() {
+        let of = |map: &str, kind| MaskSubject { map: map.repeat(32), kind };
+        let [anybody, somebody, another] = ["0a", "5b", "77"].map(|map| of(map, SubjectKind::Person));
+        let mask = |subject: &MaskSubject| new_subject(subject.clone(), false);
+        let subject = mask(&of("3c", SubjectKind::Subject));
+        let two = [mask(&anybody), mask(&somebody)];
+        let beside = [subject.clone(), mask(&anybody)];
+        for (masks, person, joined, full) in [
+            (&[][..], &anybody, None, None),
+            (&two[..1], &another, None, None),
+            (&two[..], &somebody, None, None),
+            (&two[..], &another, None, Some(Full::Subjects)),
+            (&beside[..], &somebody, None, Some(Full::Subjects)),
+            (&beside[..], &anybody, Some(&gradient()), None),
+            (&beside[..], &somebody, Some(&gradient()), Some(Full::Subjects)),
+            (&two[..1], &anybody, Some(&two[0]), None),
+            (&two[..1], &somebody, Some(&two[0]), Some(Full::OtherSubject)),
+            (&beside[..1], &anybody, Some(&subject), Some(Full::OtherSubject)),
+        ] {
+            assert_eq!(full_for_person(masks, person, joined), full, "{person:?} for {joined:?} of {masks:?}");
+        }
     }
 
     #[test]

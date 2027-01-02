@@ -84,12 +84,14 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool makesCopies READ makesCopies NOTIFY accountChanged)
     // The same of several versions of a photo.
     Q_PROPERTY(bool copiesVersions READ copiesVersions NOTIFY accountChanged)
-    // Whether it finds the subject of a photo for masks of that, and its sky.
+    // Whether it finds the subject of a photo for masks of that, its sky, and each person in it.
     Q_PROPERTY(bool findsSubjects READ findsSubjects NOTIFY accountChanged)
     Q_PROPERTY(bool findsSky READ findsSky NOTIFY accountChanged)
+    Q_PROPERTY(bool findsPersons READ findsPersons NOTIFY accountChanged)
     // Whether it does not though the user could have it do so.
     Q_PROPERTY(bool missesSubjects READ missesSubjects NOTIFY accountChanged)
     Q_PROPERTY(bool missesSky READ missesSky NOTIFY accountChanged)
+    Q_PROPERTY(bool missesPersons READ missesPersons NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -328,6 +330,9 @@ public:
     // Has the server look for what is of this kind in a photo until that is stopped. `done` comes in any case.
     SubjectSearch findSubject(qint64 key, elea::bridge::SubjectKind kind,
                               std::function<void(const SubjectAnswer &)> done);
+    using PersonsAnswer = std::shared_ptr<const elea::bridge::PersonsAnswer>;
+    // The same for each person in it.
+    SubjectSearch findPersons(qint64 key, std::function<void(const PersonsAnswer &)> done);
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits, or of what photos were recognised as; {count, undo} as turn() returns it.
@@ -369,8 +374,10 @@ public:
     bool copiesVersions() const;
     bool findsSubjects() const;
     bool findsSky() const;
+    bool findsPersons() const;
     bool missesSubjects() const;
     bool missesSky() const;
+    bool missesPersons() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;
@@ -598,6 +605,9 @@ signals:
 private:
     CopyControl newCopyControl();
     void stopSearches();
+    // Asks the server something on the worker for that; what comes of it is done here.
+    using Ask = std::function<std::function<void()>(const elea::bridge::SubjectSearch &)>;
+    SubjectSearch search(Ask ask);
     class Events;
     friend class Events;
     class Opener;
