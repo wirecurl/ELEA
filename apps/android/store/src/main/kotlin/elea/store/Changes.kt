@@ -680,6 +680,9 @@ internal class Changes(
                 }.firstOrNull()
         }
 
+    /** As [elea.store.isOutdated]. */
+    fun isOutdated(change: QueuedChange): Boolean = database.look { isOutdated(it, change) }
+
     /** How many changes the server does not have yet. */
     fun waiting(): Int = database.look(::countWaiting)
 

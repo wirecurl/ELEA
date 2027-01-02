@@ -451,8 +451,86 @@ class PhotoEditsTest {
         val strange = """{"quarterTurns":"one","crop":7}"""
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = strange)))))
         assertEquals(false, asset(1).edit?.isKnown)
+        assertTrue(changes.enqueue(VersionChange.Keep("Mine"), key(1)))
+        assertEquals("kept as it came", json(strange), json(command()).jsonObject["edit"])
+        sent()
         changes.enqueue(EditChange.Turn(1), keys(1))
         assertEquals(300 to 200, sizeOf(1))
+    }
+
+    /** Light whose contrast, or a style whose strength, a later app writes as more than a number. */
+    private val unreadable =
+        listOf(
+            ""","adjustments":{"contrast":{"low":5,"high":0.30000000000000004}}""",
+            ""","style":{"strength":{"at":5}}""",
+        ).map { settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = it) }
+
+    private fun text(number: Int) =
+        database.look { connection ->
+            connection.query("SELECT settings FROM edits WHERE asset_id = ?", id(number)) { it.getText(0) }.single()
+        }
+
+    private fun assertUnknown(change: () -> Unit) {
+        val waiting = changes.waiting()
+        assertEquals("unknown_edit", assertThrows(Impossible::class.java) { change() }.code)
+        assertEquals(waiting, changes.waiting())
+    }
+
+    @Test
+    fun `light in a form the app cannot read shows as the server draws it and is never overwritten`() {
+        for (settings in unreadable) {
+            sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = settings)), photo(5))))
+            assertEquals(json(settings), json(text(1)))
+            assertEquals(half to false, asset(1).edit?.let { it.settings to it.isKnown })
+            assertFalse(asset(1).isRedrawn)
+
+            assertUnknown { changes.enqueue(set(half), keys(1)) }
+            assertUnknown { paste(5, 1) }
+            assertNull("nor is the other one", asset(5).edit)
+            assertEquals(listOf(key(5)) to 1, database.look { stylableAmong(it, keys(1, 5)) }.run { keys to later })
+            assertNull(database.look { readUnstyled(it, key(1)) })
+
+            changes.enqueue(EditChange.Turn(1), keys(1))
+            assertEquals("the server's picture is turned", 300 to 200, sizeOf(1))
+            val kept = json(checkNotNull(asset(1).edit).let { it.colour })
+            assertEquals(json(settings).jsonObject.filterKeys { it in setOf("adjustments", "style") }, kept)
+            sent()
+        }
+    }
+
+    @Test
+    fun `light in a form the app cannot read goes only when asked to and comes back whole`() {
+        for (settings in unreadable) {
+            sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = settings)))))
+            val undo = checkNotNull(changes.enqueue(EditChange.Reset, keys(1)))
+            assertNull(asset(1).edit)
+            changes.enqueue(undo)
+            assertEquals(half to false, asset(1).edit?.let { it.settings to it.isKnown })
+            assertFalse(asset(1).isRedrawn)
+            repeat(2) { sent() }
+        }
+    }
+
+    @Test
+    fun `what was queued before an edit came that the app cannot read does not overwrite it`() {
+        fun isOutdated() = changes.isOutdated(checkNotNull(changes.next())).also { sent() }
+        for ((settings, isPasted) in unreadable.map { it to false } + (unknown to true)) {
+            val queued =
+                listOf<() -> Unit>(
+                    { changes.enqueue(set(half), keys(1)) },
+                    { paste(1) },
+                    { changes.enqueue(EditChange.Turn(1), keys(1)) },
+                    { changes.enqueue(EditChange.Reset, keys(1)) },
+                )
+            val outdated =
+                queued.map { queue ->
+                    sync(1, settings(quarterTurns = 1))
+                    queue()
+                    sync(1, settings)
+                    isOutdated()
+                }
+            assertEquals(settings, listOf(true, !isPasted, false, false), outdated)
+        }
     }
 
     @Test
@@ -697,7 +775,7 @@ class PhotoEditsTest {
         fun colourOf(number: Int) = json(checkNotNull(asset(number).edit).colour)
         val (old, new) = listOf("""{"exposure":0.5}""", """{"exposure":0.5,"process":2}""")
         val sent = { light: String ->
-            """{"adjustments":$light,"style":{"adjustments":$new,"own":$light,"fitted":$light}}"""
+            """{"adjustments":$light,"style":{"adjustments":$new,"own":$light,"fitted":$light,"strength":100.0}}"""
         }
         sync(
             page(

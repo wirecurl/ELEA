@@ -1678,6 +1678,10 @@ public class Library private constructor(
                     refuse(next, VERSIONS_UNKNOWN)
                 }
 
+                changes.isOutdated(next) -> {
+                    refuse(next, "unknown_edit")
+                }
+
                 else -> {
                     val request = requestOf(next.commandId, command)
                     val result = api.send<JsonObject, CommandResult>("POST", "api/commands", request)

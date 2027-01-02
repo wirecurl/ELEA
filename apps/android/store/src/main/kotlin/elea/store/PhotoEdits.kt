@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import elea.core.Area
+import elea.core.LightForm
 import elea.core.Mask
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
@@ -225,7 +226,12 @@ public interface EditPainter : EditRules {
 internal class EditSettings private constructor(
     private val json: JsonObject,
     val edit: PhotoEdit,
+    /** Whether [edit] says how the photo lies and what of it is left; else that is in no form this app can read. */
+    private val isPlaced: Boolean = true,
 ) {
+    /** The same where what cannot be read is out of the way of what is set anew. */
+    private val kept = if (isPlaced) json else JsonObject(json - KNOWN + (UNREAD to json))
+
     /** None also when a later app made some, which are then among what this one does not know. */
     val masks: List<Mask> = json[MASKS]?.let(Mask::allKnown).orEmpty()
 
@@ -242,7 +248,7 @@ internal class EditSettings private constructor(
 
     /** What this app does not know: beside the settings, and in those that are made of several numbers. */
     private val others =
-        mapOf("" to json - KNOWN - ADJUSTMENTS - STYLE - knownFields()) +
+        mapOf("" to kept - KNOWN - ADJUSTMENTS - STYLE - knownFields()) +
             PARTS.mapValues { (name, known) -> (json[name] as? JsonObject)?.minus(known).orEmpty() }
 
     private fun knownFields() =
@@ -253,7 +259,10 @@ internal class EditSettings private constructor(
     /** Light and colour, as they came. */
     private val adjustments = json[ADJUSTMENTS]?.takeUnless { it == JsonObject(emptyMap()) }
 
-    val isKnown: Boolean get() = others.values.all { it.isEmpty() }
+    /** Whether light and colour and the style in them are in the form this app reads. */
+    val hasReadableLight: Boolean = LightForm.isReadable(json[ADJUSTMENTS], json[STYLE])
+
+    val isKnown: Boolean get() = hasReadableLight && others.values.all { it.isEmpty() }
 
     /** What only tells how the masks change light is no change of its own. */
     val isAdjusted: Boolean get() = adjustments != null && (adjustments as? JsonObject)?.keys != setOf(PROCESS)
@@ -301,7 +310,7 @@ internal class EditSettings private constructor(
         val parts =
             mapOf(CROP to known.getValue(CROP).jsonObject, PERSPECTIVE to tilt)
                 .mapValues { (name, numbers) -> JsonObject(others.getValue(name) + numbers) }
-        return EditSettings(JsonObject(json - KNOWN + known + parts), edit)
+        return EditSettings(JsonObject(kept - KNOWN + known + parts), edit)
     }
 
     /** The same with this [colour] in place of its own. As with a perspective, it says so when that is of the picture. */
@@ -383,6 +392,7 @@ internal class EditSettings private constructor(
         private val COLOUR = setOf(ADJUSTMENTS, STYLE, RAW)
         private const val LOOK = "look"
         private const val LUT = "lut"
+        private const val UNREAD = "unread"
         private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP, PERSPECTIVE)
         private val PARTS =
             mapOf(
@@ -424,7 +434,7 @@ internal class EditSettings private constructor(
             return try {
                 EditSettings(json, format.decodeFromJsonElement(json))
             } catch (_: SerializationException) {
-                EditSettings(JsonObject(json - KNOWN + ("unread" to json)), PhotoEdit.NONE)
+                EditSettings(json, PhotoEdit.NONE, isPlaced = false)
             }
         }
     }
@@ -926,6 +936,7 @@ private fun EditChange.of(
 
         is EditChange.Paste -> {
             val old = before.orNone()
+            if (!old.hasReadableLight) throw Impossible("unknown_edit")
             old.withCopied(rules.copied(colour, old.colour, old.masks, hasRaw()))
         }
 
@@ -974,6 +985,24 @@ internal fun undo(
         namingsOf = done.photos.first().asset,
     )
     apply(connection, still.map { it.asset })
+}
+
+/** Whether the queued [change] would overwrite an edit that came since and that this app does not know. */
+internal fun isOutdated(
+    connection: SQLiteConnection,
+    change: QueuedChange,
+): Boolean {
+    fun isAnyEdit(holds: (EditSettings) -> Boolean) =
+        change.assetIds.any { id ->
+            connection
+                .query("SELECT settings FROM edits WHERE asset_id = ?", id) { EditSettings.of(it.getText(0)) }
+                .any(holds)
+        }
+    return when (change.field) {
+        Field.PHOTO_EDIT -> isAnyEdit { !it.isKnown }
+        Field.PHOTO_STYLE -> isAnyEdit { !it.hasReadableLight }
+        else -> false
+    }
 }
 
 /** The settings the queued [change] of one photo gives it; null for one that is not about that. */
