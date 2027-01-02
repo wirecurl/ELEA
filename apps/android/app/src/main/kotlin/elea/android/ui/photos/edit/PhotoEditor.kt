@@ -107,6 +107,7 @@ import elea.engine.Unpicked
 import elea.store.Asset
 import elea.store.EYES_SINCE
 import elea.store.EditState
+import elea.store.FINDS_SKY
 import elea.store.Library
 import elea.store.MASKS_SINCE
 import elea.store.MASK_COLOURS_SINCE
@@ -114,6 +115,7 @@ import elea.store.MASK_SHAPES_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.RETOUCH_SINCE
 import elea.store.Resource
+import elea.store.SKY_SINCE
 import elea.store.VERSIONS_SINCE
 import elea.store.VersionNames
 import kotlinx.coroutines.flow.collectLatest
@@ -190,6 +192,8 @@ internal fun PhotoEditor(
                 val finder = rememberPhotoFinder(library, asset.key)
                 val search = rememberSubjectSearch(library, finder, state, masks) { state.isTouched || isHeld() }
                 val offered = offeredBy(editing, finding, state.masks, LocalIsAdmin.current)
+                val findsSky = editing >= SKY_SINCE && finding >= FINDS_SKY
+                val improvements = rememberImprovements(library, asset.key, photo, state, finder, history, findsSky)
                 val choice by remember(search, masks, state) { derivedStateOf { choiceOf(search, masks, state) } }
                 val desk =
                     Desk(
@@ -211,6 +215,7 @@ internal fun PhotoEditor(
                         tint,
                         darkroom,
                         looks,
+                        improvements,
                         history,
                         presets,
                         KeptVersions(asset, edits).takeIf { editing >= VERSIONS_SINCE },
@@ -400,6 +405,7 @@ internal class Desk(
     val tint: PhotoPicker<TintRange>,
     val darkroom: Darkroom,
     val looks: Looks,
+    val improvements: Improvements,
     val history: EditHistory,
     val presets: NewPresets,
     /** Null where the server keeps none. */
@@ -554,7 +560,7 @@ private fun Editor(
         if (showsHistory) {
             HistoryPanel(desk.history, desk.versions, desk.labels, closeHistory, modifier)
         } else {
-            Tools(desk, tab, offered, choose, messages, space, modifier)
+            Tools(desk, tab, offered, choose, { opened = EditorTab.MASKS }, messages, space, modifier)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().telling(state).safeDrawingPadding()) {
@@ -666,6 +672,10 @@ private fun dialOn(
             dialOf(state, setting, labels)
         }
 
+        tab == EditorTab.LOOKS && desk.improvements.part != Part.PHOTO -> {
+            desk.improvements.strength(labels)
+        }
+
         tab == EditorTab.LOOKS && state.colour.style?.isMixable == true -> {
             strengthOf(state, labels)
         }
@@ -701,6 +711,7 @@ private fun Tools(
     tab: EditorTab,
     offered: Offered?,
     onChoose: (Enum<*>) -> Unit,
+    onMasks: () -> Unit,
     messages: SnackbarHostState,
     space: ToolSpace,
     modifier: Modifier,
@@ -738,7 +749,12 @@ private fun Tools(
                         else -> LookSpace.BELOW
                     }
                 val whole = if (isHigh) Modifier.fillMaxSize().then(low) else room
-                LookControls(state, desk.looks, labels, desk.presets::open, onTell, place, whole)
+                val improving =
+                    Improving(desk.improvements) {
+                        desk.improvements.laid?.let { desk.masks.choose(it.masks.first()) }
+                        onMasks()
+                    }
+                LookControls(state, desk.looks, labels, desk.presets::open, onTell, place, whole, improving)
             }
 
             tab == EditorTab.MASKS -> {

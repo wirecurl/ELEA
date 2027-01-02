@@ -238,6 +238,12 @@ internal class EditHistory(
         return tiles[stage] ?: drawn.draw(stage)?.also { tiles[stage] = it }
     }
 
+    /** The middle of the photo at any [stage], [side] pixels along each side; null when that cannot be drawn. */
+    suspend fun draw(
+        stage: Stage,
+        side: Int,
+    ): Pixels? = drawn.draw(stage, side)
+
     /** Whatever is being worked out ends first. */
     override fun close() {
         drawn.close()

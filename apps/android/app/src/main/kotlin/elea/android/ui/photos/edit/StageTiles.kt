@@ -28,8 +28,11 @@ internal class StageTiles(
     private var subject: Subject? = null
     private var isClosed = false
 
-    /** The middle of the photo at this [stage]; null when that cannot be drawn. */
-    suspend fun draw(stage: Stage): Pixels? {
+    /** The middle of the photo at this [stage], [side] pixels along each side; null when that cannot be drawn. */
+    suspend fun draw(
+        stage: Stage,
+        side: Int = this.side,
+    ): Pixels? {
         if (!stage.isKnown) return null
         val sha256 = LookTable.neededBy(Colour.of(stage.colour).adjustments)
         val bytes = sha256?.let { table(it) ?: return null }

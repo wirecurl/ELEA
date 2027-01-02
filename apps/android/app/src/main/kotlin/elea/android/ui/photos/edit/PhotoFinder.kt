@@ -1,9 +1,14 @@
 package elea.android.ui.photos.edit
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.retain.RetainObserver
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.snapshotFlow
+import elea.core.Mask
+import elea.core.Subject
 import elea.core.SubjectKind
+import elea.core.subjectOf
 import elea.store.Library
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -23,12 +28,26 @@ internal class PhotoFinder(
     private val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : RetainObserver {
     private val maps = mutableMapOf<SubjectKind, Shared<String?>>()
+    private val known = mutableStateMapOf<SubjectKind, String>()
     private val persons = Shared(findPersons)
 
     /** Names the map of what is of this [kind], which is none of persons; null when the photo has no clear one. */
-    suspend fun find(kind: SubjectKind): String? = maps.getOrPut(kind) { Shared { find.invoke(kind) } }.get()
+    suspend fun find(kind: SubjectKind): String? =
+        known[kind] ?: maps.getOrPut(kind) { Shared { find.invoke(kind) } }.get()?.also { known.putIfAbsent(kind, it) }
 
     suspend fun findPersons(): List<FoundPerson> = persons.get()
+
+    /**
+     * Learns from [masks] where what is of this [kind] is, which nobody has to look for again once they are gone, until it
+     * is cancelled.
+     */
+    suspend fun learnFrom(
+        kind: SubjectKind,
+        masks: () -> List<Mask>,
+    ) = snapshotFlow { masks().subjectOf(kind)?.map }.collect { if (it != null) known[kind] = it }
+
+    /** What is known of this [kind] without asking. */
+    fun knownOf(kind: SubjectKind): Subject? = known[kind]?.let { Subject(it, kind) }
 
     /** What [ask] answers, which is asked again only after it failed or all gave up. */
     private inner class Shared<T>(

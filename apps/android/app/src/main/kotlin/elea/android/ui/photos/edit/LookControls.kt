@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -58,8 +60,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import elea.android.R
@@ -71,10 +76,14 @@ import elea.engine.Offer
 import elea.engine.Pixels
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** What tiles are drawn for, which is the widest they are shown. */
 internal val TileSide = 120.dp
+
+/** From here on text leaves the strength no room below square tiles. */
+private const val LARGE = 1.5f
 
 /** Where [LookControls] are. */
 internal enum class LookSpace {
@@ -86,6 +95,12 @@ internal enum class LookSpace {
 
     /** Beside the photo, with room for a grid of tiles, which takes the height that is left. */
     BESIDE_HIGH,
+    ;
+
+    /** How much wider than high tiles are: lower where the strength would have no room below. */
+    val ratio: Float
+        @Composable
+        get() = if (this == BESIDE || (this == BELOW && LocalDensity.current.fontScale > LARGE)) 4f / 3 else 1f
 }
 
 /**
@@ -102,66 +117,100 @@ internal fun LookControls(
     onTell: (Int) -> Unit,
     space: LookSpace,
     modifier: Modifier = Modifier,
+    /** Null when the photo only stands for others. */
+    improving: Improving? = null,
 ) {
     LaunchedEffect(looks) { looks.follow() }
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    val improvements = improving?.improvements?.takeIf { it.parts.isNotEmpty() }
+    // The photo stays put when one goes from one part to the other.
+    val whole = if (space == LookSpace.BELOW) modifier.keepingHeight() else modifier
+    Column(whole, Arrangement.spacedBy(4.dp)) {
+        if (improvements != null) PartChips(improving, hasActions = space == LookSpace.BESIDE)
+        if (improvements == null || improvements.part == Part.PHOTO) {
+            WholePhoto(state, looks, labels, opened, { opened = it }, onKeep, onTell, space)
+        } else {
+            ImprovementControls(state, improving, labels, space)
+        }
+    }
+}
+
+/** Once it was as high as that it stays so, whatever it has in it. */
+@Composable
+private fun Modifier.keepingHeight(): Modifier {
+    val density = LocalDensity.current
+    var highest by remember(density) { mutableIntStateOf(0) }
+    return layout { measurable, constraints ->
+        val least = constraints.constrainHeight(max(highest, constraints.minHeight))
+        val content = measurable.measure(constraints.copy(minHeight = least))
+        highest = content.height
+        layout(content.width, content.height) { content.place(0, 0) }
+    }
+}
+
+/** What there is for all of the photo, of which the user [opened] the shelf with that key. */
+@Composable
+private fun ColumnScope.WholePhoto(
+    state: EditorState,
+    looks: Looks,
+    labels: Labels,
+    opened: String?,
+    onOpen: (String) -> Unit,
+    onKeep: (() -> Unit)?,
+    onTell: (Int) -> Unit,
+    space: LookSpace,
+) {
     val resources = LocalResources.current
     val shelves = remember(looks.offers, labels) { looks.offers.shelves(labels.sorting()) }
-    var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val chosen = looks.chosen
     // That of the photo's own preset, until the user looks at another.
     val shelf =
         shelves.find { it.key == opened }
             ?: shelves.find { shelf -> chosen != null && chosen.name != null && chosen in shelf.offers }
             ?: shelves.first()
-    Column(modifier, Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                if (shelves.size > 1) {
-                    ShelfMenu(shelves, shelf) { opened = it.key }
-                } else {
-                    Text(
-                        shelf.name(LocalResources.current),
-                        Modifier.padding(ButtonDefaults.TextButtonContentPadding),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-            FitSwitch(state, looks, forMany = onKeep == null, onTell)
-            if (onKeep != null) {
-                IconAction(
-                    R.drawable.lucide_bookmark_plus,
-                    stringResource(R.string.preset_save_title),
-                    enabled = !state.isPlain,
-                    onClick = onKeep,
+    Row(Modifier.padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            if (shelves.size > 1) {
+                ShelfMenu(shelves, shelf) { onOpen(it.key) }
+            } else {
+                Text(
+                    shelf.name(LocalResources.current),
+                    Modifier.padding(ButtonDefaults.TextButtonContentPadding),
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
-        val offers = looks.offers.filter { it.isCorrection } + shelf.offers
-        when (space) {
-            LookSpace.BELOW -> Strip(state, looks, offers)
-
-            // Lower, so that the strength has room below.
-            LookSpace.BESIDE -> Strip(state, looks, offers, ratio = 4f / 3)
-
-            LookSpace.BESIDE_HIGH -> Grid(state, looks, offers)
+        FitSwitch(state, looks, forMany = onKeep == null, onTell)
+        if (onKeep != null) {
+            IconAction(
+                R.drawable.lucide_bookmark_plus,
+                stringResource(R.string.preset_save_title),
+                enabled = !state.isPlain,
+                onClick = onKeep,
+            )
         }
-        Strength(state, labels, isInLine = space != LookSpace.BELOW && fitsInLine())
-        val hints =
-            listOfNotNull(
-                state.colour.style?.name?.takeIf { chosen == null && looks.offers.isNotEmpty() }?.let {
-                    stringResource(R.string.look_gone, it)
-                },
-            ) + chosen?.notes.orEmpty().told(resources, labels) +
-                listOfNotNull(
-                    looks.later.takeIf { it > 0 }?.let {
-                        pluralStringResource(R.plurals.looks_later, it, labels.number(it))
-                    },
-                    stringResource(R.string.looks_import_hint).takeIf {
-                        onKeep != null && shelves.size == 1 && looks.later == 0
-                    },
-                )
-        hints.forEach { Hint(it) }
     }
+    val offers = looks.offers.filter { it.isCorrection } + shelf.offers
+    when (space) {
+        LookSpace.BELOW, LookSpace.BESIDE -> Strip(state, looks, offers, space.ratio)
+        LookSpace.BESIDE_HIGH -> Grid(state, looks, offers)
+    }
+    Strength(state, labels, isInLine = space != LookSpace.BELOW && fitsInLine())
+    val hints =
+        listOfNotNull(
+            state.colour.style?.name?.takeIf { chosen == null && looks.offers.isNotEmpty() }?.let {
+                stringResource(R.string.look_gone, it)
+            },
+        ) + chosen?.notes.orEmpty().told(resources, labels) +
+            listOfNotNull(
+                looks.later.takeIf { it > 0 }?.let {
+                    pluralStringResource(R.plurals.looks_later, it, labels.number(it))
+                },
+                stringResource(R.string.looks_import_hint).takeIf {
+                    onKeep != null && shelves.size == 1 && looks.later == 0
+                },
+            )
+    hints.forEach { Hint(it) }
 }
 
 @Composable
@@ -219,6 +268,10 @@ private fun ShelfMenu(
     }
 }
 
+/** How wide the tiles of a strip are: large names need wider ones. */
+@Composable
+internal fun tileWidth(): Dp = (80 * LocalDensity.current.fontScale).coerceIn(80f, TileSide.value).dp
+
 @Composable
 private fun Strip(
     state: EditorState,
@@ -231,15 +284,13 @@ private fun Strip(
     val place = offers.indexOf(looks.chosen) + 1
     // Only when others are shown: what the user taps brings itself into sight.
     LaunchedEffect(offers) { if (place > 0) list.scrollToItem(place) }
-    // Large names need wider tiles.
-    val width = (80 * LocalDensity.current.fontScale).coerceIn(80f, TileSide.value).dp
     LazyRow(
         Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = label },
         list,
         contentPadding = PaddingValues(horizontal = 12.dp),
     ) {
-        item(NONE) { NoLook(state, looks, Modifier.width(width), ratio) }
-        items(offers, key = { it.id }) { Look(state, looks, it, Modifier.width(width), ratio) }
+        item(NONE) { NoLook(state, looks, Modifier.width(tileWidth()), ratio) }
+        items(offers, key = { it.id }) { Look(state, looks, it, Modifier.width(tileWidth()), ratio) }
     }
 }
 
@@ -307,9 +358,12 @@ private fun Look(
     ) { if (!isChosen) scope.launch { looks.lay(offer) } }
 }
 
-/** The photo in a look, with its [name] below. It [isAwaited] while the look is not fitted yet but was chosen. */
+/**
+ * What the photo would look like, with the [name] of that below on up to [lines]. It [isAwaited] while it was chosen but is
+ * not ready yet.
+ */
 @Composable
-private fun Tile(
+internal fun Tile(
     name: String,
     picture: Pixels?,
     isChosen: Boolean,
@@ -317,6 +371,7 @@ private fun Tile(
     ratio: Float,
     isAwaited: Boolean = false,
     enabled: Boolean = true,
+    lines: Int = 1,
     onClick: () -> Unit,
 ) {
     val waiting = stringResource(R.string.look_fitting, name)
@@ -351,9 +406,9 @@ private fun Tile(
             name,
             color = if (isChosen) colours.onSurface else colours.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = lines,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto),
         )
     }
 }

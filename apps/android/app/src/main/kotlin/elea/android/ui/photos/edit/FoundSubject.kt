@@ -61,6 +61,19 @@ internal fun subjectsOf(
     }
 
 /**
+ * How much of each place in the photo with this [key] is what the server has under this [name]. Fails with an
+ * [ApiException], also when that cannot be read.
+ */
+internal suspend fun cellsOf(
+    library: Library,
+    key: Long,
+    name: String,
+): Cells {
+    val map = library.subjectMaps.map(key, name)
+    return withContext(decoding) { map?.let { FoundSubject.of(name, it) } }?.cells ?: throw ApiException.Unexpected(OK)
+}
+
+/**
  * The persons in the photo with this [key], each with their map, without which no mask of them could be drawn. Fails
  * with an [ApiException], also when one of the maps cannot be read.
  */
@@ -73,12 +86,9 @@ internal suspend fun personsOf(
             .findPersons(key)
             .map { person ->
                 async {
-                    val map = library.subjectMaps.map(key, person.map) ?: throw ApiException.Unexpected(OK)
-                    withContext(decoding) {
-                        val found = FoundSubject.of(person.map, map) ?: throw ApiException.Unexpected(OK)
-                        // Drawing would otherwise wait for the first tint.
-                        FoundPerson(person, found.cells).also { it.tint }
-                    }
+                    val cells = cellsOf(library, key, person.map)
+                    // Drawing would otherwise wait for the first tint.
+                    withContext(decoding) { FoundPerson(person, cells).also { it.tint } }
                 }
             }.awaitAll()
     }
