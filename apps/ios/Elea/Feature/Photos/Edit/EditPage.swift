@@ -14,8 +14,7 @@ struct EditPage: View {
     @State private var sections: SectionTables
     @State private var masking: Masking
     @State private var search: MaskSearch
-    /// Waits with saving for what is to be part of the edit.
-    @State private var isSettling = false
+    @State private var saving: EditSaving
     @State private var zoom: StageZoom
     @State private var isFull = false
     /// How the screen is turned for that, which waits while the photo is cropped.
@@ -36,7 +35,9 @@ struct EditPage: View {
         _sections = State(initialValue: SectionTables(desk))
         let masking = Masking(desk)
         _masking = State(initialValue: masking)
-        _search = State(initialValue: MaskSearch(desk, for: masking))
+        let search = MaskSearch(desk, for: masking)
+        _search = State(initialValue: search)
+        _saving = State(initialValue: EditSaving(desk, once: search))
         _zoom = State(initialValue: StageZoom(desk))
         _isAcross = State(initialValue: desk.crop.crop.width > desk.crop.crop.height)
     }
@@ -113,21 +114,17 @@ struct EditPage: View {
             default: break
             }
         }
-        .onDisappear { search.drop() }
+        .onDisappear {
+            saving.giveUp()
+            search.drop()
+        }
         .onChange(of: chosen) { sections.tools.stop() }
         .accessibilityAction(.escape) { if isFull { isFull = false } else { close() } }
     }
 
     private func bar(isNarrow: Bool) -> some View {
-        EditBar(desk: desk, search: search, isSettling: isSettling, isNarrow: isNarrow, isFull: $isFull, onClose: close, onSave: save)
-    }
-
-    private func save() {
-        Task {
-            isSettling = true
-            let isWhole = await search.settle()
-            isSettling = false
-            if isWhole, desk.canSave, await desk.save() { onClose() }
+        EditBar(desk: desk, search: search, saving: saving, isNarrow: isNarrow, isFull: $isFull, onClose: close) {
+            saving.save(then: onClose)
         }
     }
 
@@ -273,6 +270,8 @@ struct EditPage: View {
 
     private func close() {
         if desk.isSaving { return }
+        // Nobody has saved what they may be about to discard.
+        saving.giveUp()
         if desk.state.isChanged || search.isAwaited { asks = true } else { onClose() }
     }
 }
@@ -283,7 +282,7 @@ struct EditBar: View {
 
     let desk: EditDesk
     let search: MaskSearch
-    let isSettling: Bool
+    let saving: EditSaving
     /// In two rows.
     let isNarrow: Bool
     @Binding var isFull: Bool
@@ -354,7 +353,7 @@ struct EditBar: View {
     }
 
     private var save: some View {
-        SaveButton(isBusy: desk.isSaving || isSettling, action: onSave).disabled(!desk.canSave && !search.isAwaited)
+        SaveButton(isBusy: desk.isSaving || saving.isWaiting, action: onSave).disabled(!saving.isPossible)
     }
 }
 
