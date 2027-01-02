@@ -77,12 +77,7 @@ struct InfoSheet: View {
 
     @ViewBuilder
     private var rows: some View {
-        let taken = Date(clock: photo.taken)
-        FactRow(
-            icon: .lucideCalendar,
-            title: Text(taken, format: .clock.day().month(.wide).year()),
-            detail: Text(taken, format: .clock.weekday(.wide).hour().minute())
-        )
+        FactRow(icon: .lucideCalendar, title: photo.day, detail: photo.time)
         if let place = details?.place {
             RowText(icon: .lucideMapPin, title: Text(verbatim: place.name()), detail: place.surroundings().map(Text.init(verbatim:)))
                 .cardRow()

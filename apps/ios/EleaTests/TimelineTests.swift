@@ -25,6 +25,19 @@ struct TimelineTests {
         #expect(Timeline().months.isEmpty)
     }
 
+    @MainActor
+    @Test func `shows the time on the clock there wherever the device is`() throws {
+        let photo = try Photo.sample(1, taken: clock(2026, 1, 31, 23))
+        for text in [photo.day, photo.time] {
+            let pictures = try [0, 9].map {
+                let zone = try #require(TimeZone(secondsFromGMT: $0 * 3600))
+                let picture = ImageRenderer(content: text.environment(\.timeZone, zone)).uiImage
+                return try #require(picture?.pngData())
+            }
+            #expect(pictures[0] == pictures[1])
+        }
+    }
+
     @Test func `goes on without months in another order`() throws {
         let photos: [Photo] = try [.sample(1, taken: clock(2025, 1, 1)), .sample(2, taken: clock(2026, 5, 1)), .sample(3, taken: 0)]
         let timeline = Timeline(photos, hasMonths: false)

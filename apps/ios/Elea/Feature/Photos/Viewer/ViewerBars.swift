@@ -61,14 +61,19 @@ private struct ViewerFramingBar: View {
     }
 }
 
+extension Photo {
+    /// When it was taken. A `Text` with a format would show that in the time zone of the device, whatever the format says.
+    var day: Text { Text(verbatim: Date(clock: taken).formatted(.clock.day().month(.wide).year())) }
+    var time: Text { Text(verbatim: Date(clock: taken).formatted(.clock.weekday(.wide).hour().minute())) }
+}
+
 private struct PhotoTitle: View {
     let photo: Photo
 
     var body: some View {
-        let taken = Date(clock: photo.taken)
         VStack(alignment: .leading, spacing: 0) {
-            Text(taken, format: .clock.day().month(.wide).year()).type(.labelLarge)
-            Text(taken, format: .clock.weekday(.wide).hour().minute()).type(.bodySmall)
+            photo.day.type(.labelLarge)
+            photo.time.type(.bodySmall)
         }
         // Greys are lost on the glass over some photos.
         .foregroundStyle(Palette.text)
