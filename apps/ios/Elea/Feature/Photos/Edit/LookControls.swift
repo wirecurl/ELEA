@@ -243,6 +243,8 @@ struct LookTile: View {
             .padding(4)
             .opacity(isAway ? 0.4 : 1)
             .contentShape(.rect)
+            // Once its picture comes the name would lie over the button for who explores by touch.
+            .accessibilityHidden(true)
         }
         .buttonStyle(PressedTileStyle())
         .accessibilityLabel(Text(verbatim: name))
