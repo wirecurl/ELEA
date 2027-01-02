@@ -74,11 +74,78 @@ struct MaskControls: View {
             .padding(.vertical, 8)
     }
 
-    private func slider(_ part: MaskPart, line: AmountSlider.Line) -> some View {
-        AmountSlider(grip: masking.grip(of: part), line: line, isChosen: part == masking.part) { masking.choose(part) }
-            .padding(.horizontal, Metrics.titleMargin)
-            // Each mask has its own, with its own finger and place.
-            .id(Slid(mask: masking.index, shape: masking.shape, part: part))
+    private func slider(_ part: MaskPart, line: SliderLine) -> some View {
+        Group {
+            switch part {
+            case .range: range(line)
+            case .tolerance: tolerance(line)
+            case .feather, .amount:
+                if let grip = masking.grip(of: part) {
+                    AmountSlider(grip: grip, line: line, isChosen: part == masking.part) { masking.choose(part) }
+                }
+            }
+        }
+        .padding(.horizontal, Metrics.titleMargin)
+        // Each mask has its own, with its own finger and place.
+        .id(Slid(mask: masking.index, shape: masking.shape, part: part))
+    }
+
+    private func range(_ line: SliderLine) -> some View {
+        let grip = masking.range
+        let hasTools = desk.drawsShapes || desk.drawsTints
+        return NamedSlider(name: .editMaskBrightness, line: line, isChosen: masking.part == .range, hasTool: hasTools) {
+            RangeSlider(name: .editMaskBrightness, grip: grip) { masking.choose(.range) }
+        } number: {
+            ResettingNumber(name: .editMaskBrightness, told: grip.told, isNeutral: grip.range == nil, onReset: grip.onClear)
+        } tool: {
+            HStack(spacing: 0) {
+                if desk.drawsShapes {
+                    IconAction(
+                        icon: .lucideContrast,
+                        name: .editMaskRangeInvert,
+                        isOn: grip.range?.isInverted == true,
+                        action: masking.invertRange
+                    )
+                    .disabled(grip.range == nil)
+                }
+                if desk.drawsTints {
+                    IconAction(icon: .lucidePipette, name: .editMaskTintPick, isOn: masking.picksTint) {
+                        masking.pickTint(!masking.picksTint)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tolerance(_ line: SliderLine) -> some View {
+        if let tint = masking.mask?.tint, let grip = masking.grip(of: .tolerance) {
+            VStack(spacing: 0) {
+                NamedSlider(name: grip.dial.name, line: line, isChosen: masking.part == .tolerance, hasTool: true) {
+                    DialSlider(grip: grip) { masking.choose(.tolerance) }
+                } number: {
+                    DialNumber(grip: grip)
+                } tool: {
+                    HStack(spacing: 0) {
+                        Circle()
+                            .fill(tint.colour)
+                            .stroke(Palette.secondaryText.opacity(0.45))
+                            .frame(width: 18, height: 18)
+                            .accessibilityHidden(true)
+                        IconAction(icon: .lucideX, name: .editMaskTintRemove, action: masking.clearTint)
+                    }
+                }
+                if desk.drawsShapes { sides(of: tint).padding(.horizontal, -Metrics.titleMargin) }
+            }
+        }
+    }
+
+    private func sides(of tint: MaskTint) -> some View {
+        ChipRow(values: [false, true], chosen: tint.isInverted) { isInverted in
+            Chip(icon: nil, text: Text(isInverted ? .editMaskTintBut : .editMaskTintOnly), isSet: isInverted == tint.isInverted) {
+                if isInverted != tint.isInverted { masking.invertTint() }
+            }
+        }
     }
 
     private struct Slid: Hashable {
@@ -92,17 +159,23 @@ struct MaskControls: View {
         if part == masking.part {
             slider(part, line: .stack).background(Palette.card, in: .rect(cornerRadius: 16)).padding(.horizontal, 4)
         } else {
-            let dial = masking.grip(of: part).dial
-            ListedChoice(name: dial.name, value: dial) { masking.choose(part) }
+            let (name, told, isNeutral) = told(of: part)
+            ListedChoice(name: name, told: told, isNeutral: isNeutral) { masking.choose(part) }
         }
+    }
+
+    private func told(of part: MaskPart) -> (name: LocalizedStringResource, value: String, isNeutral: Bool) {
+        guard let dial = masking.grip(of: part)?.dial else {
+            return (.editMaskBrightness, masking.range.told, masking.range.range == nil)
+        }
+        return (dial.name, dial.told, dial.isNeutral)
     }
 
     private var partChips: some View {
         ChipRow(values: masking.parts, chosen: masking.part) { part in
-            let dial = masking.grip(of: part).dial
-            Chip(icon: nil, text: Text(verbatim: dial.chip(isOpen: part == masking.part)), isSet: part == masking.part) {
-                masking.choose(part)
-            }
+            let (name, told, isNeutral) = told(of: part)
+            let text = Dial.chip(name, told, isPlain: isNeutral || part == masking.part)
+            return Chip(icon: nil, text: Text(verbatim: text), isSet: part == masking.part) { masking.choose(part) }
         }
     }
 
@@ -239,6 +312,10 @@ struct MaskControls: View {
         MenuAction(icon: .lucideCircleDashed, name: .editMaskCircle) { masking.add(.circle, joining: joining) }
         MenuAction(icon: .lucideBrush, name: .editMaskBrush) { masking.beginPainting(joining: joining) }
     }
+}
+
+private extension MaskTint {
+    var colour: Color { Color(.sRGB, red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255) }
 }
 
 private extension MaskLimit {

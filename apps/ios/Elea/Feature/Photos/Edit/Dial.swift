@@ -27,9 +27,11 @@ struct Dial: Equatable {
 
     /// What a chip says that opens its slider. The value of the open one stands above, and here would move the others while
     /// it changes.
-    func chip(isOpen: Bool) -> String {
+    func chip(isOpen: Bool) -> String { Self.chip(name, told, isPlain: isOpen || isNeutral) }
+
+    static func chip(_ name: LocalizedStringResource, _ told: String, isPlain: Bool) -> String {
         let name = String(localized: name)
-        return isOpen || isNeutral ? name : "\(name) \(told)"
+        return isPlain ? name : "\(name) \(told)"
     }
 
     /// The step at a place between two.

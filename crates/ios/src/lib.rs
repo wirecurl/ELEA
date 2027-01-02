@@ -15,9 +15,9 @@ pub use edits::{
     Curve, CurvePoint, Detail, Development, Drawing, EditLock, EditMoment, EditSection, EditState, EditStatus, Edited,
     FitProblem, Fitted, FittedLook, Found, Framing, GrainShape, LaidLook, Layer, Levelling, Light, LightSearch,
     LookKind, LookOffer, LookOffers, MaskArea, MaskBrush, MaskCircle, MaskGrip, MaskHandle, MaskJoining, MaskKind,
-    MaskLimit, MaskList, MaskOutline, MaskPlace, MaskPoint, MaskState, Negative, NewMask, Opening, Painting,
-    PhotoEditor, Picking, PixelArea, Ratio, Refinement, Scale, ShapeState, Table, Texels, TintsLeft, Tone, Unedited,
-    Widening, mask_amounts, needed_to_refine, refine_part, scale_of,
+    MaskLimit, MaskList, MaskOutline, MaskPlace, MaskPoint, MaskRange, MaskState, MaskTint, Negative, NewMask, Opening,
+    Painting, PhotoEditor, Picking, PixelArea, Ratio, Refinement, Scale, ShapeState, Table, Texels, TintsLeft, Tone,
+    Unedited, Widening, mask_amounts, needed_to_refine, refine_part, scale_of, usual_tolerance,
 };
 pub use people::{
     AlikePeople, Face, Faces, Frame, Guess, PeopleQuestions, PeopleStatus, Person, PhotoFaces, Somebody, SuggestedFaces,

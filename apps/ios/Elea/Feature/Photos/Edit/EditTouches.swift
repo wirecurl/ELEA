@@ -22,6 +22,7 @@ struct EditTouches: StageTouches {
     var takesAll: Bool { masking?.paints == true }
 
     func stroke(at point: CGPoint) -> Stroke? {
+        if masking?.picksTint == true { return nil }
         if let masking, masking.paints { return zoom.shown.flatMap { masking.stroke(at: point, in: $0) } }
         if tools.tool == .ranges {
             return place(at: point).flatMap { tools.stroke(at: $0, onTick: Self.feel) }.flatMap(told)
@@ -41,6 +42,10 @@ struct EditTouches: StageTouches {
             guard let stroke = stroke(at: point) else { return true }
             stroke.begin(at: point)
             stroke.end()
+            return true
+        }
+        if let masking, masking.picksTint {
+            if let place = place(at: point) { masking.pickTint(at: place) }
             return true
         }
         guard tools.tool != nil, let place = place(at: point) else { return false }

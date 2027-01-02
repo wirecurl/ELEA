@@ -4,7 +4,7 @@ import SwiftUI
 /// What a finger paints with in the chosen shape of a mask.
 struct BrushControls: View {
     let masking: Masking
-    let line: AmountSlider.Line
+    let line: SliderLine
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

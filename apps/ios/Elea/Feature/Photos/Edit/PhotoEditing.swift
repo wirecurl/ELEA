@@ -80,6 +80,8 @@ final class EditDesk {
     let parts: [EditPart]
     /// Whether that is also a mask of several shapes.
     let drawsShapes: Bool
+    /// Whether it draws masks that are left in a colour.
+    let drawsTints: Bool
     /// Nothing changes meanwhile, as it would not be saved with the rest.
     private(set) var isSaving = false {
         didSet {
@@ -111,7 +113,7 @@ final class EditDesk {
         self.session = session
         (state, crop, curves, masks) = (editor.state(), editor.crop(), ToneCurves(of: editor), editor.masks())
         let drawsMasks = editor.drawsMasks()
-        drawsShapes = editor.drawsShapes()
+        (drawsShapes, drawsTints) = (editor.drawsShapes(), editor.drawsTints())
         parts = EditPart.allCases.filter { $0 != .masks || drawsMasks }
         undrawn = Set(EditPart.allAmounts.filter { !editor.draws(amount: $0) })
         preview = EditPreview(of: editor, by: developer)
@@ -248,6 +250,14 @@ final class EditDesk {
     func pickWhite(at place: CGPoint) -> Picking {
         var came = Picking.beside
         recolour { came = $0.pickWhite(x: place.x, y: place.y) }
+        letGo()
+        return came
+    }
+
+    /// Leaves a mask only where the photo has the colour of a place.
+    func pickTint(of mask: Int, at place: CGPoint) -> Picking {
+        var came = Picking.beside
+        recolour { came = $0.pickMaskTint(index: UInt32(mask), x: place.x, y: place.y) }
         letGo()
         return came
     }

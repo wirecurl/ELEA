@@ -480,6 +480,59 @@ fn a_shape_takes_no_more_strokes_than_it_can_have() {
 }
 
 #[test]
+fn a_mask_is_left_only_where_the_photo_is_so_bright() {
+    let editor = opened_with(&json!({}));
+    editor.add_mask(NewMask::Circle);
+    let range = || editor.masks().masks[0].range;
+    for low in [10.0, 30.4] {
+        editor.set_mask_range(0, low, 80.0);
+    }
+    editor.let_go();
+    assert_eq!(range(), Some(MaskRange { low: 30.0, high: 80.0, is_inverted: false }));
+    editor.undo();
+    assert_eq!(range(), None, "all of the slider was one step");
+    editor.invert_mask_range(0);
+    assert_eq!(range(), None, "there is nothing to turn round");
+
+    editor.set_mask_range(0, 90.0, 20.0);
+    editor.let_go();
+    editor.invert_mask_range(0);
+    assert_eq!(range(), Some(MaskRange { low: 90.0, high: 90.0, is_inverted: true }));
+    editor.set_mask_range(0, 0.0, 100.0);
+    assert_eq!(range(), Some(MaskRange { low: 0.0, high: 100.0, is_inverted: true }), "that leaves nothing");
+    editor.clear_mask_range(0);
+    assert_eq!(range(), None);
+}
+
+#[test]
+fn a_mask_is_left_in_the_colour_of_a_place() {
+    let editor = opened(&refreshed(&plain([200, 60, 50])));
+    let tint = || editor.masks().masks[0].tint;
+    editor.add_mask(NewMask::Circle);
+    assert_eq!((editor.pick_mask_tint(0, 1.5, 0.5), tint()), (Picking::Beside, None));
+    editor.set_mask_tolerance(0, 70.0);
+    editor.invert_mask_tint(0);
+    assert_eq!(tint(), None, "there is no colour yet");
+
+    assert_eq!(editor.pick_mask_tint(0, 0.5, 0.5), Picking::Picked);
+    let MaskTint { red, green, blue, tolerance, is_inverted } = tint().expect("a colour");
+    assert!(red > 200 && red > green && red > blue, "{red} {green} {blue}");
+    assert_eq!((tolerance, is_inverted), (usual_tolerance(), false));
+    for tolerance in [20.0, 70.0] {
+        editor.set_mask_tolerance(0, tolerance);
+    }
+    editor.let_go();
+    editor.invert_mask_tint(0);
+    assert_eq!(editor.pick_mask_tint(0, 0.2, 0.5), Picking::Picked);
+    let kept = tint().map(|tint| (tint.tolerance, tint.is_inverted));
+    assert_eq!(kept, Some((70.0, true)), "it stays as it was");
+    assert!(editor.mask_area(0).expect("an area").bytes.iter().all(|cell| *cell == 0), "all of it has the colour");
+    editor.clear_mask_tint(0);
+    assert_eq!(tint(), None);
+    assert!(!editor.state().has_colour);
+}
+
+#[test]
 fn what_another_device_did_while_a_photo_opened_counts() {
     let server = with_edited(&edit(&json!({}), "pending"));
     let slow = drawn([120; 3]).set_delay(Duration::from_millis(300));
@@ -898,6 +951,7 @@ fn what_an_older_server_does_not_draw_is_told_and_stays_in_the_edit() {
         assert_eq!(editor.draws(Amount::Vertical), tilts);
         assert_eq!(editor.draws_masks(), level >= 4, "masks at {level}");
         assert_eq!(editor.draws_shapes(), level >= 10, "shapes at {level}");
+        assert_eq!(editor.draws_tints(), level >= 8, "colours of masks at {level}");
         assert!([Amount::Exposure, Amount::Dehaze, Amount::Vignette].iter().all(|&amount| editor.draws(amount)));
     }
 

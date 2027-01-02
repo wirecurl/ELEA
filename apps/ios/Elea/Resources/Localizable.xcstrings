@@ -3562,6 +3562,23 @@
         }
       }
     },
+    "edit_mask_brightness" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helligkeitsbereich"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brightness range"
+          }
+        }
+      }
+    },
     "edit_mask_brush" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3817,6 +3834,91 @@
         }
       }
     },
+    "edit_mask_range" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld–%2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld–%2$lld"
+          }
+        }
+      }
+    },
+    "edit_mask_range_but" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "außer %1$lld–%2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not %1$lld–%2$lld"
+          }
+        }
+      }
+    },
+    "edit_mask_range_high" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helligkeitsbereich, hellste Stelle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brightness range, brightest"
+          }
+        }
+      }
+    },
+    "edit_mask_range_invert" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles außer diesem Bereich"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All but this range"
+          }
+        }
+      }
+    },
+    "edit_mask_range_low" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helligkeitsbereich, dunkelste Stelle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brightness range, darkest"
+          }
+        }
+      }
+    },
     "edit_mask_right" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3885,6 +3987,91 @@
         }
       }
     },
+    "edit_mask_tint_about" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe im Foto auf die Farbe, auf der die Maske bleiben soll."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the colour in the photo that the mask is to be left in."
+          }
+        }
+      }
+    },
+    "edit_mask_tint_but" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles außer ihr"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All but this colour"
+          }
+        }
+      }
+    },
+    "edit_mask_tint_only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur diese Farbe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this colour"
+          }
+        }
+      }
+    },
+    "edit_mask_tint_pick" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbe für die Maske im Foto wählen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a colour in the photo for the mask"
+          }
+        }
+      }
+    },
+    "edit_mask_tint_remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbe weglassen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do without the colour"
+          }
+        }
+      }
+    },
     "edit_mask_to" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3898,6 +4085,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Up to here it fades"
+          }
+        }
+      }
+    },
+    "edit_mask_tolerance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbtoleranz"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colour tolerance"
           }
         }
       }

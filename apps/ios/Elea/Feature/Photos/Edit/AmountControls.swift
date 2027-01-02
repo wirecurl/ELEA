@@ -82,11 +82,11 @@ struct AmountControls: View {
                             slider(amount).background(Palette.card, in: .rect(cornerRadius: 16)).padding(.horizontal, 4)
                         } else {
                             let dial = desk.grip(of: amount).dial
-                            ListedChoice(name: dial.name, value: dial) { chosen = .amount(amount) }
+                            ListedChoice(name: dial.name, told: dial.told, isNeutral: dial.isNeutral) { chosen = .amount(amount) }
                         }
                     }
                     ForEach(part.sections, id: \.self) { section in
-                        ListedChoice(name: section.name, value: nil) { chosen = .section(section) }
+                        ListedChoice(name: section.name) { chosen = .section(section) }
                     }
                 }
             }
@@ -98,7 +98,7 @@ struct AmountControls: View {
 
     private var section: EditSection? { if case .section(let section) = shown { section } else { nil } }
 
-    private var line: AmountSlider.Line {
+    private var line: SliderLine {
         switch place {
         case .below, .narrow: .stack
         case .low: .single
@@ -155,22 +155,24 @@ struct AmountControls: View {
 /// What is not chosen in a list, with its value, or without one what leads on.
 struct ListedChoice: View {
     let name: LocalizedStringResource
-    let value: Dial?
+    var told: String?
+    var isNeutral = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Text(name).type(.labelLarge).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if let value {
-                    Text(verbatim: value.told)
-                        .type(.labelLarge)
-                        .monospacedDigit()
-                        .foregroundStyle(value.isNeutral ? Palette.secondaryText : Palette.accent)
-                } else {
-                    Lucide(.lucideChevronRight, size: 20).foregroundStyle(Palette.secondaryText)
+            // As in `NamedSlider`, a word is not to break.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    title
+                    Spacer(minLength: 0)
+                    value
                 }
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                    value.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.vertical, 8)
             }
             .padding(.horizontal, Metrics.titleMargin)
             .frame(minHeight: 44)
@@ -178,45 +180,82 @@ struct ListedChoice: View {
         }
         .buttonStyle(.plain)
     }
-}
 
-/// A slider below its name and number, or between them if there is room. In a list the one is marked that a swipe over the
-/// photo turns.
-struct AmountSlider: View {
-    enum Line {
-        case stack, list
-        /// With as little height as possible.
-        case single
+    private var title: some View {
+        Text(name).type(.labelLarge).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
     }
 
+    @ViewBuilder private var value: some View {
+        if let told {
+            Text(verbatim: told)
+                .type(.labelLarge)
+                .monospacedDigit()
+                .foregroundStyle(isNeutral ? Palette.secondaryText : Palette.accent)
+        } else {
+            Lucide(.lucideChevronRight, size: 20).foregroundStyle(Palette.secondaryText)
+        }
+    }
+}
+
+/// A slider for an amount, with its name and value.
+struct AmountSlider: View {
     let grip: DialGrip
-    let line: Line
+    let line: SliderLine
     var isChosen = false
     /// What sets it in another way, or more of it.
     var tool: IconAction?
     var onChoose: () -> Void = {}
+
+    var body: some View {
+        NamedSlider(name: grip.dial.name, line: line, isChosen: isChosen, hasTool: tool != nil) {
+            DialSlider(grip: grip, onTouch: onChoose)
+        } number: {
+            DialNumber(grip: grip)
+        } tool: {
+            tool
+        }
+    }
+}
+
+enum SliderLine {
+    case stack, list
+    /// With as little height as possible.
+    case single
+}
+
+/// A slider below its name and number, or between them if there is room. In a list the one is marked that a swipe over the
+/// photo turns.
+struct NamedSlider<Slider: View, Number: View, Tool: View>: View {
+    let name: LocalizedStringResource
+    let line: SliderLine
+    var isChosen = false
+    var hasTool = false
+    @ViewBuilder let slider: Slider
+    @ViewBuilder let number: Number
+    /// What sets it in another way, or more of it.
+    @ViewBuilder let tool: Tool
     @Environment(\.isEnabled) private var isEnabled
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 116
     @ScaledMetric(relativeTo: .subheadline) private var numberWidth: CGFloat = 46
 
-    private static let least: CGFloat = 130
+    private static var least: CGFloat { 130 }
 
     var body: some View {
         if line == .single {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    name.lineLimit(1)
-                    slider.frame(minWidth: Self.least, idealWidth: Self.least)
+                    title.lineLimit(1)
+                    high.frame(minWidth: Self.least, idealWidth: Self.least)
                     tool.padding(.vertical, -1)
                     number
                 }
                 stack
             }
-        } else if line == .list, tool == nil {
+        } else if line == .list, !hasTool {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    name.lineLimit(1).frame(width: nameWidth, alignment: .leading)
-                    slider.frame(minWidth: Self.least, idealWidth: Self.least)
+                    title.lineLimit(1).frame(width: nameWidth, alignment: .leading)
+                    high.frame(minWidth: Self.least, idealWidth: Self.least)
                     number.frame(width: numberWidth, alignment: .trailing)
                 }
                 stack
@@ -228,28 +267,40 @@ struct AmountSlider: View {
 
     private var stack: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                name.frame(maxWidth: .infinity, alignment: .leading)
-                // As high as the number, so that the slider stays where it is.
-                tool.padding(.vertical, -1)
-                number
+            // Large text would else break within a word.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    title.frame(maxWidth: .infinity, alignment: .leading)
+                    values
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    title.padding(.top, 8)
+                    HStack(spacing: 12) { values }.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    title.padding(.top, 8)
+                    number
+                    tool.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
-            slider
+            high
         }
     }
 
+    @ViewBuilder private var values: some View {
+        // As high as the number, so that the slider stays where it is.
+        tool.padding(.vertical, -1)
+        number
+    }
+
+    private var high: some View { slider.frame(minHeight: 44) }
+
     /// The slider says it to VoiceOver.
-    private var name: some View {
-        Text(grip.dial.name).type(.labelLarge).foregroundStyle(colour).accessibilityHidden(true)
+    private var title: some View {
+        Text(name).type(.labelLarge).foregroundStyle(colour).accessibilityHidden(true)
     }
 
     private var colour: Color { !isEnabled ? Palette.secondaryText : line == .list && isChosen ? Palette.accent : Palette.text }
-
-    private var slider: some View {
-        DialSlider(grip: grip, onTouch: onChoose).frame(minHeight: 44)
-    }
-
-    private var number: some View { DialNumber(grip: grip) }
 }
 
 /// Chips to choose one of some values by, in a row to swipe through.

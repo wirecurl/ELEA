@@ -28,9 +28,9 @@ struct MaskingTests {
         masking.add(.gradient)
         masking.add(.circle)
         #expect(masking.index == 1 && masking.showsArea && editor.now.drags == 2)
-        #expect(masking.parts.first == .feather && masking.part == .amount(.exposure))
+        #expect(masking.parts.prefix(2) == [.range, .feather] && masking.part == .amount(.exposure))
         masking.choose(0)
-        #expect(masking.parts == MaskPart.amounts && masking.mask?.kind == .gradient)
+        #expect(masking.parts == [.range] + MaskPart.amounts && masking.mask?.kind == .gradient)
     }
 
     @Test func `no more masks are made than there can be`() {
@@ -79,11 +79,11 @@ struct MaskingTests {
         #expect(editor.now.masks[0].state.amounts == [.exposure: 0.5] && editor.now.amounts.isEmpty)
     }
 
-    @Test func `where it is shows while its edge changes, and then as before`() {
+    @Test func `where it is shows while its edge changes, and then as before`() throws {
         masking.add(.circle)
         masking.showArea(false)
         masking.choose(.feather)
-        let grip = masking.grip(of: .feather)
+        let grip = try #require(masking.grip(of: .feather))
         #expect(grip.dial.isNeutral && grip.dial.range == 0...100)
         let takeBack = grip.remember()
         grip.onChange(20)
@@ -155,7 +155,7 @@ struct MaskingTests {
         desk.undo()
         #expect(masking.outline != nil && masking.otherOutlines.count == 2)
         masking.choose(1)
-        #expect(masking.outline == nil && masking.otherOutlines.isEmpty && masking.parts == MaskPart.amounts)
+        #expect(masking.outline == nil && masking.otherOutlines.isEmpty && masking.parts == [.range] + MaskPart.amounts)
         #expect(masking.grip != nil)
     }
 

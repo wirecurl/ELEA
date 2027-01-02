@@ -5,7 +5,7 @@ use elea_library::Unpicked;
 use super::amounts::{ColourPart, ColourRange};
 use super::editor::{PhotoEditor, lock};
 
-/// What comes of taking the white balance from a place in the photo.
+/// What comes of taking the white balance or a colour from a place in the photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Picking {
     Picked,
@@ -16,19 +16,25 @@ pub enum Picking {
     Beside,
 }
 
+impl From<Option<Result<(), Unpicked>>> for Picking {
+    fn from(picked: Option<Result<(), Unpicked>>) -> Self {
+        match picked {
+            Some(Ok(())) => Self::Picked,
+            Some(Err(Unpicked::TooBright)) => Self::TooBright,
+            Some(Err(Unpicked::TooDark)) => Self::TooDark,
+            Some(Err(Unpicked::TooColourful)) => Self::TooColourful,
+            None => Self::Beside,
+        }
+    }
+}
+
 /// Places are parts of what the edit leaves of the photo, 0 to 1 across and down.
 #[uniffi::export]
 impl PhotoEditor {
     /// Sets the temperature and the tint in one step so that what lies at a place becomes grey.
     pub fn pick_white(&self, x: f64, y: f64) -> Picking {
         let (at, room) = (self.in_frame(x, y), Arc::clone(&lock(&self.negative).room));
-        match lock(&self.editor).pick_white(&room, at) {
-            Some(Ok(())) => Picking::Picked,
-            Some(Err(Unpicked::TooBright)) => Picking::TooBright,
-            Some(Err(Unpicked::TooDark)) => Picking::TooDark,
-            Some(Err(Unpicked::TooColourful)) => Picking::TooColourful,
-            None => Picking::Beside,
-        }
+        lock(&self.editor).pick_white(&room, at).into()
     }
 
     /// Takes hold of this part of the ranges that change what lies at a place, for [`Self::move_aimed`], and tells
@@ -47,7 +53,7 @@ impl PhotoEditor {
 }
 
 impl PhotoEditor {
-    fn in_frame(&self, x: f64, y: f64) -> [f64; 2] {
+    pub(super) fn in_frame(&self, x: f64, y: f64) -> [f64; 2] {
         let crop = self.crop().crop;
         [crop.left + x * crop.width, crop.top + y * crop.height]
     }

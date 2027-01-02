@@ -41,12 +41,7 @@ final class PhotoTools {
     var told: String? {
         switch tool {
         case .white:
-            switch problem {
-            case .tooBright: String(localized: .editWhiteBright)
-            case .tooDark: String(localized: .editWhiteDark)
-            case .tooColourful: String(localized: .editWhiteColourful)
-            case .picked, .beside, nil: String(localized: .editWhiteAbout)
-            }
+            String(localized: problem?.told ?? .editWhiteAbout)
         case .ranges:
             if let aimed {
                 aimed.isEmpty ? String(localized: .editAimColourless) : aimed.map { String(localized: $0.name) }.joined(separator: ", ")
@@ -81,6 +76,18 @@ final class PhotoTools {
         let found = desk.aim(part, at: place)
         aimed = found
         if let first = found.first { range = first }
+    }
+}
+
+extension Picking {
+    /// Why nothing came of it.
+    var told: LocalizedStringResource? {
+        switch self {
+        case .tooBright: .editWhiteBright
+        case .tooDark: .editWhiteDark
+        case .tooColourful: .editWhiteColourful
+        case .picked, .beside: nil
+        }
     }
 }
 

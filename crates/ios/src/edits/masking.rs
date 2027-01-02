@@ -13,6 +13,7 @@ use elea_library::{Editor, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, Mas
 use super::amounts::{Amount, Place};
 use super::editor::{PhotoEditor, lock};
 use super::negative::count;
+use super::ranges::{MaskRange, MaskTint};
 
 /// What masks can change, in the order in which it is offered.
 const MASK_AMOUNTS: [Amount; 12] = [
@@ -172,6 +173,9 @@ pub struct MaskState {
     pub can_copy: bool,
     /// What is in the way of a further shape.
     pub limit: Option<MaskLimit>,
+    /// What leaves it only in a part of its shapes.
+    pub range: Option<MaskRange>,
+    pub tint: Option<MaskTint>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -371,6 +375,8 @@ pub(super) fn state_of(all: &[Mask], index: usize) -> Option<MaskState> {
         shapes,
         amounts: MASK_AMOUNTS.iter().filter_map(amount).collect(),
         limit: masks::full_for_shape(all, mask).map(limit_of),
+        range: mask.brightness.map(Into::into),
+        tint: mask.color.map(Into::into),
     })
 }
 

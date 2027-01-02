@@ -56,22 +56,32 @@ struct DialSlider: View {
 /// The value of a dial, which is set back with a tap.
 struct DialNumber: View {
     let grip: DialGrip
-    @Environment(\.isEnabled) private var isEnabled
-
-    private var dial: Dial { grip.dial }
 
     var body: some View {
-        Button(action: grip.reset) {
-            Text(verbatim: dial.told)
+        ResettingNumber(name: grip.dial.name, told: grip.dial.told, isNeutral: grip.dial.isNeutral, onReset: grip.reset)
+    }
+}
+
+/// A value that a tap sets back.
+struct ResettingNumber: View {
+    let name: LocalizedStringResource
+    let told: String
+    let isNeutral: Bool
+    let onReset: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: onReset) {
+            Text(verbatim: told)
                 .type(.labelLarge)
                 .monospacedDigit()
                 .lineLimit(1)
-                .foregroundStyle(dial.isNeutral || !isEnabled ? Palette.secondaryText : Palette.accent)
+                .foregroundStyle(isNeutral || !isEnabled ? Palette.secondaryText : Palette.accent)
                 .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(dial.isNeutral)
-        .accessibilityLabel(Text(.editNeutral(String(localized: dial.name))))
+        .disabled(isNeutral)
+        .accessibilityLabel(Text(.editNeutral(String(localized: name))))
     }
 }

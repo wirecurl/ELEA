@@ -5,6 +5,10 @@ import Observation
 
 /// What there is to a mask that a slider changes.
 nonisolated enum MaskPart: Hashable {
+    /// How bright the photo is where it is.
+    case range
+    /// How different from its colour others may be.
+    case tolerance
     /// How softly its circle ends.
     case feather
     case amount(Amount)
@@ -42,7 +46,9 @@ final class Masking {
         var paints = false
     }
 
-    private var choice = Choice()
+    private var choice = Choice() {
+        didSet { pickTint(false) }
+    }
     private var wantedPart = MaskPart.amount(.exposure)
     /// Whether somebody wants to see where the chosen one is.
     private(set) var showsArea = false
@@ -55,6 +61,9 @@ final class Masking {
     private(set) var isSizing = false
     /// What a finger paints.
     private(set) var painted: Painted?
+    /// Whether a tap on the photo picks the colour that the chosen one is left in, and why nothing came of the last one.
+    private(set) var picksTint = false
+    private var unpicked: Picking?
 
     @ObservationIgnored private let desk: EditDesk
     @ObservationIgnored private var wish: Wish?
@@ -117,7 +126,9 @@ final class Masking {
     /// Whether a further stroke fits.
     var takesStroke: Bool { desk.takesStroke(at: place) }
 
-    var parts: [MaskPart] { (alone?.circle == nil ? [] : [.feather]) + MaskPart.amounts }
+    var parts: [MaskPart] {
+        [.range] + (mask?.tint == nil ? [] : [.tolerance]) + (alone?.circle == nil ? [] : [.feather]) + MaskPart.amounts
+    }
     var part: MaskPart { parts.contains(wantedPart) ? wantedPart : .amount(.exposure) }
 
     /// Whether its lines show. They would be in the way of what light and colour do, and of the brush.
@@ -142,14 +153,25 @@ final class Masking {
     func choose(shape: Int) {
         if let index, shape != self.shape { choice = Choice(mask: index, shape: shape) }
     }
-    func choose(_ part: MaskPart) { wantedPart = part }
+    func choose(_ part: MaskPart) {
+        wantedPart = part
+        pickTint(false)
+    }
     func showArea(_ isShown: Bool) { showsArea = isShown }
 
     /// What a swipe over the photo turns.
     var grip: DialGrip? { mask == nil || paints ? nil : grip(of: part) }
 
-    func grip(of part: MaskPart) -> DialGrip {
+    /// Nil for what is no single number.
+    func grip(of part: MaskPart) -> DialGrip? {
         switch part {
+        case .range: return nil
+        case .tolerance:
+            return grip(
+                Dial(name: .editMaskTolerance, value: value(of: part), range: 0...100, neutral: usualTolerance()),
+                of: part,
+                changing: .place
+            ) { $0.setMaskTolerance(index: $1.mask, tolerance: $2) }
         case .feather:
             return grip(
                 Dial(name: .editMaskFeather, value: value(of: part), range: 0...100, neutral: Self.soft),
@@ -184,10 +206,45 @@ final class Masking {
 
     private func value(of part: MaskPart) -> Double {
         switch part {
+        case .range: 0
+        case .tolerance: mask?.tint?.tolerance ?? usualTolerance()
         case .feather: alone?.circle?.feather ?? Self.soft
         case .amount(let amount): mask?.amounts[amount] ?? 0
         }
     }
+
+    /// How bright the photo is where the chosen one is.
+    var range: RangeGrip {
+        RangeGrip(
+            range: mask?.range,
+            onChange: { low, high in self.change(.place) { $0.setMaskRange(index: $1.mask, low: low, high: high) } },
+            onLetGo: letGo,
+            onClear: { self.step { $0.clearMaskRange(index: $1.mask) } }
+        )
+    }
+
+    func invertRange() { step { $0.invertMaskRange(index: $1.mask) } }
+    func invertTint() { step { $0.invertMaskTint(index: $1.mask) } }
+
+    /// Leaves it whatever colour the photo has.
+    func clearTint() {
+        step { $0.clearMaskTint(index: $1.mask) }
+        choose(.range)
+    }
+
+    func pickTint(_ isOn: Bool) { (picksTint, unpicked) = (isOn && mask != nil, nil) }
+
+    /// Leaves it only where the photo has the colour of a place in what the crop leaves of it, and shows where that is.
+    func pickTint(at place: CGPoint) {
+        guard let index, mask != nil else { return }
+        let came = desk.pickTint(of: index, at: place)
+        guard came == .picked else { return unpicked = came }
+        choose(.tolerance)
+        showsArea = true
+    }
+
+    /// What to do on the photo, or what came of it.
+    var told: String? { picksTint ? String(localized: unpicked?.told ?? .editMaskTintAbout) : nil }
 
     /// Adds a mask that changes nothing yet, or a shape to the chosen one, and shows where it is.
     func add(_ new: NewMask, joining: MaskJoining? = nil) {

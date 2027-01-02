@@ -9,6 +9,7 @@ mod masks;
 mod negative;
 mod painting;
 mod pick;
+mod ranges;
 
 use elea_library::EditStatus as Status;
 
@@ -28,6 +29,7 @@ pub use masks::{BrightnessLeft, Cells, Cover, Found, Layer, TintsLeft};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Table, Texels};
 pub use painting::{MaskBrush, Painting};
 pub use pick::Picking;
+pub use ranges::{MaskRange, MaskTint, usual_tolerance};
 
 use crate::{Engine, Problem};
 

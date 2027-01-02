@@ -91,6 +91,7 @@ struct EditPage: View {
         .onChange(of: zoom.scale) { desk.preview.enlargement = zoom.scale }
         .onChange(of: part) {
             sections.tools.stop()
+            masking.pickTint(false)
             followPhoto()
         }
         .onChange(of: lies, followPhoto)
@@ -232,8 +233,10 @@ struct EditPage: View {
                 // VoiceOver moves the slider.
                 FloatingNote(text: Text(.editSwipeHint)).accessibilityHidden(true).allowsHitTesting(false)
             }
-            if let told = sections.tools.told, !(isFull && isTurning) {
+            if let told = sections.tools.told ?? masking.told, !(isFull && isTurning) {
+                // It asks for a tap on the photo, some of which it covers.
                 FloatingNote(text: Text(verbatim: told))
+                    .allowsHitTesting(false)
                     .onChange(of: told, initial: true) { AccessibilityNotification.Announcement(told).post() }
             }
             if desk.preview.problem != nil { FloatingNote(text: Text(.editNotDrawn)) { desk.preview.changed() } }

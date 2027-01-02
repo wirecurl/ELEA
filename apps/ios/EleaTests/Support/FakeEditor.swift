@@ -55,6 +55,9 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var mostMasks = 8
         var drawsShapes = true
         var mostShapes = 8
+        var drawsTints = true
+        /// Where a mask took its colour; what comes of it is that of the white balance.
+        var tinted: [CGPoint] = []
         var takesStroke = true
         var strokes: [String] = []
         var saves = 0
@@ -75,7 +78,9 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
                 shapes: (0..<shapes).map { Self.shape(kind, joining: $0 == 0 ? nil : .add) },
                 amounts: [:],
                 canCopy: true,
-                limit: nil
+                limit: nil,
+                range: nil,
+                tint: nil
             )
         }
 
@@ -371,6 +376,28 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func setMaskAmount(index: UInt32, amount: Amount, value: Double) {
         change { $0.masks[Int(index)].state.amounts[amount] = value }
     }
+    override func drawsTints() -> Bool { now.drawsTints }
+    override func setMaskRange(index: UInt32, low: Double, high: Double) {
+        change {
+            let isInverted = $0.masks[Int(index)].state.range?.isInverted ?? false
+            $0.masks[Int(index)].state.range = MaskRange(low: low, high: high, isInverted: isInverted)
+        }
+    }
+    override func invertMaskRange(index: UInt32) { change { $0.masks[Int(index)].state.range?.isInverted.toggle() } }
+    override func clearMaskRange(index: UInt32) { change { $0.masks[Int(index)].state.range = nil } }
+    override func pickMaskTint(index: UInt32, x: Double, y: Double) -> Picking {
+        change {
+            $0.tinted.append(CGPoint(x: x, y: y))
+            guard $0.picking == .picked else { return }
+            $0.masks[Int(index)].state.tint = MaskTint(red: 200, green: 60, blue: 50, tolerance: 30, isInverted: false)
+        }
+        return now.picking
+    }
+    override func setMaskTolerance(index: UInt32, tolerance: Double) {
+        change { $0.masks[Int(index)].state.tint?.tolerance = tolerance }
+    }
+    override func invertMaskTint(index: UInt32) { change { $0.masks[Int(index)].state.tint?.isInverted.toggle() } }
+    override func clearMaskTint(index: UInt32) { change { $0.masks[Int(index)].state.tint = nil } }
     override func setMaskFeather(place: MaskPlace, feather: Double) { change(place) { $0.circle?.feather = feather } }
     override func maskOutline(place: MaskPlace) -> MaskOutline? { now.masks[Int(place.mask)].outline(shape: Int(place.shape)) }
     override func dragMask(place: MaskPlace, grip: MaskGrip, x: Double, y: Double) {
