@@ -536,6 +536,16 @@
 <context>
     <name>MaskControls</name>
     <message numerus="yes">
+        <source>%n person(s) in the photo</source>
+        <translation>
+            <numerusform>%n person in the photo</numerusform>
+            <numerusform>%n persons in the photo</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>MaskWords</name>
+    <message numerus="yes">
         <source>A photo has at most %n masks.</source>
         <translation>
             <numerusform>A photo has at most %n mask.</numerusform>
@@ -554,13 +564,6 @@
         <translation>
             <numerusform>The masks of a photo have at most %n shape together.</numerusform>
             <numerusform>The masks of a photo have at most %n shapes together.</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n person(s) in the photo</source>
-        <translation>
-            <numerusform>%n person in the photo</numerusform>
-            <numerusform>%n persons in the photo</numerusform>
         </translation>
     </message>
 </context>

@@ -4316,28 +4316,6 @@
         <source>Brush</source>
         <translation>Pinsel</translation>
     </message>
-    <message numerus="yes">
-        <source>A mask has at most %n shapes.</source>
-        <translation>
-            <numerusform>Eine Maske hat höchstens %n Form.</numerusform>
-            <numerusform>Eine Maske hat höchstens %n Formen.</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>The masks of a photo have at most %n shapes together.</source>
-        <translation>
-            <numerusform>Die Masken eines Fotos haben zusammen höchstens %n Form.</numerusform>
-            <numerusform>Die Masken eines Fotos haben zusammen höchstens %n Formen.</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first.</source>
-        <translation>Die Masken eines Fotos können höchstens zwei verschiedene Auswahlen von Motiv, Himmel und Personen enthalten. Lösche zuerst eine dieser Masken.</translation>
-    </message>
-    <message>
-        <source>A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this.</source>
-        <translation>Eine Maske enthält nur eines davon: das Motiv, den Himmel oder eine Person. Lege dafür eine eigene Maske an.</translation>
-    </message>
     <message>
         <source>Masks</source>
         <translation>Masken</translation>
@@ -4345,13 +4323,6 @@
     <message>
         <source>Add a mask</source>
         <translation>Maske hinzufügen</translation>
-    </message>
-    <message numerus="yes">
-        <source>A photo has at most %n masks.</source>
-        <translation>
-            <numerusform>Ein Foto hat höchstens %n Maske.</numerusform>
-            <numerusform>Ein Foto hat höchstens %n Masken.</numerusform>
-        </translation>
     </message>
     <message>
         <source>Add</source>
@@ -4406,52 +4377,8 @@
         <translation>Noch nicht eingerichtet. Was fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“.</translation>
     </message>
     <message>
-        <source>Finding the sky is turned off on this server.</source>
-        <translation>Die Himmelauswahl ist auf diesem Server ausgeschaltet.</translation>
-    </message>
-    <message>
-        <source>The models that find the sky are not on the server yet. Try again later.</source>
-        <translation>Die Modelle für den Himmel sind noch nicht auf dem Server. Versuche es später noch einmal.</translation>
-    </message>
-    <message>
-        <source>Too many photos are waiting to have their sky found. Try again in a moment.</source>
-        <translation>Es warten schon zu viele Fotos auf ihren Himmel. Versuche es gleich noch einmal.</translation>
-    </message>
-    <message>
-        <source>The server has too little free memory to find the sky right now. Try again later.</source>
-        <translation>Der Server hat gerade zu wenig freien Arbeitsspeicher, um den Himmel zu finden. Versuche es später noch einmal.</translation>
-    </message>
-    <message>
-        <source>The sky of the photo could not be looked for. Try again.</source>
-        <translation>Der Himmel des Fotos konnte nicht gesucht werden. Versuche es noch einmal.</translation>
-    </message>
-    <message>
-        <source>Telling persons apart is turned off on this server.</source>
-        <translation>Die Personenauswahl ist auf diesem Server ausgeschaltet.</translation>
-    </message>
-    <message>
-        <source>The models that tell persons apart are not on the server yet. Try again later.</source>
-        <translation>Die Modelle für Personen sind noch nicht auf dem Server. Versuche es später noch einmal.</translation>
-    </message>
-    <message>
-        <source>Too many photos are waiting to have their persons told apart. Try again in a moment.</source>
-        <translation>Es warten schon zu viele Fotos auf ihre Personen. Versuche es gleich noch einmal.</translation>
-    </message>
-    <message>
-        <source>The server has too little free memory to tell persons apart right now. Try again later.</source>
-        <translation>Der Server hat gerade zu wenig freien Arbeitsspeicher, um Personen zu finden. Versuche es später noch einmal.</translation>
-    </message>
-    <message>
-        <source>The persons in the photo could not be looked for. Try again.</source>
-        <translation>Die Personen im Foto konnten nicht gesucht werden. Versuche es noch einmal.</translation>
-    </message>
-    <message>
         <source>Looking for the subject …</source>
         <translation>Motiv wird gesucht …</translation>
-    </message>
-    <message>
-        <source>Looking for the sky …</source>
-        <translation>Himmel wird gesucht …</translation>
     </message>
     <message>
         <source>Looking for persons …</source>
@@ -4460,10 +4387,6 @@
     <message>
         <source>No persons were found in this photo. You can paint over somebody with the brush instead.</source>
         <translation>In diesem Foto sind keine Personen zu erkennen. Du kannst jemanden stattdessen mit dem Pinsel ausmalen.</translation>
-    </message>
-    <message>
-        <source>No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.</source>
-        <translation>In diesem Foto ist kein Himmel zu erkennen. Falls das nicht stimmt, kannst du ihn stattdessen mit dem Pinsel ausmalen.</translation>
     </message>
     <message>
         <source>No clear subject was found in this photo. You can paint over it with the brush instead.</source>
@@ -4654,6 +4577,86 @@
     <message>
         <source>%1 % from the left, %2 % from the top</source>
         <translation>%1 % von links, %2 % von oben</translation>
+    </message>
+</context>
+<context>
+    <name>MaskWords</name>
+    <message>
+        <source>No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.</source>
+        <translation>In diesem Foto ist kein Himmel zu erkennen. Falls das nicht stimmt, kannst du ihn stattdessen mit dem Pinsel ausmalen.</translation>
+    </message>
+    <message>
+        <source>Looking for the sky …</source>
+        <translation>Himmel wird gesucht …</translation>
+    </message>
+    <message numerus="yes">
+        <source>A mask has at most %n shapes.</source>
+        <translation>
+            <numerusform>Eine Maske hat höchstens %n Form.</numerusform>
+            <numerusform>Eine Maske hat höchstens %n Formen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>The masks of a photo have at most %n shapes together.</source>
+        <translation>
+            <numerusform>Die Masken eines Fotos haben zusammen höchstens %n Form.</numerusform>
+            <numerusform>Die Masken eines Fotos haben zusammen höchstens %n Formen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first.</source>
+        <translation>Die Masken eines Fotos können höchstens zwei verschiedene Auswahlen von Motiv, Himmel und Personen enthalten. Lösche zuerst eine dieser Masken.</translation>
+    </message>
+    <message>
+        <source>A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this.</source>
+        <translation>Eine Maske enthält nur eines davon: das Motiv, den Himmel oder eine Person. Lege dafür eine eigene Maske an.</translation>
+    </message>
+    <message numerus="yes">
+        <source>A photo has at most %n masks.</source>
+        <translation>
+            <numerusform>Ein Foto hat höchstens %n Maske.</numerusform>
+            <numerusform>Ein Foto hat höchstens %n Masken.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Finding the sky is turned off on this server.</source>
+        <translation>Die Himmelauswahl ist auf diesem Server ausgeschaltet.</translation>
+    </message>
+    <message>
+        <source>The models that find the sky are not on the server yet. Try again later.</source>
+        <translation>Die Modelle für den Himmel sind noch nicht auf dem Server. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Too many photos are waiting to have their sky found. Try again in a moment.</source>
+        <translation>Es warten schon zu viele Fotos auf ihren Himmel. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>The server has too little free memory to find the sky right now. Try again later.</source>
+        <translation>Der Server hat gerade zu wenig freien Arbeitsspeicher, um den Himmel zu finden. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>The sky of the photo could not be looked for. Try again.</source>
+        <translation>Der Himmel des Fotos konnte nicht gesucht werden. Versuche es noch einmal.</translation>
+    </message>
+    <message>
+        <source>Telling persons apart is turned off on this server.</source>
+        <translation>Die Personenauswahl ist auf diesem Server ausgeschaltet.</translation>
+    </message>
+    <message>
+        <source>The models that tell persons apart are not on the server yet. Try again later.</source>
+        <translation>Die Modelle für Personen sind noch nicht auf dem Server. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Too many photos are waiting to have their persons told apart. Try again in a moment.</source>
+        <translation>Es warten schon zu viele Fotos auf ihre Personen. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>The server has too little free memory to tell persons apart right now. Try again later.</source>
+        <translation>Der Server hat gerade zu wenig freien Arbeitsspeicher, um Personen zu finden. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>The persons in the photo could not be looked for. Try again.</source>
+        <translation>Die Personen im Foto konnten nicht gesucht werden. Versuche es noch einmal.</translation>
     </message>
 </context>
 <context>

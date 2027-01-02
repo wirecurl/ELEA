@@ -29,7 +29,7 @@ ColumnLayout {
     readonly property bool has: root.tool.chosen >= 0 && !root.tool.begins
     readonly property bool canJoin: root.joins && root.has
     readonly property bool several: root.has && root.tool.shapes.length > 1
-    readonly property string shapesProblem: root.problem(root.tool.shapesFull)
+    readonly property string shapesProblem: MaskWords.full(root.tool, root.tool.shapesFull)
     readonly property var kinds: [
         { value: MaskTool.Kind.Gradient, name: "Gradient", label: root.kindName(MaskTool.Kind.Gradient), icon: "square-axis-horizontal" },
         { value: MaskTool.Kind.Circle, name: "Circle", label: root.kindName(MaskTool.Kind.Circle), icon: "circle-dashed" },
@@ -121,66 +121,12 @@ ColumnLayout {
         return shape.number > 0 ? name + " " + shape.number : name
     }
 
-    // Why there can be no more; empty when there can.
-    function problem(full: int): string {
-        switch (full) {
-        case MaskTool.Full.Masks:
-            return qsTr("A photo has at most %n masks.", "", root.tool.most)
-        case MaskTool.Full.Parts:
-            return qsTr("A mask has at most %n shapes.", "", root.tool.mostOfMask)
-        case MaskTool.Full.Shapes:
-            return qsTr("The masks of a photo have at most %n shapes together.", "", root.tool.mostShapes)
-        case MaskTool.Full.Subjects:
-            return qsTr("The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first.")
-        case MaskTool.Full.OtherSubject:
-            return qsTr("A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this.")
-        default:
-            return ""
-        }
-    }
-
     // Why there can be no mask, or no further shape, of what is found in the photo. What is in the way of all of them is said
     // below all of them.
     function whyNot(finds: bool, misses: bool, full: int, ownFull: int): string {
         if (!finds)
             return misses ? qsTr("Not set up yet. In the browser, the administration says what is missing under “Subject selection”.") : ""
-        return full === MaskTool.Full.Nothing ? root.problem(ownFull) : ""
-    }
-
-    // Why the server found no sky.
-    function skyProblem(problem: int): string {
-        switch (problem) {
-        case Library.Problem.SubjectsDisabled:
-            return qsTr("Finding the sky is turned off on this server.")
-        case Library.Problem.SubjectsNotReady:
-            return qsTr("The models that find the sky are not on the server yet. Try again later.")
-        case Library.Problem.TooManySubjects:
-            return qsTr("Too many photos are waiting to have their sky found. Try again in a moment.")
-        case Library.Problem.ServerMemoryLow:
-            return qsTr("The server has too little free memory to find the sky right now. Try again later.")
-        case Library.Problem.SubjectFailed:
-            return qsTr("The sky of the photo could not be looked for. Try again.")
-        default:
-            return Library.describeLive(problem)
-        }
-    }
-
-    // And why it told nobody apart.
-    function personsProblem(problem: int): string {
-        switch (problem) {
-        case Library.Problem.SubjectsDisabled:
-            return qsTr("Telling persons apart is turned off on this server.")
-        case Library.Problem.SubjectsNotReady:
-            return qsTr("The models that tell persons apart are not on the server yet. Try again later.")
-        case Library.Problem.TooManySubjects:
-            return qsTr("Too many photos are waiting to have their persons told apart. Try again in a moment.")
-        case Library.Problem.ServerMemoryLow:
-            return qsTr("The server has too little free memory to tell persons apart right now. Try again later.")
-        case Library.Problem.SubjectFailed:
-            return qsTr("The persons in the photo could not be looked for. Try again.")
-        default:
-            return Library.describeLive(problem)
-        }
+        return full === MaskTool.Full.Nothing ? MaskWords.full(root.tool, ownFull) : ""
     }
 
     readonly property string searchText: {
@@ -188,18 +134,18 @@ ColumnLayout {
         const ofPersons = root.tool.sought === MaskTool.Kind.Person
         switch (root.tool.search) {
         case MaskTool.Search.Running:
-            return ofPersons ? qsTr("Looking for persons …") : ofSky ? qsTr("Looking for the sky …") : qsTr("Looking for the subject …")
+            return ofPersons ? qsTr("Looking for persons …") : ofSky ? MaskWords.skySearched : qsTr("Looking for the subject …")
         case MaskTool.Search.NothingClear:
             return ofPersons ? qsTr("No persons were found in this photo. You can paint over somebody with the brush instead.")
-                 : ofSky ? qsTr("No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.")
+                 : ofSky ? MaskWords.noSky
                          : qsTr("No clear subject was found in this photo. You can paint over it with the brush instead.")
         case MaskTool.Search.Alone:
             return qsTr("Only one person was found in this photo. Choose “Subject” or “Background” for them instead.")
         case MaskTool.Search.Failed:
-            return ofPersons ? root.personsProblem(root.tool.searchProblem)
-                 : ofSky ? root.skyProblem(root.tool.searchProblem) : Library.describeLive(root.tool.searchProblem)
+            return ofPersons ? MaskWords.persons(root.tool.searchProblem)
+                 : ofSky ? MaskWords.sky(root.tool.searchProblem) : Library.describeLive(root.tool.searchProblem)
         case MaskTool.Search.NoRoom:
-            return root.problem(root.tool.searchFull)
+            return MaskWords.full(root.tool, root.tool.searchFull)
         default:
             return ""
         }
@@ -317,7 +263,7 @@ ColumnLayout {
             objectName: "addMask"
             enabled: root.tool.canAdd || root.canJoin && root.shapesProblem === ""
             iconName: "plus"
-            tip: enabled ? qsTr("Add a mask") : root.problem(root.tool.full)
+            tip: enabled ? qsTr("Add a mask") : MaskWords.full(root.tool, root.tool.full)
             ToolTip.visible: hovered && !addMenu.visible
             onClicked: addMenu.open()
 
@@ -409,7 +355,7 @@ ColumnLayout {
                     objectName: "masksProblem"
                     width: addMenu.availableWidth
                     leftPadding: 42
-                    text: root.problem(root.tool.full)
+                    text: MaskWords.full(root.tool, root.tool.full)
                 }
                 AppMenuSeparator { visible: root.canJoin }
                 MenuNote {
@@ -634,7 +580,7 @@ ColumnLayout {
                 MenuNote {
                     width: maskMenu.availableWidth
                     leftPadding: 42
-                    text: root.problem(root.tool.copyFull)
+                    text: MaskWords.full(root.tool, root.tool.copyFull)
                 }
                 AppMenuSeparator {}
                 AppMenuItem {

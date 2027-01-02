@@ -37,7 +37,7 @@ add_custom_command(TARGET cargo-build_elea_bridge POST_BUILD
 
 # Everything but main(), so the tests can link it. Its sources include headers that cargo generates.
 qt_add_library(eleaui STATIC)
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/MaskWords.qml qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(eleaui
     URI Elea
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Elea
@@ -172,6 +172,7 @@ qt_add_qml_module(eleaui
         qml/ManyLabelsDialog.qml
         qml/KeywordField.qml
         qml/StarKeys.qml
+        qml/StyleTile.qml
         qml/StarPicker.qml
         qml/StarsFilter.qml
         qml/Stars.qml
@@ -189,6 +190,7 @@ qt_add_qml_module(eleaui
         qml/CropControls.qml
         qml/Magnifier.qml
         qml/MaskControls.qml
+        qml/MaskWords.qml
         qml/MaskFrame.qml
         qml/MaskRow.qml
         qml/MaskShapeMenu.qml

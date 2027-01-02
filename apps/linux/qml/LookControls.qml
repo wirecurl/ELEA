@@ -156,14 +156,11 @@ ColumnLayout {
             id: tiles
             model: looks
 
-            AbstractButton {
+            StyleTile {
                 id: tile
 
                 required property int index
-                required property string name
-                required property var picture
-                required property bool chosen
-                required property bool awaited
+                required awaited
                 required property bool usable
 
                 objectName: "look" + index
@@ -173,73 +170,17 @@ ColumnLayout {
                 Layout.row: 2 * Math.floor(index / root.columns) + 1
                 Layout.column: index % root.columns
                 enabled: usable
-                hoverEnabled: true
                 focusPolicy: index === grid.reached ? Qt.TabFocus : Qt.NoFocus
-                Accessible.role: Accessible.RadioButton
                 Accessible.name: awaited ? qsTr("%1, is being fitted to this photo").arg(name) : name
-                Accessible.checkable: true
-                Accessible.checked: chosen
-                ToolTip.text: name
-                ToolTip.visible: hovered && label.truncated
-                ToolTip.delay: 700
                 onActiveFocusChanged: if (activeFocus) grid.reached = index
                 onClicked: {
                     tile.forceActiveFocus(Qt.MouseFocusReason)
                     looks.choose(index)
                 }
-                Keys.onReturnPressed: tile.click()
-                Keys.onEnterPressed: tile.click()
                 Keys.onLeftPressed: grid.go(tile.index, -1)
                 Keys.onRightPressed: grid.go(tile.index, 1)
                 Keys.onUpPressed: grid.go(tile.index, -root.columns)
                 Keys.onDownPressed: grid.go(tile.index, root.columns)
-
-                contentItem: ColumnLayout {
-                    spacing: 6
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: width
-                        radius: 10
-                        color: Theme.control
-                        opacity: tile.enabled ? 1 : 0.4
-
-                        StylePicture {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            image: tile.picture
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: Theme.viewerBackground
-                            opacity: tile.awaited ? 0.5 : 0
-                        }
-                        AppBusyIndicator {
-                            anchors.centerIn: parent
-                            running: tile.awaited
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: -3
-                            radius: parent.radius + 3
-                            color: "transparent"
-                            border.width: 2
-                            border.color: tile.visualFocus ? Theme.text : tile.chosen ? Theme.accent
-                                          : tile.hovered ? Theme.controlHover : "transparent"
-                        }
-                    }
-                    AppLabel {
-                        id: label
-                        Layout.fillWidth: true
-                        text: tile.name
-                        elide: Text.ElideRight
-                        horizontalAlignment: Text.AlignHCenter
-                        color: tile.chosen ? Theme.text : Theme.secondaryText
-                        font.pixelSize: 12
-                        font.weight: tile.chosen ? Font.DemiBold : Font.Normal
-                    }
-                }
             }
         }
         Pane {
