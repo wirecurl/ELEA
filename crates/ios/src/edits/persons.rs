@@ -37,7 +37,7 @@ impl PhotoEditor {
     pub fn persons(&self, index: Option<u32>) -> Vec<PersonState> {
         let (editor, persons) = (lock(&self.editor), lock(&self.persons));
         let mask = index.and_then(|index| editor.masks().get(index as usize));
-        let mut all: Vec<_> = persons.iter().map(|person| state_of(person, &editor, mask)).collect();
+        let mut all: Vec<_> = several(persons.as_ref()).iter().map(|person| state_of(person, &editor, mask)).collect();
         all.sort_by(|(one, _), (other, _)| one.total_cmp(other));
         all.into_iter().map(|(_, person)| person).collect()
     }
@@ -45,7 +45,8 @@ impl PhotoEditor {
     /// Names who is at a place in what the crop leaves of the photo.
     pub fn person_at(&self, x: f64, y: f64) -> Option<String> {
         let (editor, persons) = (lock(&self.editor), lock(&self.persons));
-        let person = person_at(&persons, &editor, View::of(&editor).in_frame(x, y))?;
+        let persons = several(persons.as_ref());
+        let person = person_at(persons, &editor, View::of(&editor).in_frame(x, y))?;
         Some(persons.get(person)?.found.subject.map.clone())
     }
 
@@ -73,13 +74,18 @@ impl PhotoEditor {
 
 impl PhotoEditor {
     fn person(&self, map: &str) -> Option<FoundPerson> {
-        lock(&self.persons).iter().find(|person| person.found.subject.map == map).cloned()
+        lock(&self.persons).as_ref()?.persons.iter().find(|person| person.found.subject.map == map).cloned()
     }
 
-    /// Lets masks be of somebody of several persons.
-    pub(super) fn meet(&self, FoundPersons { persons, .. }: FoundPersons) {
-        self.teach(persons.iter().map(|person| &person.found));
-        *lock(&self.persons) = persons;
+    /// Lets masks be of them.
+    pub(super) fn meet(&self, found: FoundPersons) {
+        self.teach(found.everyone.iter().chain(found.persons.iter().map(|person| &person.found)));
+        *lock(&self.persons) = Some(found);
+    }
+
+    /// `None` while that is not known.
+    pub(super) fn count_persons(&self) -> Option<usize> {
+        lock(&self.persons).as_ref().map(|found| found.persons.len())
     }
 
     /// Names somebody for a mask; `None` for who was not found.
@@ -88,8 +94,13 @@ impl PhotoEditor {
     }
 }
 
-/// Also how far to the right they are.
-fn state_of(person: &FoundPerson, editor: &Editor, mask: Option<&Mask>) -> (f64, PersonState) {
+/// Nobody unless there is somebody to choose.
+fn several(found: Option<&FoundPersons>) -> &[FoundPerson] {
+    found.map(|found| found.persons.as_slice()).filter(|persons| persons.len() > 1).unwrap_or_default()
+}
+
+/// How far to the right somebody is.
+pub(super) fn placed(person: &FoundPerson, editor: &Editor) -> (f64, PersonSide) {
     let Rect { left, width, .. } = person.frame_in(editor);
     let across = (left + width / 2.0) / editor.state().frame_width;
     let side = match across {
@@ -97,6 +108,12 @@ fn state_of(person: &FoundPerson, editor: &Editor, mask: Option<&Mask>) -> (f64,
         0.667.. => PersonSide::Right,
         _ => PersonSide::Middle,
     };
+    (across, side)
+}
+
+/// Also how far to the right they are.
+fn state_of(person: &FoundPerson, editor: &Editor, mask: Option<&Mask>) -> (f64, PersonState) {
+    let (across, side) = placed(person, editor);
     let subject = &person.found.subject;
     let shown = person.middle_in(editor).map(|middle| View::of(editor).seen(middle));
     let state = PersonState {

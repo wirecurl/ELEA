@@ -13,11 +13,12 @@ pub use backup::{
 pub use edits::{
     Amount, BrightnessLeft, Cells, Channel, ColourPart, ColourRange, Corners, Cover, CropBox, CropGrip, CropState,
     Curve, CurvePoint, Detail, Development, Drawing, EditLock, EditMoment, EditSection, EditState, EditStatus, Edited,
-    Finding, FitProblem, Fitted, FittedLook, Found, Framing, GrainShape, LaidLook, Layer, Levelling, Light,
-    LightSearch, LookKind, LookOffer, LookOffers, MaskArea, MaskBrush, MaskCircle, MaskGrip, MaskHandle, MaskJoining,
-    MaskKind, MaskLimit, MaskList, MaskOutline, MaskPlace, MaskPoint, MaskRange, MaskState, MaskTint, Negative,
-    NewMask, Offer, Opening, Painting, PersonSide, PersonState, PhotoEditor, Picking, PixelArea, Ratio, Refinement,
-    Scale, SearchProblem, ShapeState, Sought, SubjectSearch, Table, Texels, TintsLeft, Tone, Unedited, Widening,
+    Finding, FitProblem, Fitted, FittedLook, Found, Framing, GrainShape, Improvable, ImprovedStage, ImprovementLack,
+    ImprovementStart, Improving, LaidImprovement, LaidLook, Layer, Levelling, Light, LightSearch, LookKind, LookOffer,
+    LookOffers, MaskArea, MaskBrush, MaskCircle, MaskGrip, MaskHandle, MaskJoining, MaskKind, MaskLimit, MaskList,
+    MaskOutline, MaskPlace, MaskPoint, MaskRange, MaskState, MaskTint, Negative, NewMask, Offer, Opening, Painting,
+    PersonSide, PersonState, PhotoEditor, Picking, PixelArea, Ratio, Refinement, Scale, SearchProblem, ShapeState,
+    SomebodyState, Sought, SubjectSearch, Suit, Table, Texels, TintsLeft, Tone, Unedited, Widening, improvements_of,
     mask_amounts, needed_to_refine, refine_part, scale_of, usual_tolerance,
 };
 pub use people::{

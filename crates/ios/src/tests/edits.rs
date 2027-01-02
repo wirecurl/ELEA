@@ -1,5 +1,5 @@
 use super::*;
-use elea_library::{PresetNote, PresetNoteKind};
+use elea_library::{Improved, Improvement, PresetNote, PresetNoteKind, Unsuited};
 
 /// As the sync has an edit with these settings beside a whole photo that lies as its file does.
 fn edit(further: &Value, state: &str) -> Value {
@@ -1738,6 +1738,20 @@ fn map_address() -> String {
     format!("/api/assets/{PHOTO}/subject/{LEFT}")
 }
 
+/// Names the map below.
+const WHOLE: &str = "ab7dce3ef6284b38f15b65f4973f44ebdedd0eaa3680afb4879d84c43fbf7877";
+
+/// All of the photo, in as many cells.
+fn all_of_it() -> ResponseTemplate {
+    let map = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x08\x00\x00\x00\x04\x08\x00\x00\x00\x00\x96\xa6!,\x00\x00\x00\x0e\
+        IDATx\xdac\xf8\x0f\x05\x0c\xb8\x19\x00>\x02\x1f\xe1{:<\xb6\x00\x00\x00\x00IEND\xaeB`\x82";
+    ResponseTemplate::new(200).set_body_raw(map, "image/png")
+}
+
+fn whole_address() -> String {
+    format!("/api/assets/{PHOTO}/subject/{WHOLE}")
+}
+
 /// An edit that makes what the server found in the photo much brighter.
 fn brighter_subject(kind: &str) -> Value {
     json!({ "masks": [{ "subject": { "map": LEFT, "kind": kind }, "adjustments": { "exposure": 5 } }] })
@@ -2129,4 +2143,220 @@ fn a_photo_without_several_persons_has_nobody_to_choose() {
     let editor = opened(&refreshed(&server));
     let busy = Finding::Failed { problem: SearchProblem::Busy };
     assert_eq!(editor.find(Sought::Person, &SubjectSearch::new()), busy);
+}
+
+/// The server with a photo in one colour, the left half of which it takes for the sky.
+fn with_sky(colour: [u8; 3]) -> Server {
+    let server = with_found(finding(true));
+    answers_first(&server, "GET", &format!("/api/assets/{PHOTO}/preview"), drawn(colour));
+    server
+}
+
+fn look_for(editor: &PhotoEditor, sought: Sought) {
+    assert_eq!(editor.find(sought, &SubjectSearch::new()), Finding::Found);
+}
+
+fn stage(editor: &PhotoEditor, improvement: Option<Improvement>, strength: u8) -> Arc<ImprovedStage> {
+    match editor.improving(LEFT, improvement, strength) {
+        Some(Improving::Stage { stage }) => stage,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_sky_is_improved_by_what_suits_it() {
+    let editor = opened(&refreshed(&with_sky([70, 130, 220])));
+    let before = editor.improvable(Improved::Sky);
+    let nothing = Improvable { map: None, is_of_persons: false, is_full: false, laid: None, choices: vec![] };
+    assert_eq!((before, editor.improvement_starts(LEFT)), (nothing, None), "it is not found yet");
+    assert!(editor.improving(LEFT, None, 50).is_none());
+
+    look_for(&editor, Sought::Sky);
+    assert_eq!(editor.improvable(Improved::Sky).map.as_deref(), Some(LEFT));
+    let starts = editor.improvement_starts(LEFT).expect("a sky");
+    assert_eq!(starts.iter().map(|start| start.improvement).collect::<Vec<_>>(), improvements_of(Improved::Sky));
+    let Suit::Suits { strength } = starts[0].suit else { panic!("{starts:?}") };
+    let unsuited = [Unsuited::NoClouds, Unsuited::OnlyBlue].map(|reason| Suit::Not { reason });
+    assert_eq!([starts[1].suit, starts[2].suit], unsuited);
+
+    let (plain, bluer) = (stage(&editor, None, 0), stage(&editor, Some(Improvement::Bluer), strength));
+    assert!(!plain.is_same(&bluer) && plain.is_same(&stage(&editor, None, 0)));
+    let [plain, bluer] = [plain, bluer].map(|stage| editor.improved_tile(&stage, 2).expect("a tile"));
+    assert_eq!((bluer.width, bluer.height), (2, 2));
+    assert!(bluer.pixels[0] < plain.pixels[0], "{:?} {:?}", bluer.pixels, plain.pixels);
+    assert!(!editor.state().can_undo, "nothing was laid on yet");
+}
+
+#[test]
+fn an_improvement_is_laid_on_turned_and_taken_away_beside_other_masks() {
+    let editor = opened(&refreshed(&with_sky([70, 130, 220])));
+    look_for(&editor, Sought::Sky);
+    assert_eq!(editor.add_mask(NewMask::Circle), Some(0));
+    let laid = || editor.improvable(Improved::Sky).laid.map(|laid| (laid.improvement, laid.strength, laid.mask));
+
+    editor.set_improvement_strength(Improved::Sky, 30);
+    assert_eq!(laid(), None, "there is none to set");
+    editor.improve(LEFT, Some(Improvement::Bluer), 40);
+    assert_eq!(laid(), Some((Improvement::Bluer, 40, 1)));
+    for strength in [55, 0] {
+        editor.set_improvement_strength(Improved::Sky, strength);
+    }
+    editor.let_go();
+    assert_eq!(laid(), Some((Improvement::Bluer, 1, 1)), "at 0 nothing would tell which one it is");
+    editor.undo();
+    assert_eq!(laid(), Some((Improvement::Bluer, 40, 1)), "a drag is one step and no part of the one before");
+
+    editor.improve(LEFT, Some(Improvement::Dramatic), 200);
+    assert_eq!(laid(), Some((Improvement::Dramatic, 100, 1)), "it takes the place of the other");
+    editor.improve(LEFT, None, 0);
+    assert_eq!((laid(), editor.masks().masks.len()), (None, 1));
+    editor.improve("ab", Some(Improvement::Bluer), 40);
+    assert_eq!(editor.masks().masks.len(), 1, "there is no such thing in the photo");
+}
+
+#[test]
+fn an_improvement_is_known_again_and_changed_without_the_server() {
+    let server = with_sky([70, 130, 220]);
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    look_for(&editor, Sought::Sky);
+    editor.improve(LEFT, Some(Improvement::Bluer), 40);
+    editor.save().expect("saved");
+    server.runtime.block_on(server.mock.reset());
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
+
+    let again = opened(&app);
+    let state = again.improvable(Improved::Sky);
+    assert_eq!(state.laid.map(|laid| (laid.improvement, laid.strength)), Some((Improvement::Bluer, 40)));
+    assert_eq!(state.map.as_deref(), Some(LEFT));
+    assert!(again.improvement_starts(LEFT).is_some());
+    again.improved_tile(&stage(&again, None, 0), 2).expect("a tile");
+}
+
+#[test]
+fn a_photo_that_is_full_says_what_is_in_the_way_of_an_improvement() {
+    let editor = opened(&refreshed(&with_sky([70, 130, 220])));
+    look_for(&editor, Sought::Sky);
+    while editor.add_mask(NewMask::Gradient).is_some() {}
+    let made = editor.masks().masks.len();
+    let Some(Improving::Full { limit: MaskLimit::Masks { .. } }) = editor.improving(LEFT, Some(Improvement::Bluer), 40)
+    else {
+        panic!("there is no room");
+    };
+    editor.improve(LEFT, Some(Improvement::Bluer), 40);
+    assert_eq!(editor.masks().masks.len(), made);
+
+    let server = with_persons(2);
+    let editor = opened(&refreshed(&server));
+    look_for(&editor, Sought::Person);
+    for map in [LEFT, RIGHT] {
+        editor.add_mask(NewMask::Person { map: map.into() });
+    }
+    look_for(&editor, Sought::Sky);
+    let Improvable { map, is_full, .. } = editor.improvable(Improved::Sky);
+    assert_eq!((map, is_full), (None, true), "its masks are of two others");
+}
+
+fn choices(editor: &PhotoEditor) -> Vec<(String, Option<PersonSide>, bool, bool)> {
+    let all = editor.improvable(Improved::Subject).choices.into_iter();
+    all.map(|one| (one.map, one.side, one.is_free, one.is_chosen)).collect()
+}
+
+#[test]
+fn those_who_are_improved_are_chosen_of_several() {
+    let server = with_persons(2);
+    let editor = opened(&refreshed(&server));
+    assert_eq!(editor.improvable(Improved::Subject).map, None, "nobody knows who is there");
+    look_for(&editor, Sought::Person);
+    let (left, right) = (Some(PersonSide::Left), Some(PersonSide::Right));
+    assert_eq!(choices(&editor), [(LEFT.into(), left, true, true), (RIGHT.into(), right, true, false)]);
+    let state = editor.improvable(Improved::Subject);
+    assert!(state.is_of_persons && state.map.as_deref() == Some(LEFT));
+
+    editor.choose_somebody(RIGHT);
+    assert!(!editor.state().can_undo && choices(&editor)[1].3, "only the next one is of them");
+    editor.improve(RIGHT, Some(Improvement::Brighter), 30);
+    editor.choose_somebody(LEFT);
+    let state = editor.improvable(Improved::Subject);
+    let laid = state.laid.map(|laid| (laid.improvement, laid.strength));
+    assert_eq!((state.map.as_deref(), laid), (Some(LEFT), Some((Improvement::Brighter, 30))), "it went over");
+    assert_eq!(editor.masks().masks.len(), 1);
+    editor.improve(LEFT, None, 0);
+    assert_eq!(editor.improvable(Improved::Subject).map.as_deref(), Some(LEFT), "the next one is for the same");
+
+    editor.mirror();
+    editor.let_go();
+    assert_eq!(choices(&editor), [(RIGHT.into(), left, true, false), (LEFT.into(), right, true, true)]);
+}
+
+#[test]
+fn nobody_is_improved_whom_the_masks_have_no_room_for() {
+    let server = with_persons(2);
+    let sky = ResponseTemplate::new(200).set_body_json(json!({ "map": WHOLE }));
+    answers_first(&server, "POST", &search_address(), sky);
+    server.answers("GET", &whole_address(), all_of_it());
+    let editor = opened(&refreshed(&server));
+    for sought in [Sought::Person, Sought::Sky] {
+        look_for(&editor, sought);
+    }
+    editor.add_mask(NewMask::Sky);
+    editor.add_mask(NewMask::Person { map: RIGHT.into() });
+    let free: Vec<_> =
+        choices(&editor).into_iter().map(|(map, _, is_free, is_chosen)| (map, is_free, is_chosen)).collect();
+    assert_eq!(free, [(LEFT.into(), false, false), (RIGHT.into(), true, true)]);
+    assert!(matches!(
+        editor.improving(LEFT, Some(Improvement::Brighter), 30),
+        Some(Improving::Full { limit: MaskLimit::Subjects { most: 2 } })
+    ));
+    editor.improve(RIGHT, Some(Improvement::Brighter), 30);
+    editor.choose_somebody(LEFT);
+    let laid = editor.improvable(Improved::Subject);
+    assert_eq!(laid.map.as_deref(), Some(RIGHT), "it stays with whom there is room for");
+}
+
+#[test]
+fn all_persons_are_improved_together_and_the_subject_without_any() {
+    let server = with_persons(2);
+    let persons = json!({
+        "persons": [
+            { "map": LEFT, "left": 0, "top": 0, "width": 0.5, "height": 1 },
+            { "map": RIGHT, "left": 0.625, "top": 0, "width": 0.375, "height": 1 },
+        ],
+        "everyone": WHOLE,
+    });
+    answers_first(&server, "POST", &persons_address(), ResponseTemplate::new(200).set_body_json(persons));
+    server.answers("GET", &whole_address(), all_of_it());
+    let editor = opened(&refreshed(&server));
+    look_for(&editor, Sought::Person);
+    assert_eq!(choices(&editor)[0], (WHOLE.into(), None, true, true));
+    assert_eq!(editor.persons(None).len(), 2, "a mask is made of one of them");
+
+    let server = with_persons(0);
+    let editor = opened(&refreshed(&server));
+    look_for(&editor, Sought::Subject);
+    assert_eq!(editor.improvable(Improved::Subject).map, None, "there may be somebody");
+    assert_eq!(editor.find(Sought::Person, &SubjectSearch::new()), Finding::NothingClear);
+    let state = editor.improvable(Improved::Subject);
+    assert_eq!((state.map.as_deref(), state.is_of_persons, state.choices), (Some(LEFT), false, vec![]));
+}
+
+#[test]
+fn an_admin_is_told_what_is_missing_to_improve_the_sky() {
+    let info = |subjects: bool, sky: bool| {
+        let info = json!({
+            "version": "0.9.0", "needsSetup": false, "passkeys": true, "editing": elea_protocol::PERSONS_SINCE,
+            "subjects": subjects, "sky": sky,
+        });
+        ResponseTemplate::new(200).set_body_json(info)
+    };
+    let lack = |info, is_admin: bool| {
+        let server = with_found(info);
+        let id = "0197a5f2-7c1b-7000-8000-000000000001";
+        let me = json!({ "id": id, "username": "anna", "name": "Anna", "isAdmin": is_admin, "personalLibraryId": id });
+        answers_first(&server, "GET", "/api/me", ResponseTemplate::new(200).set_body_json(me));
+        opened(&refreshed(&server)).improvement_lack()
+    };
+    assert_eq!(lack(info(false, false), true), Some(ImprovementLack::TurnedOff));
+    assert_eq!(lack(info(true, false), true), Some(ImprovementLack::NoModel));
+    assert_eq!((lack(info(true, true), true), lack(info(false, false), false)), (None, None));
 }

@@ -3,6 +3,7 @@ mod close_up;
 mod crop;
 mod curve;
 mod editor;
+mod improvements;
 mod looks;
 mod masking;
 mod masks;
@@ -21,6 +22,10 @@ pub use crop::{CropBox, CropGrip, CropState, Levelling, Ratio};
 pub use curve::{Channel, Curve, CurvePoint, EditSection};
 pub use editor::{
     Drawing, EditLock, EditMoment, EditState, GrainShape, Light, LightSearch, Opening, PhotoEditor, Widening,
+};
+pub use improvements::{
+    Improvable, ImprovedStage, ImprovementLack, ImprovementStart, Improving, LaidImprovement, SomebodyState, Suit,
+    improvements_of,
 };
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
 pub use masking::{

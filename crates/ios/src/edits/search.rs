@@ -117,7 +117,7 @@ impl PhotoEditor {
     pub fn knows(&self, sought: Sought, index: Option<u32>) -> bool {
         match sought {
             Sought::Subject | Sought::Sky => self.known(sought.into(), index).is_some(),
-            Sought::Person => !lock(&self.persons).is_empty(),
+            Sought::Person => self.count_persons().is_some_and(|count| count > 1),
         }
     }
 
@@ -152,16 +152,16 @@ impl PhotoEditor {
     }
 
     fn find_persons(&self, search: &SubjectSearch) -> Result<Finding, Error> {
-        let PersonsAnswer::Found(found) = self.library.find_persons(self.key, &search.0)? else {
-            return Ok(Finding::Stopped);
-        };
-        Ok(match found.persons.len() {
-            0 => Finding::NothingClear,
-            1 => Finding::Alone,
-            _ => {
-                self.meet(found);
-                Finding::Found
+        if self.count_persons().is_none() {
+            match self.library.find_persons(self.key, &search.0)? {
+                PersonsAnswer::Found(found) => self.meet(found),
+                PersonsAnswer::Stopped => return Ok(Finding::Stopped),
             }
+        }
+        Ok(match self.count_persons() {
+            None | Some(0) => Finding::NothingClear,
+            Some(1) => Finding::Alone,
+            Some(_) => Finding::Found,
         })
     }
 

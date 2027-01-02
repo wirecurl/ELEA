@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elea_editing::SensorLight;
 use elea_library::{
-    Amounts, Base, Darkroom, Editor, Error, ErrorKind, FoundPerson, FoundSubject, Library, LightBehind, MaskSubject,
+    Amounts, Base, Darkroom, Editor, Error, ErrorKind, FoundPersons, FoundSubject, Library, LightBehind, MaskSubject,
     Settings, WideRoom,
 };
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, Mask, PhotoEdit};
@@ -126,8 +126,10 @@ pub struct PhotoEditor {
     pub(super) seated: Mutex<Option<Arc<Seated>>>,
     /// What the server found in the photo since it was opened.
     pub(super) found: Mutex<Vec<MaskSubject>>,
-    /// The same of its persons, if there are several.
-    pub(super) persons: Mutex<Vec<FoundPerson>>,
+    /// The same of its persons; `None` while that is not known.
+    pub(super) persons: Mutex<Option<FoundPersons>>,
+    /// Whom the user chose last to improve, or whom an improvement was of.
+    pub(super) held: Mutex<Option<MaskSubject>>,
 }
 
 /// A photo that is being edited as it was at some moment, with all its steps.
@@ -196,6 +198,7 @@ impl Engine {
             seated: Mutex::default(),
             found: Mutex::default(),
             persons: Mutex::default(),
+            held: Mutex::default(),
         };
         Ok(Opening::Ready { editor: Arc::new(editor) })
     }
