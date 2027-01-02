@@ -1,7 +1,11 @@
 package elea.engine
 
+import elea.core.BrushStroke
+import elea.core.Circle
 import elea.core.Full
 import elea.core.Mask
+import elea.core.MaskPart
+import elea.core.Place
 import elea.core.Subject
 import elea.core.SubjectKind
 import kotlinx.serialization.Serializable
@@ -87,6 +91,28 @@ class ImprovementsTest {
             }
             if (after != null) assertEquals(case.name, case.subject, after.subject)
         }
+    }
+
+    @Test
+    fun `what was painted by hand stays as it is and where it is`() {
+        val strokes = listOf(BrushStroke(radius = 0.1, softness = 0.5, points = listOf(Place(0.25, 0.5))))
+        val subject = Subject(MAP, SubjectKind.SKY)
+        val painted = Mask(strokes = strokes, adjustments = mapOf("exposure" to 0.5))
+        val joined =
+            Mask(
+                circle = Circle(Place(0.5, 0.5), Place(0.2, 0.2), feather = 50.0),
+                parts = listOf(MaskPart(strokes = strokes)),
+            )
+        val narrowed = Mask(subject = subject, strokes = strokes, adjustments = mapOf("contrast" to 0.2))
+        val laid = listOf(painted, narrowed).withImprovement(Improvement.EVENING, 40, subject, Base.PICTURE).masks
+        val own = laid.subList(2, laid.size)
+        val changed = (laid + joined).withImprovement(Improvement.EVENING, 41, subject, Base.PICTURE).masks
+        assertEquals(listOf(painted, narrowed), changed.take(2))
+        assertEquals(joined, changed.last())
+        assertEquals(own.size + 3, changed.size)
+        assertEquals(41, changed.improvements(Base.PICTURE)[Improved.SKY]?.strength)
+        val without = changed.withImprovement(null, 0, subject, Base.PICTURE).masks
+        assertEquals(listOf(painted, narrowed, joined), without)
     }
 
     @Test

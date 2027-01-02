@@ -113,7 +113,7 @@ public fun startsOf(
 /** The improvements these masks of an edit are that starts from a [base]. */
 public fun List<Mask>.improvements(base: Base): Map<Improved, LaidImprovement> {
     if (none { it.subject != null }) return emptyMap()
-    val found = FORMAT.decodeFromString<List<LaidImprovement?>>(Native.improvementsIn(text, base.isLight))
+    val found = FORMAT.decodeFromString<List<LaidImprovement?>>(Native.improvementsIn(unpainted.text, base.isLight))
     return Improved.entries
         .zip(found)
         .mapNotNull { (improved, laid) -> laid?.let { improved to it } }
@@ -138,8 +138,21 @@ public fun List<Mask>.withImprovement(
     base: Base,
 ): Laying {
     val key = improvement?.let { FORMAT.encodeToString(it) }
-    val laid = Native.withImprovementOf(text, FORMAT.encodeToString(subject), key, strength, base.isLight)
-    return FORMAT.decodeFromString(laid)
+    val text = Native.withImprovementOf(unpainted.text, FORMAT.encodeToString(subject), key, strength, base.isLight)
+    val laid = FORMAT.decodeFromString<Laying>(text)
+    val own = filter { it.subject == null }.iterator()
+    return laid.copy(masks = laid.masks.map { if (it.subject == null) own.next() else it })
 }
+
+/**
+ * These without what is painted, where no improvement can have a part in it: handing that over takes longer than a frame
+ * when there is much of it.
+ */
+private val List<Mask>.unpainted: List<Mask>
+    get() =
+        map { mask ->
+            if (mask.subject != null) return@map mask
+            mask.copy(strokes = emptyList(), parts = mask.parts.map { it.copy(strokes = emptyList()) })
+        }
 
 private val List<Mask>.text: String get() = FORMAT.encodeToString(this)
