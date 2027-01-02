@@ -65,6 +65,9 @@ AbstractButton {
         AppLabel {
             id: label
             Layout.fillWidth: true
+            // Up to the next tile, for a long word.
+            Layout.leftMargin: root.wraps ? -4 : 0
+            Layout.rightMargin: Layout.leftMargin
             text: root.name
             wrapMode: root.wraps ? Text.Wrap : Text.NoWrap
             elide: Text.ElideRight

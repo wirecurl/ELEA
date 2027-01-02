@@ -210,6 +210,7 @@ qt_add_qml_module(eleaui
         qml/DetailControls.qml
         qml/ImprovementChips.qml
         qml/ImprovementControls.qml
+        qml/ImprovementPeople.qml
         qml/LookControls.qml
         qml/LookActions.qml
         qml/LookDialog.qml

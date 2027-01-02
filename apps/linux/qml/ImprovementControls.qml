@@ -13,14 +13,21 @@ ColumnLayout {
     required property MaskTool tool
     readonly property int columns: 4
     readonly property bool has: root.improvements.row >= 0
+    readonly property bool ofSky: root.improvements.part === Improvements.Part.Sky
+    readonly property bool ofSubject: !root.ofSky && root.improvements.nobody
     readonly property string problem: {
+        // Not by the properties above, which may still be about the part before and would be read out so.
+        const ofSky = root.improvements.part === Improvements.Part.Sky
+        const ofSubject = root.improvements.nobody
         switch (root.improvements.state) {
         case Improvements.State.Searching:
-            return MaskWords.skySearched + " " + qsTr("This may take some seconds.")
+            return (ofSky ? MaskWords.skySearched : ofSubject ? MaskWords.subjectSearched : MaskWords.personsSearched)
+                    + " " + qsTr("This may take some seconds.")
         case Improvements.State.None:
-            return MaskWords.noSky
+            return ofSky ? MaskWords.noSky : ofSubject ? MaskWords.noSubject : MaskWords.noPersons
         case Improvements.State.Failed:
-            return MaskWords.sky(root.improvements.problem)
+            return ofSky ? MaskWords.sky(root.improvements.problem)
+                 : ofSubject ? Library.describeLive(root.improvements.problem) : MaskWords.persons(root.improvements.problem)
         default:
             return ""
         }
@@ -41,6 +48,12 @@ ColumnLayout {
             return qsTr("Dramatic")
         case Improvements.Kind.Evening:
             return qsTr("Evening light")
+        case Improvements.Kind.Brighter:
+            return qsTr("Brighter")
+        case Improvements.Kind.StandOut:
+            return qsTr("Stand out")
+        case Improvements.Kind.GreyAround:
+            return qsTr("Rest in grey")
         default:
             return qsTr("None", "improvement")
         }
@@ -62,6 +75,10 @@ ColumnLayout {
             return qsTr("“Evening light” is missing because this sky is all blue.")
         case Improvements.Unsuited.Greenish:
             return qsTr("“Evening light” is missing because it would turn this sky greenish.")
+        case Improvements.Unsuited.Alone:
+            return qsTr("“Stand out” and “Rest in grey” are missing because there is hardly anything of the photo around.")
+        case Improvements.Unsuited.Colourless:
+            return qsTr("“Rest in grey” is missing because the rest has hardly any colour already.")
         default:
             return ""
         }
@@ -96,6 +113,13 @@ ColumnLayout {
         font.pixelSize: 12
     }
 
+    ImprovementPeople {
+        objectName: "improvementPeople"
+        Layout.fillWidth: true
+        visible: root.improvements.people.length > 0
+        editor: root.editor
+        improvements: root.improvements
+    }
     GridLayout {
         id: grid
 
@@ -120,7 +144,7 @@ ColumnLayout {
         columnSpacing: 8
         uniformCellWidths: true
         Accessible.role: Accessible.Grouping
-        Accessible.name: qsTr("Sky")
+        Accessible.name: root.ofSky ? qsTr("Sky") : root.ofSubject ? qsTr("Subject") : qsTr("People")
 
         Repeater {
             id: tiles

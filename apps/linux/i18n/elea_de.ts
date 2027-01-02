@@ -3432,6 +3432,14 @@
         <source>Sky</source>
         <translation>Himmel</translation>
     </message>
+    <message>
+        <source>Subject</source>
+        <translation>Motiv</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <translation>Personen</translation>
+    </message>
 </context>
 <context>
     <name>ImprovementControls</name>
@@ -3503,6 +3511,45 @@
     <message>
         <source>Try Again</source>
         <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Brighter</source>
+        <translation>Aufhellen</translation>
+    </message>
+    <message>
+        <source>Stand out</source>
+        <translation>Hervorheben</translation>
+    </message>
+    <message>
+        <source>Rest in grey</source>
+        <translation>Rest schwarz-weiß</translation>
+    </message>
+    <message>
+        <source>“Stand out” and “Rest in grey” are missing because there is hardly anything of the photo around.</source>
+        <translation>„Hervorheben“ und „Rest schwarz-weiß“ fehlen, weil rundherum kaum etwas vom Foto übrig ist.</translation>
+    </message>
+    <message>
+        <source>“Rest in grey” is missing because the rest has hardly any colour already.</source>
+        <translation>„Rest schwarz-weiß“ fehlt, weil der Rest schon fast keine Farbe hat.</translation>
+    </message>
+    <message>
+        <source>Subject</source>
+        <translation>Motiv</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <translation>Personen</translation>
+    </message>
+</context>
+<context>
+    <name>ImprovementPeople</name>
+    <message>
+        <source>For whom?</source>
+        <translation>Für wen?</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>Alle</translation>
     </message>
 </context>
 <context>

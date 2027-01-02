@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Elea
 
-// Chooses between the looks of the whole photo and what can be made of a part of it.
+// Chooses between the looks of the whole photo and what can be made of its sky and of its persons or its subject.
 RowLayout {
     id: root
 
@@ -32,7 +32,7 @@ RowLayout {
 
         AppBusyIndicator {
             anchors.right: parent.right
-            anchors.rightMargin: 9
+            anchors.rightMargin: 5
             anchors.verticalCenter: parent.verticalCenter
             width: 12
             height: 12
@@ -51,5 +51,12 @@ RowLayout {
         value: Improvements.Part.Sky
         sought: root.improvements.skyState === Improvements.State.Searching
         text: qsTr("Sky")
+    }
+    Part {
+        objectName: "improveSubject"
+        visible: root.improvements.offersSubject
+        value: Improvements.Part.Subject
+        sought: root.improvements.subjectState === Improvements.State.Searching
+        text: root.improvements.nobody ? qsTr("Subject") : qsTr("People")
     }
 }

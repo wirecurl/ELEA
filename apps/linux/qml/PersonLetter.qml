@@ -8,17 +8,18 @@ Rectangle {
 
     property alias letter: label.text
     property bool pointed: false
+    property real size: 22
 
-    width: 22
-    height: 22
-    radius: 11
+    width: root.size
+    height: root.size
+    radius: root.size / 2
     color: root.pointed ? Theme.accent : Qt.rgba(0, 0, 0, 0.6)
 
     AppLabel {
         id: label
         anchors.centerIn: parent
         color: Theme.text
-        font.pixelSize: 12
+        font.pixelSize: root.size < 20 ? 10 : 12
         font.weight: Font.Medium
         Accessible.ignored: true
     }

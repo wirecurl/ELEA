@@ -309,8 +309,8 @@ public:
     QThreadPool &longWorker();
     // The same for photos in full size, which are looked at meanwhile.
     QThreadPool &pictureWorker();
-    // And for searches for the subject of a photo, its sky or its persons: one the user waits for beside one that began by
-    // itself.
+    // And for searches for the subject of a photo, its sky or its persons: one for a mask beside those for improvements,
+    // which begin by themselves.
     QThreadPool &subjectWorker();
     // Saves an asset into a folder on a worker of its own, as it may have to wait for the server; done follows on the
     // main thread. What it returns tells how far it is and ends it.

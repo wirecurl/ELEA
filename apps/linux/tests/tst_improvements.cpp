@@ -11,9 +11,10 @@ using elea::bridge::ErrorKind;
 using elea::bridge::SubjectState;
 using Kind = Improvements::Kind;
 using State = Improvements::State;
+using Of = Improvements::Part;
 
-// A green field under a sky of the one colour and, every other 20 pixels, the other.
-static elea::bridge::OpenedEditor field(QColor one, QColor other)
+// A field under a sky of the one colour and, every other 20 pixels, the other.
+static elea::bridge::OpenedEditor field(QColor one, QColor other, QColor ground = QColor(60, 90, 40))
 {
     constexpr quint32 kWidth = 300;
     constexpr quint32 kHeight = 200;
@@ -21,7 +22,7 @@ static elea::bridge::OpenedEditor field(QColor one, QColor other)
     pixels.reserve(size_t(kWidth) * kHeight * 4);
     for (quint32 y = 0; y < kHeight; ++y) {
         for (quint32 x = 0; x < kWidth; ++x) {
-            const QColor colour = y > 130 ? QColor(60, 90, 40) : x / 20 % 2 == 0 ? one : other;
+            const QColor colour = y > 130 ? ground : x / 20 % 2 == 0 ? one : other;
             for (const int channel : {colour.red(), colour.green(), colour.blue(), 255})
                 pixels.push_back(std::uint8_t(channel));
         }
@@ -67,7 +68,7 @@ private slots:
         QCOMPARE(all()->skyState(), State::Searching);
         QVERIFY(part("improvementChips")->isVisible() && part("lookControls")->isVisible());
         QCOMPARE(tool()->search(), MaskTool::Search::None);
-        all()->setAnswer(foundTheSky());
+        all()->setAnswer(Of::Sky, foundTheSky());
         QTRY_COMPARE(all()->skyState(), State::Found);
         QVERIFY(!editor()->isUnsaved() && !editor()->canUndo());
         QVERIFY(tool()->knowsSky());
@@ -203,7 +204,7 @@ private slots:
         show(cloudy());
         QVERIFY(m_view->setProperty("sky", true));
         QSignalSpy spoken(part("improvementControls"), SIGNAL(told(QString)));
-        all()->setAnswer(answered(SubjectState::Failed, ErrorKind::Offline));
+        all()->setAnswer(Of::Sky, answered(SubjectState::Failed, ErrorKind::Offline));
         QCOMPARE(all()->skyState(), State::Failed);
         QCOMPARE(spoken.size(), 0);
 
@@ -213,13 +214,13 @@ private slots:
         QCOMPARE(text("improvementProblem"), u"Looking for the sky … This may take some seconds."_s);
         QVERIFY(!tile(1)->isEnabled());
         QTRY_COMPARE(spoken.size(), 1);
-        all()->setAnswer(answered(SubjectState::Failed, ErrorKind::ServerMemoryLow));
+        all()->setAnswer(Of::Sky, answered(SubjectState::Failed, ErrorKind::ServerMemoryLow));
         settleLayout();
         QCOMPARE(names(), QStringList());
         QCOMPARE(text("improvementProblem"), u"The server has too little free memory to find the sky right now. Try again later."_s);
         click("retryImprovement");
         QCOMPARE(all()->state(), State::Searching);
-        all()->setAnswer(answered(SubjectState::NothingClear, ErrorKind::None));
+        all()->setAnswer(Of::Sky, answered(SubjectState::NothingClear, ErrorKind::None));
         QCOMPARE(all()->state(), State::None);
         QVERIFY(text("improvementProblem").startsWith(u"No sky was found in this photo."_s));
         QVERIFY(!part("retryImprovement")->isVisible());
@@ -307,31 +308,312 @@ private slots:
         show(cloudy());
         QVERIFY(m_view->setProperty("sky", true));
         const auto answer = foundTheSky();
-        all()->setAnswer(answer);
+        all()->setAnswer(Of::Sky, answer);
         QTRY_COMPARE(all()->skyState(), State::Found);
-        all()->choosePart(Improvements::Part::Sky);
+        all()->choosePart(Of::Sky);
         all()->choose(1);
         editor()->setKey(2);
         QCOMPARE(all()->skyState(), State::Unasked);
         QCOMPARE(all()->rowCount(), 0);
         editor()->setResult(cloudy());
-        QCOMPARE(all()->part(), Improvements::Part::Photo);
+        QCOMPARE(all()->part(), Of::Photo);
         QCOMPARE(all()->skyState(), State::Searching);
     }
 
-    // The one for the sky, which nobody waits for, leaves room for what the user asks for.
-    void aMaskIsLookedForBesideTheSky()
+    // Those for the sky and for persons, which nobody waits for, leave room for what the user asks for.
+    void aMaskIsLookedForBesideTheSkyAndPersons()
     {
         QSemaphore answer;
         QSemaphore done;
-        m_library->subjectWorker().start([&answer] { answer.acquire(); });
+        for (int search = 0; search < 2; ++search)
+            m_library->subjectWorker().start([&answer] { answer.acquire(); });
         m_library->subjectWorker().start([&done] { done.release(); });
         QVERIFY(done.tryAcquire(1, 10'000));
-        answer.release();
+        answer.release(2);
         m_library->subjectWorker().waitForDone();
     }
 
+    void personsAreImprovedTogetherOrOneByOne()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(cloudy());
+        QVERIFY(m_view->setProperty("persons", true));
+        QCOMPARE(all()->subjectState(), State::Searching);
+        QCOMPARE(readOut("improveSubject"), u"People, is being looked for"_s);
+        QVERIFY(part("lookControls")->isVisible());
+        all()->setAnswer(everyone());
+        QTRY_COMPARE(all()->subjectState(), State::Found);
+        QVERIFY(!editor()->isUnsaved() && !editor()->canUndo() && all()->people().isEmpty());
+
+        settleLayout();
+        click("improveSubject");
+        QCOMPARE(names(), (QStringList{u"None"_s, u"Brighter"_s, u"Stand out"_s, u"Rest in grey"_s}));
+        QCOMPARE(text("unsuited"), QString());
+        QCOMPARE(people(), (QStringList{u"All"_s, u"Person A, left"_s, u"Person B, middle"_s, u"Person C, right"_s}));
+        QCOMPARE(chosenPerson(), 0);
+        QTRY_VERIFY(!picture(0).isNull() && !picture(3).isNull() && picture(3) != picture(0));
+
+        settleLayout();
+        click("improvement2");
+        QCOMPARE(all()->kind(), Kind::StandOut);
+        all()->setStrength(70);
+        editor()->settle();
+        // What they all had goes over to one.
+        settleLayout();
+        click("improvePerson2");
+        QCOMPARE(chosenPerson(), 2);
+        QCOMPARE(all()->kind(), Kind::StandOut);
+        QCOMPARE(all()->strength(), 70);
+        QCOMPARE(tool()->names().size(), 2);
+        QCOMPARE(tool()->names().constFirst().toMap().value(u"kind"_s).value<MaskTool::Kind>(), MaskTool::Kind::Person);
+        editor()->undo();
+        QCOMPARE(chosenPerson(), 0);
+        QCOMPARE(all()->strength(), 70);
+        editor()->redo();
+
+        // The next one is for the same.
+        all()->choose(2);
+        QCOMPARE(all()->kind(), Kind::Nothing);
+        QCOMPARE(chosenPerson(), 2);
+        QTRY_COMPARE(all()->state(), State::Found);
+        all()->choose(1);
+        QCOMPARE(all()->kind(), Kind::Brighter);
+        QCOMPARE(chosenPerson(), 2);
+    }
+
+    void thatOfTheSkyStaysBesideThatOfPersons()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        showFound(cloudy());
+        click("improvement3");
+        QVERIFY(m_view->setProperty("persons", true));
+        all()->setAnswer(everyone());
+        QTRY_COMPARE(all()->subjectState(), State::Found);
+        settleLayout();
+        click("improveSubject");
+        QCOMPARE(all()->kind(), Kind::Nothing);
+        settleLayout();
+        click("improvement1");
+        QCOMPARE(all()->kind(), Kind::Brighter);
+        QCOMPARE(tool()->names().size(), 3);
+        settleLayout();
+        click("improvePerson1");
+        QCOMPARE(chosenPerson(), 1);
+        all()->choosePart(Of::Sky);
+        QCOMPARE(all()->kind(), Kind::Evening);
+        QVERIFY(all()->people().isEmpty());
+    }
+
+    void theKeysGoThroughThePersons()
+    {
+        showPersons(cloudy());
+        part("improvePerson0")->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QVERIFY(part("improvePerson2")->hasActiveFocus());
+        QCOMPARE(chosenPerson(), 0);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(chosenPerson(), 2);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(chosenPerson(), 1);
+        QVERIFY(part("improvePerson1")->hasActiveFocus());
+    }
+
+    void howStrongItIsComesIntoViewInASmallWindow()
+    {
+        showPersons(cloudy());
+        QQuickItem *page = part("improvementControls");
+        while (!page->inherits("QQuickFlickable"))
+            page = page->parentItem();
+        m_view->setHeight(460);
+        settleLayout();
+        QVERIFY(page->property("contentHeight").toReal() > 0);
+        click("improvement3");
+        const QQuickItem *laid = part("chosenImprovement");
+        QTRY_VERIFY(page->property("contentY").toReal() > 0);
+        QVERIFY(laid->mapToItem(page, QPointF(0, laid->height())).y() <= page->height());
+    }
+
+    void onePersonIsNotAskedFor()
+    {
+        showPersons(cloudy(), personsFound({{'a', 0.1, 0.3, 0.1, 1}}));
+        QVERIFY(!part("improvementPeople")->isVisible());
+        QCOMPARE(names().size(), 4);
+        click("improvement1");
+        QCOMPARE(all()->kind(), Kind::Brighter);
+    }
+
+    void whatSuitsNobodyIsLeftOutWithAReason()
+    {
+        const QColor grey(128, 128, 128);
+        showPersons(field(grey, grey, grey));
+        QCOMPARE(names(), (QStringList{u"None"_s, u"Brighter"_s, u"Stand out"_s}));
+        QCOMPARE(text("unsuited"), u"“Rest in grey” is missing because the rest has hardly any colour already."_s);
+        showPersons(cloudy(), personsFound({{'a', 0, 1, 0, 1}}));
+        QCOMPARE(names(), (QStringList{u"None"_s, u"Brighter"_s}));
+        QCOMPARE(text("unsuited"), u"“Stand out” and “Rest in grey” are missing because there is hardly anything of the photo around."_s);
+    }
+
+    void whatElseThePhotoIsOfIsLookedForOnlyOnceSomeoneAsks()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(cloudy());
+        QVERIFY(m_view->setProperty("persons", true));
+        all()->setAnswer(personsFound({}));
+        QCOMPARE(all()->subjectState(), State::Unasked);
+        QCOMPARE(part("improveSubject")->property("text").toString(), u"Subject"_s);
+        settleLayout();
+        click("improveSubject");
+        QCOMPARE(all()->state(), State::Searching);
+        QCOMPARE(text("improvementProblem"), u"Looking for the subject … This may take some seconds."_s);
+        all()->setAnswer(Of::Subject, answered(SubjectState::Failed, ErrorKind::Offline));
+        QCOMPARE(text("improvementProblem"), PhotoLibrary::describeLive(PhotoLibrary::Problem::Offline));
+        settleLayout();
+        click("retryImprovement");
+        QCOMPARE(all()->state(), State::Searching);
+        all()->setAnswer(Of::Subject, found());
+        QTRY_COMPARE(all()->state(), State::Found);
+        QCOMPARE(names().size(), 4);
+        QVERIFY(tool()->knowsSubject() && !part("improvementPeople")->isVisible());
+        settleLayout();
+        click("improvement3");
+        QCOMPARE(all()->kind(), Kind::GreyAround);
+        editor()->undo();
+
+        editor()->setKey(2);
+        editor()->setResult(cloudy());
+        all()->choosePart(Of::Subject);
+        all()->setAnswer(personsFound({}));
+        QCOMPARE(all()->state(), State::Searching);
+        all()->setAnswer(Of::Subject, answered(SubjectState::NothingClear, ErrorKind::None));
+        QCOMPARE(text("improvementProblem"),
+                 u"No clear subject was found in this photo. You can paint over it with the brush instead."_s);
+    }
+
+    void aSearchForPersonsThatFailedIsBegunAgain()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(cloudy());
+        QVERIFY(m_view->setProperty("persons", true));
+        const auto fail = [this](ErrorKind error) {
+            all()->setAnswer(std::make_shared<const elea::bridge::PersonsAnswer>(
+                elea::bridge::PersonsAnswer{SubjectState::Failed, error, elea::bridge::new_found_persons()}));
+        };
+        fail(ErrorKind::TooManySubjects);
+        QCOMPARE(all()->subjectState(), State::Failed);
+        settleLayout();
+        click("improveSubject");
+        QCOMPARE(text("improvementProblem"), u"Looking for persons … This may take some seconds."_s);
+        fail(ErrorKind::SubjectsDisabled);
+        QCOMPARE(text("improvementProblem"), u"Telling persons apart is turned off on this server."_s);
+        settleLayout();
+        click("retryImprovement");
+        QCOMPARE(all()->state(), State::Searching);
+    }
+
+    void besideMasksOfTwoSelectionsOnlyWhoHasOneCanBeImproved()
+    {
+        showPersons(cloudy());
+        const auto give = [this](const elea::bridge::FoundSubject &found, elea::bridge::MaskKind kind) {
+            editor()->darkroom()->learnSubject(found);
+            editor()->change([&found, kind](elea::bridge::Editor &editor) {
+                editor.use_subject(found);
+                editor.add_mask(kind);
+            });
+        };
+        give(*foundSky(), elea::bridge::MaskKind::Sky);
+        give(*everyone()->persons->subject_of(1), elea::bridge::MaskKind::Person);
+        QCOMPARE(chosenPerson(), 2);
+        QVERIFY(!part("improvePerson0")->isEnabled() && !part("improvePerson1")->isEnabled() && part("improvePerson2")->isEnabled());
+        QCOMPARE(text("peopleLimit"),
+                 u"The masks of this photo are of two selections already. Only a person who has a mask can be chosen."_s);
+        QTRY_COMPARE(all()->state(), State::Found);
+        QVERIFY(tile(1)->isEnabled());
+
+        // And nobody beside others.
+        tool()->choose(1);
+        tool()->remove();
+        give(*foundSubject(), elea::bridge::MaskKind::Subject);
+        QCOMPARE(all()->state(), State::Full);
+        QCOMPARE(names(), QStringList());
+        QCOMPARE(text("improvementFull"),
+                 u"The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first."_s);
+        QVERIFY(!part("improvePerson1")->isEnabled());
+        editor()->undo();
+        QVERIFY(part("improvePerson1")->isEnabled());
+    }
+
+    void anotherPhotoHasOtherPersons()
+    {
+        showPersons(cloudy());
+        all()->choosePerson(1);
+        editor()->setKey(2);
+        QVERIFY(all()->people().isEmpty());
+        editor()->setResult(cloudy());
+        QCOMPARE(all()->subjectState(), State::Searching);
+        all()->choosePart(Of::Subject);
+        all()->setAnswer(everyone());
+        QCOMPARE(chosenPerson(), 0);
+    }
+
+    void whatPersonsHaveCanBeChangedWithoutTheServer()
+    {
+        auto opened = cloudy();
+        const auto persons = everyone();
+        opened.room->learn_persons(*persons->persons);
+        opened.editor->improve(*persons->persons->improvable(0), elea::bridge::Improvement::GreyAround, 80, false);
+        show(std::move(opened));
+        QTRY_COMPARE(all()->subjectState(), State::Found);
+        settleLayout();
+        click("improveSubject");
+        QCOMPARE(part("improveSubject")->property("text").toString(), u"People"_s);
+        QCOMPARE(all()->kind(), Kind::GreyAround);
+        QCOMPARE(all()->strength(), 80);
+        QVERIFY(all()->people().isEmpty());
+        settleLayout();
+        click("improvement2");
+        QCOMPARE(all()->kind(), Kind::StandOut);
+    }
+
 private:
+    static PhotoLibrary::PersonsAnswer everyone()
+    {
+        return std::make_shared<const elea::bridge::PersonsAnswer>(elea::bridge::PersonsAnswer{
+            SubjectState::Found, ErrorKind::None,
+            foundEveryone({{'a', 0.1, 0.3, 0.1, 1}, {'b', 0.45, 0.6, 0.2, 0.9}, {'c', 0.7, 0.95, 0.6, 0.8}})});
+    }
+
+    QStringList people() const
+    {
+        QStringList names;
+        for (int index = 0; index < all()->people().size(); ++index)
+            names.append(readOut(qPrintable(u"improvePerson%1"_s.arg(index))));
+        return names;
+    }
+
+    // -1 for nobody.
+    int chosenPerson() const
+    {
+        const QVariantList people = all()->people();
+        const auto chosen = std::ranges::find_if(people, [](const QVariant &person) { return person.toMap().value(u"chosen"_s).toBool(); });
+        return chosen == people.end() ? -1 : int(chosen - people.begin());
+    }
+
+    // The photo with these persons found, and their improvements chosen.
+    void showPersons(elea::bridge::OpenedEditor opened, const PhotoLibrary::PersonsAnswer &persons = everyone())
+    {
+        show(std::move(opened));
+        const HeldWorkers held(m_library->subjectWorker());
+        QVERIFY(m_view->setProperty("persons", true));
+        all()->setAnswer(persons);
+        QTRY_COMPARE(all()->subjectState(), State::Found);
+        settleLayout();
+        click("improveSubject");
+        settleLayout();
+    }
+
     Improvements *all() const
     {
         return m_view->findChild<Improvements *>(u"improvements"_s);

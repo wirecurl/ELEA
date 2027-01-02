@@ -10,6 +10,7 @@ Item {
     required property rect cut
     required property string letter
     property bool pointed: false
+    property real letterSize: 22
     readonly property real scaling: Math.min(root.width / root.cut.width, root.height / root.cut.height)
 
     Rectangle {
@@ -37,7 +38,8 @@ Item {
     PersonLetter {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
-        anchors.margins: 3
+        anchors.margins: root.letterSize < 20 ? 1 : 3
+        size: root.letterSize
         letter: root.letter
         pointed: root.pointed
     }

@@ -88,6 +88,7 @@ public:
     void close();
     // Lets masks be of what the server found in the photo that is open.
     void learnSubject(const elea::bridge::FoundSubject &found);
+    void learnPersons(const elea::bridge::FoundPersons &persons);
     void setLight(rust::Box<elea::bridge::Light> light);
     // Has what is needed for a change of detail ready before the first one, which would wait for it.
     void expectDetail();

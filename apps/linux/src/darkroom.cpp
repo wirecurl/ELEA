@@ -127,6 +127,14 @@ void Darkroom::learnSubject(const elea::bridge::FoundSubject &found)
         (*m_next->room)->learn_subject(found);
 }
 
+void Darkroom::learnPersons(const elea::bridge::FoundPersons &persons)
+{
+    if (m_room)
+        (*m_room)->learn_persons(persons);
+    if (m_next && m_next->room)
+        (*m_next->room)->learn_persons(persons);
+}
+
 void Darkroom::setLight(rust::Box<elea::bridge::Light> light)
 {
     if (!m_room || light->develops_as(**m_light))

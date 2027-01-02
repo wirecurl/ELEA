@@ -69,3 +69,11 @@ inline rust::Box<elea::bridge::FoundPersons> foundPersons(std::initializer_list<
     }
     return persons;
 }
+
+// The same with a map of all of them together, which is over the whole width of the photo.
+inline rust::Box<elea::bridge::FoundPersons> foundEveryone(std::initializer_list<Somebody> all)
+{
+    auto persons = foundPersons(all);
+    persons->add_everyone(std::string(64, 'e'), 1, 2, {0, 255});
+    return persons;
+}

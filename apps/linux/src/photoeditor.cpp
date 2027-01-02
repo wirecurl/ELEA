@@ -255,6 +255,11 @@ void PhotoEditor::learn(const elea::bridge::FoundSubject &found)
     emit changed();
 }
 
+void PhotoEditor::learn(const elea::bridge::FoundPersons &persons)
+{
+    m_darkroom.learnPersons(persons);
+}
+
 void PhotoEditor::develop()
 {
     m_darkroom.setLight(m_unretouched ? m_editor->light()->without_retouching() : m_editor->light());

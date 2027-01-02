@@ -412,6 +412,7 @@ FocusScope {
         objectName: "improvements"
         editor: draft
         findsSky: root.sky
+        findsPersons: root.persons
         active: root.part === PhotoEditorView.Part.Looks && !root.historyShown
         onRearranged: maskTool.stopJoining()
     }
@@ -951,7 +952,7 @@ FocusScope {
                     ImprovementChips {
                         objectName: "improvementChips"
                         Layout.fillWidth: true
-                        visible: improving.offersSky
+                        visible: improving.offersSky || improving.offersSubject
                         improvements: improving
                     }
                     LookControls {

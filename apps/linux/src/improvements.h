@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QPointer>
 #include <QTimer>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
@@ -15,8 +16,9 @@
 #include <vector>
 
 // What can be made of a part of the photo in an editor at a touch, each with a picture of that photo with it: nothing at
-// first, then what suits the part and what the photo has. The sky is looked for as soon as the photo is open, without a
-// word of it until someone asks for that.
+// first, then what suits the part and what the photo has. The sky and then the persons are looked for as soon as the photo
+// is open, without a word of it until someone asks for that. What else the photo is of takes the server long, so that is
+// looked for only then.
 class Improvements : public QAbstractListModel
 {
     Q_OBJECT
@@ -28,9 +30,18 @@ class Improvements : public QAbstractListModel
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY activeChanged)
     // Whether the server finds the sky of a photo.
     Q_PROPERTY(bool findsSky READ findsSky WRITE setFindsSky NOTIFY findsSkyChanged)
-    // Whether the sky can be chosen: it is found, or known by the masks of the photo.
+    // And whether it tells the persons apart.
+    Q_PROPERTY(bool findsPersons READ findsPersons WRITE setFindsPersons NOTIFY findsPersonsChanged)
+    // Whether these can be chosen: they are found, or known by the masks of the photo.
     Q_PROPERTY(bool offersSky READ offersSky NOTIFY changed)
+    Q_PROPERTY(bool offersSubject READ offersSubject NOTIFY changed)
     Q_PROPERTY(State skyState READ skyState NOTIFY changed)
+    Q_PROPERTY(State subjectState READ subjectState NOTIFY changed)
+    // Whether the Subject is what else the photo is of, as nobody is in it.
+    Q_PROPERTY(bool nobody READ isNobody NOTIFY changed)
+    // {everyone, letter, free, chosen, across, cut} of each whom the improvements can be for, where there are several: all
+    // of them together, and then each person as MaskTool.persons has them. A small picture is as wide as high.
+    Q_PROPERTY(QVariantList people READ people NOTIFY changed)
     // What is improved; the whole photo has nothing here.
     Q_PROPERTY(Part part READ part NOTIFY changed)
     Q_PROPERTY(State state READ state NOTIFY changed)
@@ -50,17 +61,18 @@ class Improvements : public QAbstractListModel
     Q_PROPERTY(int mask READ mask NOTIFY changed)
 
 public:
-    enum class Part { Photo, Sky };
+    // The Subject is all persons, one of them or what else the photo is of.
+    enum class Part { Photo, Sky, Subject };
     Q_ENUM(Part)
 
-    // Nobody looked for it yet, or there is None in the photo.
-    enum class State { Unasked, Searching, Found, None, Failed };
+    // Nobody looked for it yet, or there is None in the photo. Full is that masks are of as much as they can be.
+    enum class State { Unasked, Searching, Found, None, Failed, Full };
     Q_ENUM(State)
 
-    enum class Kind { Nothing, Bluer, Dramatic, Evening };
+    enum class Kind { Nothing, Bluer, Dramatic, Evening, Brighter, StandOut, GreyAround };
     Q_ENUM(Kind)
 
-    enum class Unsuited { White, Dark, Glowing, NoBlue, NoClouds, OnlyBlue, Greenish };
+    enum class Unsuited { White, Dark, Glowing, NoBlue, NoClouds, OnlyBlue, Greenish, Alone, Colourless };
     Q_ENUM(Unsuited)
 
     enum Role {
@@ -84,8 +96,14 @@ public:
     void setActive(bool active);
     bool findsSky() const;
     void setFindsSky(bool finds);
+    bool findsPersons() const;
+    void setFindsPersons(bool finds);
     bool offersSky() const;
+    bool offersSubject() const;
     State skyState() const;
+    State subjectState() const;
+    bool isNobody() const;
+    QVariantList people() const;
     Part part() const;
     State state() const;
     PhotoLibrary::Problem problem() const;
@@ -99,18 +117,22 @@ public:
 
     // Looks for it once more where that failed.
     Q_INVOKABLE void choosePart(Improvements::Part part);
+    // Has the improvements be for one of `people`, and that as well which the photo has.
+    Q_INVOKABLE void choosePerson(int index);
     // Lays what is in a row on the photo, in the place of what it has of this part; takes that away when it is the one.
     Q_INVOKABLE void choose(int row);
     // Of the one the photo has. All until the editor is settled is one step.
     Q_INVOKABLE void setStrength(qreal strength);
 
-    // What came of the search.
-    void setAnswer(const PhotoLibrary::SubjectAnswer &answer);
+    // What came of the search for the sky or for what else the photo is of, and of that for the persons.
+    void setAnswer(Improvements::Part part, const PhotoLibrary::SubjectAnswer &answer);
+    void setAnswer(const PhotoLibrary::PersonsAnswer &answer);
 
 signals:
     void editorChanged();
     void activeChanged();
     void findsSkyChanged();
+    void findsPersonsChanged();
     void changed();
     // The one the photo had is gone, as it was chosen again.
     void takenAway(Improvements::Kind kind);
@@ -136,14 +158,46 @@ private:
         Room room;
     };
 
+    // What came of asking the server.
+    struct Search
+    {
+        PhotoLibrary::SubjectSearch running;
+        State state = State::Unasked;
+        PhotoLibrary::Problem problem = PhotoLibrary::Problem::None;
+
+        void stop();
+        // Once more where it failed.
+        void retry();
+        void end(elea::bridge::SubjectState ended, elea::bridge::ErrorKind error);
+    };
+
+    // What improvements are for.
+    struct Place
+    {
+        // Null until that is known.
+        Improvable subject = nullptr;
+        // Set once the photo was looked at for what suits it.
+        std::optional<Starts> starts = std::nullopt;
+        // Tells that look apart from one at something else.
+        quint64 reading = 0;
+
+        State state() const;
+    };
+
     void reopen();
     void follow();
-    void search();
-    void stopSearch();
-    void read();
+    void followSky();
+    void followSomebody();
+    void search(Search Improvements::*which, std::optional<Part> part);
+    void read(Place Improvements::*which, Improvable subject);
+    void stopAll();
+    // Of the chosen part.
+    const Place &place() const;
+    elea::bridge::Improved improved() const;
+    QVariantList placePeople() const;
     void list();
     void draw();
-    void lay(Kind kind, int strength, bool held);
+    void lay(const Improvable &subject, Kind kind, int strength, bool held);
     int startOf(Kind kind) const;
 
     QPointer<PhotoEditor> m_editor;
@@ -151,21 +205,28 @@ private:
     bool m_open = false;
     bool m_active = false;
     bool m_findsSky = false;
+    bool m_findsPersons = false;
     Part m_part = Part::Photo;
 
-    // Where the sky is; null until that is known.
-    Improvable m_sky;
-    PhotoLibrary::SubjectSearch m_running;
-    // Set once the photo was looked at for what suits its sky.
-    std::optional<Starts> m_starts;
-    // Tells that look apart from one at another photo.
-    quint64 m_reading = 0;
-    State m_state = State::Unasked;
-    PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;
+    Search m_skySearch;
+    Place m_sky;
+    Search m_personsSearch;
+    // Null until they are known.
+    PhotoLibrary::PersonsAnswer m_persons;
+    // For what else the photo is of, and whether someone wants to improve that or the persons.
+    Search m_subjectSearch;
+    bool m_isAsked = false;
+    Place m_somebody;
+    // Whom the user chose last, or whom an improvement was of.
+    Improvable m_held;
+    // Whether each of the persons can have one, as elea::bridge::ForWhom has it, and whether masks have all the room.
+    std::vector<bool> m_free;
+    bool m_isFull = false;
+    QVariantList m_people;
 
     std::vector<Row> m_rows;
     MaskTool::Full m_full = MaskTool::Full::Nothing;
-    // What the photo has of the sky; with a strength of 0 nothing.
+    // What the photo has of the chosen part; with a strength of 0 nothing.
     Kind m_laid = Kind::Nothing;
     int m_strength = 0;
     int m_mask = 0;

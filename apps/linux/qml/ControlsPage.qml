@@ -14,6 +14,11 @@ ScrollView {
     // Scrolls no further than it takes to see all of an item, and not at all where everything has room.
     function show(item: Item) {
         const view = root.contentItem as Flickable
+        // The layouts around one that just came up have not made room for it yet.
+        const around = []
+        for (let at = item.parent; at && at !== view.contentItem; at = at.parent)
+            around.unshift(at)
+        around.forEach(layout => layout.ensurePolished())
         if (view.contentHeight <= view.height) {
             view.contentY = 0
             return
