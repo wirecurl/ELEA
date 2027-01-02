@@ -277,11 +277,13 @@ impl Settings {
             return None;
         }
         let Some(edit) = self.read() else { return Some(json!(self)) };
-        let (known, style) = (json!(edit), json!(self.style()));
+        let (known, style, none) = (json!(edit), json!(self.style()), json!({}));
         let unknown = self.0.iter().filter_map(|(name, value)| {
             let unknown = match name.as_str() {
                 MASKS | RETOUCH | EYES | RAW => (!is_known_part(name, value, subjects)).then(|| value.clone()),
                 STYLE => beside(value, &style),
+                // One without any may say so or not.
+                "adjustments" | PERSPECTIVE => beside(value, known.get(name).unwrap_or(&none)),
                 _ => beside(value, known.get(name).unwrap_or_default()),
             };
             Some((name.clone(), unknown?))
@@ -690,6 +692,13 @@ pub(crate) mod tests {
             let without = merged(json!({}), &later);
             assert_eq!(Some(&found), unknown(without).as_ref(), "{known} is no part of it");
             assert_eq!(unknown(known), None);
+        }
+        let lens = json!({ "lens": 3 });
+        for none in [json!({}), json!({ "adjustments": {} }), json!({ "perspective": {} })] {
+            let plain = merged(json!(PhotoEdit::none().turned_by(1)), &none);
+            let edit =
+                |more: &Value| Settings::of(merged(plain.clone(), more)).expect("an edit").unknown(Subjects::All);
+            assert_eq!((edit(&json!({})), edit(&lens)), (None, Some(lens.clone())), "{none}");
         }
         let odd = json!({ "adjustments": { "contrast": { "low": 5 } } });
         assert_eq!(unknown(odd.clone()), Some(json!(edited(&odd))), "all of what nobody reads");
