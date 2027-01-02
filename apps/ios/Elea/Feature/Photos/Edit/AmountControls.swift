@@ -34,11 +34,11 @@ struct AmountControls: View {
 
 /// A slider below its name and number, or in a list between them if there is room. There the one is marked that a swipe
 /// over the photo turns.
-private struct AmountSlider: View {
+struct AmountSlider: View {
     let grip: DialGrip
     let isList: Bool
-    let isChosen: Bool
-    let onChoose: () -> Void
+    var isChosen = false
+    var onChoose: () -> Void = {}
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 104
     @ScaledMetric(relativeTo: .subheadline) private var numberWidth: CGFloat = 46
 

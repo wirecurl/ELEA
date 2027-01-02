@@ -53,9 +53,11 @@ final class PhotoEditing {
 final class EditDesk {
     let preview: EditPreview
     let looks: Looks
+    /// Whether the server draws a photo in perspective.
+    let drawsPerspective: Bool
     private(set) var state: EditState
     private(set) var crop: CropState
-    /// Whether the photo is being cropped.
+    /// Whether the photo is being cropped, straightened or tilted.
     private(set) var isReshaping = false
     private var amounts: [Amount: Double] = [:]
     /// Nothing changes meanwhile, as it would not be saved with the rest.
@@ -70,6 +72,7 @@ final class EditDesk {
         self.editor = editor
         self.session = session
         (state, crop) = (editor.state(), editor.crop())
+        drawsPerspective = editor.drawsPerspective()
         preview = EditPreview(of: editor, by: developer)
         looks = Looks(for: editor, session: session, side: side)
         looks.onChange = { [weak self] in self?.changed() }
@@ -80,10 +83,13 @@ final class EditDesk {
         DialGrip(
             dial: amount.dial(at: value(of: amount)),
             value: { self.value(of: amount) },
-            onChange: {
-                guard !self.isSaving else { return }
-                self.editor.setAmount(amount: amount, value: $0)
-                self.changed()
+            onChange: { value in
+                if EditPart.crop.amounts.contains(amount) {
+                    self.reshape { $0.setAmount(amount: amount, value: value) }
+                } else if !self.isSaving {
+                    self.editor.setAmount(amount: amount, value: value)
+                    self.changed()
+                }
             },
             onLetGo: letGo,
             remember: remember
@@ -106,6 +112,21 @@ final class EditDesk {
     func remember() -> () -> Void {
         let moment = editor.moment()
         return { self.step { $0.returnTo(moment: moment) } }
+    }
+
+    /// Whether the photo is large enough to be cut to a ratio.
+    func takes(_ ratio: Ratio) -> Bool { editor.takesRatio(ratio: ratio) }
+
+    /// Straightens and tilts the photo by its lines, or says why that changes nothing.
+    func level() {
+        var came = Levelling.changed
+        // As quick as a few pictures of the screen.
+        cut { came = $0.level() }
+        switch came {
+        case .changed: break
+        case .level: session.notices.tell(String(localized: .editAutomaticLevel))
+        case .unclear: session.notices.tell(String(localized: .editAutomaticUnclear))
+        }
     }
 
     /// Changes how the photo is cut or lies in one step.

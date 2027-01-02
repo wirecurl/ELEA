@@ -30,6 +30,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         /// How the photo lies, and what was done to that, one after the other.
         var crop = SampleSettings(name: "plain", adjustments: "").edit.crop(width: 4000, height: 3000)
         var reshapes: [String] = []
+        var levelling = Levelling.changed
         var saves = 0
         var problem: Problem?
         var presets: [String] = []
@@ -133,6 +134,18 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func letGo() { change { $0.drags += 1 } }
 
     override func crop() -> CropState { now.crop }
+    override func drawsPerspective() -> Bool { true }
+    override func takesRatio(ratio: Ratio) -> Bool { ratio != .sixteenToNine }
+    override func setRatio(ratio: Ratio) {
+        change {
+            $0.reshapes.append("\(ratio)")
+            $0.crop.ratio = ratio
+        }
+    }
+    override func setUpright(isUpright: Bool) { change { $0.reshapes.append(isUpright ? "upright" : "across") } }
+    override func turn(quarters: UInt8) { change { $0.reshapes.append("turn \(quarters)") } }
+    override func level() -> Levelling { now.levelling }
+    override func mirror() { change { $0.reshapes.append("mirror") } }
     override func grabCrop() { change { $0.reshapes.append("grab") } }
     override func dragCrop(grip: CropGrip, x: Double, y: Double) {
         change {

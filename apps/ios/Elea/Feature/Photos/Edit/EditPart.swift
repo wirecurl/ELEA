@@ -28,7 +28,8 @@ nonisolated enum EditPart: TabPlace, CaseIterable {
     /// The numbers it sets, in the order they are usually set.
     var amounts: [Amount] {
         switch self {
-        case .looks, .crop: []
+        case .looks: []
+        case .crop: [.straighten, .vertical, .horizontal]
         case .light: [.exposure, .contrast, .highlights, .shadows, .whites, .blacks, .evenLight]
         case .colour: [.temperature, .tint, .vibrance, .saturation]
         }

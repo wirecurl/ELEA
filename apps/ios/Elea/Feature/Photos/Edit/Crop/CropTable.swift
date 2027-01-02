@@ -14,6 +14,9 @@ final class CropTable {
     private(set) var isTouched = false
     /// Counts when a crop without a ratio of its own comes to one of the usual ones.
     private(set) var ratios = 0
+    /// All the ways it was turned here, clockwise in degrees, and how often it was mirrored.
+    private(set) var turned = 0.0
+    private(set) var flips = 0.0
     /// Where the photo stays while a side of the crop is dragged over it.
     private var held: (scale: Double, origin: CGPoint)?
 
@@ -48,6 +51,28 @@ final class CropTable {
     func step(_ grip: CropGrip, isForward: Bool) {
         let way = isForward ? Self.side : -Self.side
         desk.cut { $0.dragCrop(grip: grip, x: way * self.desk.crop.frameWidth, y: way * self.desk.crop.frameHeight) }
+    }
+
+    func turn(isClockwise: Bool) {
+        swinging {
+            desk.cut { $0.turn(quarters: isClockwise ? 1 : 3) }
+            turned += isClockwise ? 90 : -90
+        }
+    }
+
+    func mirror() {
+        swinging {
+            desk.cut { $0.mirror() }
+            flips += 1
+        }
+    }
+
+    private func swinging(_ act: () -> Void) {
+        if desk.isSaving { return }
+        withAnimation(Self.motion) {
+            held = nil
+            act()
+        }
     }
 
     private static var motion: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .smooth(duration: 0.3) }

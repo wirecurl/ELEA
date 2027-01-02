@@ -8,13 +8,15 @@ import Testing
 @MainActor
 struct CropTableTests {
     private let editor = FakeEditor()
+    private let session: Session
     private let desk: EditDesk
     private let table: CropTable
     /// Tenths of a pixel of the photo, which is 4000 by 3000.
     private let room = CGRect(x: 20, y: 30, width: 400, height: 500)
 
     init() throws {
-        desk = EditDesk(editor, session: Session(device: "") { _ in throw Problem.Unreachable }, developer: try Developer(), side: 2)
+        session = Session(device: "") { _ in throw Problem.Unreachable }
+        desk = EditDesk(editor, session: session, developer: try Developer(), side: 2)
         table = CropTable(desk)
         table.room = room
     }
@@ -82,6 +84,36 @@ struct CropTableTests {
         table.step(CropGrip(across: 0, down: 1), isForward: false)
         #expect(editor.now.reshapes == ["drag 0 0 by -400 0", "zoom 0.87 at 2000 1500", "drag 0 1 by -80 -60"])
         #expect(editor.now.drags == 3, "each is a step of its own")
+    }
+
+    @Test func `turning and mirroring go the way they say, each in one step`() {
+        table.turn(isClockwise: true)
+        #expect(table.turned == 90)
+        table.turn(isClockwise: false)
+        table.turn(isClockwise: false)
+        table.mirror()
+        #expect(table.turned == -90 && table.flips == 1)
+        #expect(editor.now.reshapes == ["turn 1", "turn 3", "turn 3", "mirror"] && editor.now.drags == 4)
+    }
+
+    @Test func `straightening goes with a finger, and the picture follows once it is gone`() {
+        let grip = desk.grip(of: .straighten)
+        grip.onChange(2)
+        #expect(desk.isReshaping && desk.grip(of: .straighten).value() == 2)
+        grip.onLetGo()
+        #expect(!desk.isReshaping)
+        #expect(!desk.takes(.sixteenToNine) && desk.takes(.square))
+    }
+
+    @Test func `levelling says when it changes nothing`() {
+        desk.level()
+        #expect(session.notices.current == nil && editor.now.drags == 1)
+        editor.change { $0.levelling = .level }
+        desk.level()
+        #expect(session.notices.current?.text == String(localized: .editAutomaticLevel))
+        editor.change { $0.levelling = .unclear }
+        desk.level()
+        #expect(session.notices.current?.text == String(localized: .editAutomaticUnclear))
     }
 
     @Test func `nothing of it changes while the edit is saved`() async throws {

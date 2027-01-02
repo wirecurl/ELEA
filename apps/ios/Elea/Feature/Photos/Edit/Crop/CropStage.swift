@@ -22,8 +22,12 @@ struct CropStage: View {
                     preview: desk.preview,
                     crop: desk.crop,
                     isMoving: table.isTouched || desk.isReshaping,
+                    turned: table.turned,
+                    flips: table.flips,
                     lie: table.lie(in: room),
-                    openness: isCropping ? 1 : 0
+                    openness: isCropping ? 1 : 0,
+                    turning: table.turned,
+                    flipping: table.flips
                 )
             }
         }
@@ -43,20 +47,31 @@ private struct SpreadStage: View, Animatable {
     let preview: EditPreview
     let crop: CropState
     let isMoving: Bool
+    /// Where a turned or mirrored photo comes to rest.
+    let turned: Double
+    let flips: Double
     var lie: CropLie
     /// 0 to 1.
     var openness: Double
+    /// On their way to `turned` and `flips`.
+    var turning: Double
+    var flipping: Double
 
-    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, CGPoint.AnimatableData> {
-        get { AnimatablePair(AnimatablePair(lie.scale, openness), lie.middle.animatableData) }
+    typealias Pair = AnimatablePair<Double, Double>
+
+    var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, CGPoint.AnimatableData> {
+        get { AnimatablePair(AnimatablePair(Pair(lie.scale, openness), Pair(turning, flipping)), lie.middle.animatableData) }
         set {
-            (lie.scale, openness) = (newValue.first.first, newValue.first.second)
+            (lie.scale, openness) = (newValue.first.first.first, newValue.first.first.second)
+            (turning, flipping) = (newValue.first.second.first, newValue.first.second.second)
             lie.middle.animatableData = newValue.second
         }
     }
 
+    private var swing: Swing { Swing(degrees: turning - turned, across: 1 - 2 * min(abs(flips - flipping), 1)) }
+
     var body: some View {
-        EditStage(preview: preview, spread: openness > 0 ? SpreadPhoto(crop: crop, lie: lie) : nil)
+        EditStage(preview: preview, spread: openness > 0 ? SpreadPhoto(crop: crop, lie: lie, swing: swing) : nil)
             .overlay {
                 if openness > 0 {
                     CropLines(crop: lie.rect(of: crop.crop), isMoving: isMoving, openness: openness).allowsHitTesting(false)
