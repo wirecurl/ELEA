@@ -108,11 +108,12 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// With the helper cargo builds for the tests, beside the directory of the test binary.
+    /// With the helper cargo builds for the tests. It is in a directory above that of the test binary; how far above is
+    /// cargo's own affair.
     pub(crate) fn confine() -> Confine {
         let test = env::current_exe().expect("the test binary");
-        let helper = test.parent().and_then(Path::parent).expect("the target directory").join("elea-confine");
-        Confine::new(helper).expect("cargo test -p elea-media builds elea-confine")
+        let helper = test.ancestors().map(|dir| dir.join("elea-confine")).find(|path| path.is_file());
+        Confine::new(helper.expect("`cargo test -p elea-media` builds elea-confine")).expect("the helper runs")
     }
 
     #[test]

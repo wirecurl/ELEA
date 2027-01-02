@@ -47,11 +47,12 @@ use crate::text::{self, TextReader, TextSet};
 const VOLUME: u64 = 1000 << 30;
 pub const PASSWORD: &str = "correct horse battery";
 
-/// A program of the workspace as built for the tests: `cargo test --workspace` builds it beside the test binaries'
-/// `deps`.
+/// A program of the workspace as `cargo test --workspace` builds it: in a directory above that of the test binary; how
+/// far above is cargo's own affair.
 fn built(name: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("the test binary");
-    exe.parent().and_then(Path::parent).expect("the target directory").join(name)
+    let program = exe.ancestors().map(|dir| dir.join(name)).find(|path| path.is_file());
+    program.unwrap_or_else(|| panic!("`cargo build --workspace` builds {name}"))
 }
 
 pub fn elea_ml() -> PathBuf {
@@ -64,7 +65,7 @@ pub fn media() -> Media {
 }
 
 fn media_in(workplaces: Workplaces) -> Media {
-    let confine = Confine::new(built("elea-confine")).expect("`cargo build -p elea-media` builds elea-confine");
+    let confine = Confine::new(built("elea-confine")).expect("the helper runs");
     media_with(confine, workplaces)
 }
 

@@ -240,8 +240,8 @@ impl Guess {
                 hold(ROW * row + index, MATRIX, self.matrix[row][other] - start.matrix[row][other]);
             }
         }
-        for index in 0..2 {
-            hold(RIMS + index, RIM, self.rim[index]);
+        for (index, rim) in self.rim.into_iter().enumerate() {
+            hold(RIMS + index, RIM, rim);
         }
         for knot in 0..KNOTS {
             hold(CURVE + knot, KNOT, self.curve[knot] - start.curve[knot]);
