@@ -87,6 +87,8 @@ struct ViewerBottomBar: View {
     @State private var isInforming = false
     @State private var isAsking = false
     @State private var isAdding = false
+    @State private var isEditing = false
+    @State private var isResetting = false
 
     var body: some View {
         @Bindable var model = model
@@ -101,6 +103,9 @@ struct ViewerBottomBar: View {
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $isInforming) { InfoSheet(model: model) }
         .sheet(isPresented: $isAdding) { AddToAlbumSheet(keys: [model.photo.key], session: model.session) }
+        .fullScreenCover(isPresented: $isEditing) { EditScreen(photo: model.photo, session: model.session) }
+        .resetQuestion(isPresented: $isResetting, photo: model.photo, session: model.session)
+        .task(id: [model.photo.key, Int64(model.photo.version)]) { await model.readEdit() }
         .personSheet($model.shownPerson, session: model.session)
         .peopleQuestions(model.dealings, onPlaced: model.endFraming)
         .trashQuestion(isPresented: $isAsking, isShared: model.photo.isShared) { Task { await model.trash() } }
@@ -123,6 +128,7 @@ struct ViewerBottomBar: View {
                     }
                     .sensoryFeedback(.selection, trigger: isFavorite)
                 }
+                if model.canEdit { IconAction(icon: .lucideSlidersHorizontal, name: .edit) { isEditing = true } }
                 IconAction(icon: .lucideInfo, name: .info) { isInforming = true }
                 if !model.photo.isAlbumOnly {
                     IconAction(icon: .lucideTrash2, name: .trashMove) { isAsking = true }
@@ -140,6 +146,9 @@ struct ViewerBottomBar: View {
     private var more: some View {
         if !model.photo.isAlbumOnly {
             MenuAction(icon: .lucideSquarePlus, name: .albumAddTitle) { isAdding = true }
+        }
+        if model.canEdit, model.isEdited {
+            MenuAction(icon: .lucideRotateCcw, name: .editReset) { isResetting = true }
         }
         if let person = model.person {
             // One that is looked at alone is meant alone, not with its stack.

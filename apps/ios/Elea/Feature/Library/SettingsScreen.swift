@@ -16,7 +16,7 @@ struct SettingsScreen: View {
                 ChoiceRow(
                     icon: .lucideSunMoon,
                     title: Text(.theme),
-                    options: Preferences.Theme.allCases.map { (value: $0, label: $0.name) },
+                    options: Preferences.Theme.allCases.map { (value: $0, label: Text($0.name)) },
                     chosen: $preferences.theme
                 )
                 FactRow(icon: .lucideInfo, title: Text(.version), detail: Text(verbatim: Product.version))

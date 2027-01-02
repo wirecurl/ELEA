@@ -62,13 +62,13 @@ struct LinkRow: View {
 struct ChoiceRow<Value: Hashable>: View {
     let icon: ImageResource
     let title: Text
-    let options: [(value: Value, label: LocalizedStringResource)]
+    let options: [(value: Value, label: Text)]
     @Binding var chosen: Value
 
     var body: some View {
         Menu {
             Picker(selection: $chosen) {
-                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+                ForEach(options, id: \.value) { $0.label.tag($0.value) }
             } label: {
                 title
             }
@@ -86,18 +86,21 @@ struct ChoiceRow<Value: Hashable>: View {
         .accessibilityValue(label ?? Text(verbatim: ""))
     }
 
-    private var label: Text? { options.first { $0.value == chosen }.map { Text($0.label) } }
+    private var label: Text? { options.first { $0.value == chosen }?.label }
 }
 
 /// A row that is on or off.
 struct SwitchRow: View {
     let icon: ImageResource
     let title: Text
+    var detail: Text?
     let isOn: Bool
     let onChange: @MainActor (Bool) -> Void
 
     var body: some View {
-        Toggle(isOn: Binding(get: { isOn }, set: onChange)) { RowText(icon: icon, title: title) }.tint(Palette.accent).cardRow()
+        Toggle(isOn: Binding(get: { isOn }, set: onChange)) { RowText(icon: icon, title: title, detail: detail) }
+            .tint(Palette.accent)
+            .cardRow()
     }
 }
 

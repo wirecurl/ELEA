@@ -1,8 +1,8 @@
 # Elea for iOS
 
 A native SwiftUI app, GPL-3.0-only. It needs iOS 26 or newer. It is being built: signing in, the timeline, the view of
-single photos and videos, albums, people, the search, the backup and the settings are there; editing and sharing not
-yet.
+single photos and videos, albums, people, the search, the backup, the settings and laying looks and presets on a photo
+are there; the rest of editing and sharing not yet.
 
 - `Elea`: the app. `Session` holds who is signed in, `Backup` sends the photos of the phone, `Feature` has the pages,
   `UI` the theme, the components and the tab bar.
@@ -29,6 +29,9 @@ The extension runs on a device only. For a device, put your team and a bundle id
 DEVELOPMENT_TEAM = ABCDE12345
 ELEA_BUNDLE_ID = com.example.elea
 ```
+
+`node scripts/lucide-icons.mjs` writes the icons of Lucide that its list names into the asset catalog; it reads them
+from the web app's packages (`pnpm install` in `apps/web`).
 
 ## TestFlight
 
@@ -59,6 +62,3 @@ What is stated to Apple has to stay true:
   `Config/encryption.txt`, but sees only those that call themselves `cryptography`. Another library or algorithm,
   end-to-end encryption and a release in the App Store need a new decision by the owner of the account, and only then a
   new list.
-
-`node scripts/lucide-icons.mjs` writes the icons of Lucide that its list names into the asset catalog; it reads them
-from the web app's packages (`pnpm install` in `apps/web`).
