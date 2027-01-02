@@ -40,12 +40,12 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useUploadPickers } from '@/components/upload/use-upload-pickers'
+import { LogoMark, Wordmark } from '@/components/logo'
 import { useEmptyTrash } from '@/components/use-empty-trash'
 import { guestSummaryQuery, navigationQuery } from '@/lib/api/endpoints'
 import type { EntryGroups } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { useLibraryDestinations } from '@/lib/library-navigation'
-import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 
 interface Destination {
@@ -141,14 +141,9 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
   return (
     <>
       <SidebarHeader>
-        <div className="flex h-12 items-center gap-3 px-1 group-data-[collapsible=icon]:px-0">
-          <span
-            aria-hidden
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary font-semibold text-primary-foreground"
-          >
-            {PRODUCT_NAME.slice(0, 1)}
-          </span>
-          <span className="truncate text-headline group-data-[collapsible=icon]:hidden">{PRODUCT_NAME}</span>
+        <div className="flex h-12 items-center px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+          <Wordmark className="h-7 group-data-[collapsible=icon]:hidden" />
+          <LogoMark className="hidden size-8 group-data-[collapsible=icon]:block" />
         </div>
       </SidebarHeader>
       <SidebarContent>

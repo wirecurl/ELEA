@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 
+import { Wordmark } from '@/components/logo'
 import { PreferencesMenu } from '@/components/preferences'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { PRODUCT_NAME } from '@/lib/product'
 
 /** The frame of the pages shown before sign-in: name, a large title and the content in a narrow column. */
 export function AuthLayout({
@@ -22,7 +22,7 @@ export function AuthLayout({
       </div>
       <main className="flex w-full max-w-md flex-col gap-8">
         <header className="flex flex-col items-center gap-3 text-center">
-          <p className="text-sm font-semibold tracking-wide text-primary">{PRODUCT_NAME}</p>
+          <Wordmark className="mb-3 h-10" />
           <h1 className="text-title text-balance sm:text-display">{title}</h1>
           {description !== undefined && <p className="text-balance text-muted-foreground">{description}</p>}
         </header>

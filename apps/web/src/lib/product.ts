@@ -1,4 +1,4 @@
-/** The product's display name, kept in one place so a rename touches one line. */
+/** The product's display name, kept in one place; only the wordmark in components/logo.tsx draws it as well. */
 export const PRODUCT_NAME = 'Elea'
 
 /** How to back up the data directory and restore from it. */

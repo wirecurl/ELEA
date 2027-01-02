@@ -7,6 +7,7 @@ import { AuthLayout } from '@/components/auth-layout'
 import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { AddPhotos } from '@/components/guests/add-photos'
 import { LoadError } from '@/components/load-error'
+import { Wordmark } from '@/components/logo'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
@@ -26,7 +27,6 @@ import { publicTileOf } from '@/lib/assets'
 import { formatCount } from '@/lib/format'
 import { guestTransport } from '@/lib/guests/api'
 import { GuestSender } from '@/lib/guests/sender'
-import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 
 /** An album shown through a link to someone without an account; nothing here asks for a session. */
@@ -142,7 +142,7 @@ function Album({
       <header className="flex flex-col gap-4">
         <div className="flex items-end justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="text-sm font-semibold tracking-wide text-primary">{PRODUCT_NAME}</p>
+            <Wordmark className="mb-2 h-6 self-start" />
             <h1 className="text-title text-balance md:text-display">{album.title}</h1>
             {typeof album.assetCount === 'number' && (
               <p className="text-sm text-muted-foreground">
