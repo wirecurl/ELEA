@@ -30,7 +30,7 @@ import { dateOfDay, localDay } from '@/lib/album-links'
 import { librariesQuery, peopleQuery, placesQuery } from '@/lib/api/endpoints'
 import { formatDay } from '@/lib/format'
 import { type PlaceOption, placeOptions } from '@/lib/places'
-import { isNarrowed, type SearchOf } from '@/lib/search'
+import { isFiltered, type SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
@@ -65,7 +65,6 @@ export function SearchFilters({ search }: { search: SearchOf }) {
 
   const dates = datesLabel(search)
   const rule = ruleOfSearch(search)
-  const filtered = isNarrowed(search) || search.archived === true || search.scope !== undefined
   const locale = getLocale() === 'de' ? de : enUS
 
   return (
@@ -183,7 +182,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
           />
         )}
         <LabelFilter search={search} onChange={set} />
-        {filtered && (
+        {isFiltered(search) && (
           <IconButton size="icon-sm" label={m.search_clear_filters()} onClick={() => change({ q: search.q })}>
             <XIcon />
           </IconButton>

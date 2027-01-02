@@ -225,6 +225,32 @@ describe('search', () => {
     expect(screen.queryByRole('button', { name: m.search_clear_filters() })).toBeNull()
   })
 
+  it('offers to clear the filters where nothing passes them, and only there', async () => {
+    searchApi({}, ({ body }) => results(isSearch(body) && body.archived ? [] : found))
+    const { router, user } = renderApp('/search?q=%22cake%22&archived=true')
+    const nothing = async () => {
+      const page = (await screen.findByText(m.search_empty_title())).closest<HTMLElement>('[data-slot="empty"]')
+      return within(page ?? document.body)
+    }
+
+    await user.click((await nothing()).getByRole('button', { name: m.search_clear_filters() }))
+    await tile('a')
+    expect(router.state.location.search).toEqual({ q: 'cake' })
+
+    // Without a text nothing is left to search for.
+    await act(() => router.navigate({ to: '/search', search: { archived: true, kind: 'video' } }))
+    await user.click((await nothing()).getByRole('button', { name: m.search_clear_filters() }))
+    expect(await screen.findByText(m.search_start_title())).toBeTruthy()
+    expect(router.state.location.search).toEqual({})
+  })
+
+  it('has no filters to clear where the text alone finds nothing', async () => {
+    searchApi({}, () => results([]))
+    renderApp('/search?q=%22cake%22')
+    await screen.findByText(m.search_empty_title())
+    expect(screen.queryByRole('button', { name: m.search_clear_filters() })).toBeNull()
+  })
+
   it('narrows a search to a collection and back', async () => {
     const calls = searchApi()
     const { router, user } = renderApp('/search?q=%22cake%22')

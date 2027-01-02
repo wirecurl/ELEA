@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, Outlet } from '@tanstack/react-router'
+import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-router'
 import { HourglassIcon, InfoIcon, SearchIcon, SearchSlashIcon, SearchXIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -16,7 +16,7 @@ import { isApiError } from '@/lib/api/client'
 import { meQuery, searchProgressQuery, searchQuery } from '@/lib/api/endpoints'
 import type { PictureSearch } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
-import { isNarrowed, type SearchOf, timelineOfSearch, validateSearchOf } from '@/lib/search'
+import { isFiltered, isNarrowed, type SearchOf, timelineOfSearch, validateSearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 
 /**
@@ -62,6 +62,7 @@ const WITHOUT_PICTURES: Record<Exclude<PictureSearch, 'searched'>, () => string>
 }
 
 function Results({ search, reveal }: { search: SearchOf; reveal?: RevealRequest }) {
+  const navigate = useNavigate()
   const { data: me } = useSuspenseQuery(meQuery)
   // Filters alone find what has not been looked at as well.
   const progress = useQuery({ ...searchProgressQuery(search.scope ?? 'all'), enabled: search.q !== undefined })
@@ -124,7 +125,23 @@ function Results({ search, reveal }: { search: SearchOf; reveal?: RevealRequest 
   if (assets.length === 0) {
     const note = unreadNote(unfinished)
     return note === undefined ? (
-      <PagePlaceholder icon={SearchXIcon} title={m.search_empty_title()} description={m.search_empty_description()} />
+      <PagePlaceholder
+        icon={SearchXIcon}
+        title={m.search_empty_title()}
+        description={m.search_empty_description()}
+        action={
+          isFiltered(search) && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                void navigate({ to: '/search', search: search.q === undefined ? {} : { q: search.q }, replace: true })
+              }
+            >
+              {m.search_clear_filters()}
+            </Button>
+          )
+        }
+      />
     ) : (
       <PagePlaceholder icon={HourglassIcon} title={m.search_unread_title()} description={note} />
     )

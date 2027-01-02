@@ -83,6 +83,10 @@ export function validateSearchOf(search: Record<string, unknown>): SearchOf {
 export const isNarrowed = (search: SearchOf) =>
   Object.entries(search).some(([key, value]) => value !== undefined && !['q', 'scope', 'archived'].includes(key))
 
+/** Whether anything but the text is asked for, which clearing the filters takes back. */
+export const isFiltered = (search: SearchOf) =>
+  isNarrowed(search) || search.archived === true || search.scope !== undefined
+
 /** The body of `POST /api/search` for one page. */
 export const searchBody = (search: SearchOf, offset: number, limit: number): SearchQuery => ({
   text: search.q?.trim() ?? '',

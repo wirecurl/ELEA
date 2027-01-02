@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { personId } from '@/test/people'
 
-import { isNarrowed, searchBody, timelineOfSearch, validateSearchOf } from './search'
+import { isFiltered, isNarrowed, searchBody, timelineOfSearch, validateSearchOf } from './search'
 
 describe('validateSearchOf', () => {
   it('keeps a search the app made', () => {
@@ -115,6 +115,15 @@ describe('isNarrowed', () => {
     expect(isNarrowed(validateSearchOf({ unrated: true }))).toBe(true)
     expect(isNarrowed(validateSearchOf({ keywords: ['Zoo'] }))).toBe(true)
     expect(isNarrowed(validateSearchOf({ to: '2024-05-01' }))).toBe(true)
+  })
+})
+
+describe('isFiltered', () => {
+  it('counts every filter, but not the text', () => {
+    expect(isFiltered(validateSearchOf({ q: 'beach' }))).toBe(false)
+    for (const filter of [{ archived: true }, { scope: 'shared' }, { kind: 'video' }, { unrated: true }]) {
+      expect(isFiltered(validateSearchOf({ q: 'beach', ...filter }))).toBe(true)
+    }
   })
 })
 
