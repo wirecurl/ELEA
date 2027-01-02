@@ -17,7 +17,9 @@ mod search;
 use elea_library::EditStatus as Status;
 
 pub use amounts::{Amount, ColourPart, ColourRange, Scale, Tone, scale_of};
-pub use close_up::{PixelArea, Refinement, Unedited, needed_to_refine, refine_part};
+pub use close_up::{
+    CloseUpGround, PixelArea, ReadPixels, Refinement, Retouch, Unedited, close_up_ground, needed_to_refine,
+};
 pub use crop::{CropBox, CropGrip, CropState, Levelling, Ratio};
 pub use curve::{Channel, Curve, CurvePoint, EditSection};
 pub use editor::{

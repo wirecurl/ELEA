@@ -51,7 +51,7 @@ actor Darkroom {
         let isCovered = detail == .coarse && sight.map(covers) ?? false
         let development = drawing.development
         let isOtherLight = development.isRelit && negative?.sensor() != drawing.sensor
-        var photo = try ready(anew: isOtherLight || drawing.needsNegative && !isCovered)
+        var photo = try ready(anew: isOtherLight || drawing.needsRetouch || drawing.needsNegative && !isCovered)
         if let negative {
             if development.evenLight > 0, photo.light == nil { photo.light = try developer.map(negative.light()) }
             if development.needsDetail, photo.areas == nil { try developer.tell(negative.detail(), to: &photo) }
@@ -144,7 +144,7 @@ actor Darkroom {
         if !anew, let photo { return photo }
         let negative = editor.negative()
         var photo = try developer.photo(negative.picture(), isWide: negative.isWide())
-        // The same light is behind it, however sharp it is.
+        // The same light is behind it, unless the negative says so.
         photo.codes = self.photo?.codes
         self.negative = negative
         return photo

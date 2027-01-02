@@ -3851,23 +3851,6 @@
         }
       }
     },
-    "edit_locked_not_yet" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieses Foto hat eine Bearbeitung, die diese App noch nicht zeichnen kann, zum Beispiel Retusche. Bearbeiten kannst du es in der Web-App."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This photo has an edit that this app can’t draw yet, such as retouching. You can edit it in the web app."
-          }
-        }
-      }
-    },
     "edit_luminance" : {
       "extractionState" : "manual",
       "localizations" : {

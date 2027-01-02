@@ -12,7 +12,7 @@ nonisolated struct PhotoFileTests {
     private static let size = PixelSize(width: 720, height: 540)
 
     /// As the system itself puts it upright.
-    private func upright(_ file: Data) throws -> Picture {
+    fileprivate static func upright(_ file: Data) throws -> Picture {
         let options =
             [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
@@ -27,7 +27,7 @@ nonisolated struct PhotoFileTests {
         let bytes = try Picture.scene.file(orientation: orientation)
         let file = try #require(PhotoFile(bytes))
         #expect(file.size == (orientation < 5 ? Self.size : PixelSize(width: 540, height: 720)))
-        let whole = try upright(bytes)
+        let whole = try Self.upright(bytes)
         for area in [PixelArea(left: 31, top: 17, right: 290, bottom: 401), PixelArea(around: .unit, of: file.size)] {
             let part = try #require(file.picture(of: area, every: 1))
             #expect(try Gap(between: part, and: whole.part(area)).most <= 1, "\(area)")
@@ -183,6 +183,90 @@ struct CloseUpTests {
         #expect(gap.mean < 0.35 && (gap.most <= 3 || gap.most <= 5 && gap.beyond < 0.0005), "\(sample.name): \(gap)")
     }
 
+    /// In sight, and showing what is far from there.
+    nonisolated private static let spot = #"{"radius":0.03,"pieces":[{"points":[[0.45,0.35]],"from":[0.45,0.3]}]}"#
+    nonisolated private static let eye = #"{"at":[0.35,0.4],"radius":0.05,"least":1.05}"#
+
+    nonisolated private static let retouched = [
+        SampleSettings(name: "light", adjustments: #""exposure":0.5"#, spots: [spot], eyes: [eye]),
+        SampleSettings(name: "warm", adjustments: #""temperature":60,"exposure":-1,"process":2"#, isLit: true, spots: [spot], eyes: [eye]),
+    ]
+
+    @Test(arguments: retouched)
+    func `its pixels have the spots and eyes of the edit, and the light behind them the spots`(_ sample: SampleSettings) async throws {
+        let codes = Picture.scene.halved
+        func negative(_ picture: Picture) -> Negative {
+            Negative.of(picture: picture, isWide: false).lit(codes: codes).retouchedAs(edit: sample.edit)
+        }
+        editor.change {
+            $0.edit = sample.edit
+            $0.negative = negative(.scene.halved)
+            $0.files = [.file(bytes: file)]
+        }
+        try await show()
+        try await settled { preview.scene?.closeUp != nil && preview.scene?.look.development.table.size == 65 }
+        let area = PixelArea(left: 100, top: 60, right: 460, bottom: 420)
+        let (shown, core) = (try seen(drawn), negative(.scene).drawnAs(edit: sample.edit).part(area))
+        #expect(try Gap(between: shown, and: core).mean < 0.35)
+        let without = Negative.of(picture: .scene, isWide: false).lit(codes: codes).drawnAs(edit: sample.edit)
+        for place in [PixelArea(left: 312, top: 240, right: 336, bottom: 264), PixelArea(left: 232, top: 268, right: 272, bottom: 308)] {
+            let inside = PixelArea(
+                left: place.left - area.left,
+                top: place.top - area.top,
+                right: place.right - area.left,
+                bottom: place.bottom - area.top
+            )
+            let near = try Gap(between: shown.part(inside), and: core.part(inside))
+            #expect(near.mean < 1, "\(sample.name): \(near)")
+            #expect(try Gap(between: without.part(place), and: core.part(inside)).mean > near.mean * 3 + 1, "there is something to see")
+        }
+    }
+
+    @Test(arguments: [1, 6])
+    func `spots lie on the photo as it is displayed`(_ orientation: Int) async throws {
+        let bytes = try Picture.scene.file(orientation: orientation)
+        let edit = SampleSettings(name: "spots", adjustments: "", spots: [Self.spot], eyes: [Self.eye]).edit
+        editor.change {
+            $0.edit = edit
+            $0.files = [.file(bytes: bytes)]
+        }
+        let sight = Sight(area: CGRect(x: 0.3, y: 0.3, width: 0.3, height: 0.3), pixels: 720, known: 360, space: .srgb)
+        let reader = CloseUpReader(editor)
+        let read = try #require(await reader.read(sight))
+        #expect(read.part.width < read.size.width && read.part.height < read.size.height)
+        let whole = try Negative.of(picture: PhotoFileTests.upright(bytes), isWide: false)
+        func gap(_ pixels: CloseUpPixels, _ edit: Negative) throws -> Gap {
+            let (data, all) = (try #require(pixels.refined(nil, pixels.part)), edit.picture().part(pixels.part))
+            return try Gap(between: Picture(width: all.width, height: all.height, pixels: data, version: 0, standsIn: false), and: all)
+        }
+        #expect(try gap(read, whole.retouchedAs(edit: edit)).most <= 2)
+        let plain = SampleSettings(name: "plain", adjustments: "").edit
+        #expect(try gap(#require(await reader.retouched(read, plain.retouch())), whole).most <= 1)
+        await reader.close()
+        editor.change { $0.files = [] }
+        #expect(await reader.retouched(read, plain.retouch()) == nil, "the file is gone")
+    }
+
+    @Test func `another spot gets to what was read already`() async throws {
+        editor.change { $0.files = [.file(bytes: file)] }
+        try await show()
+        try await settled { preview.scene?.closeUp != nil }
+        let first = try #require(preview.scene?.closeUp?.picture.texture)
+        let sample = Self.retouched[0]
+        editor.change {
+            $0.edit = sample.edit
+            $0.negative = Negative.of(picture: .scene.halved, isWide: false).retouchedAs(edit: sample.edit)
+            $0.needsRetouch = true
+        }
+        preview.changed()
+        try await settled { preview.scene?.closeUp != nil && preview.scene?.closeUp?.picture.texture !== first }
+        try await settled { preview.scene?.look.development.table.size == 65 }
+        let core = Negative.of(picture: .scene, isWide: false).retouchedAs(edit: sample.edit).drawnAs(edit: sample.edit)
+        let gap = try Gap(between: seen(drawn), and: core.part(PixelArea(left: 100, top: 60, right: 460, bottom: 420)))
+        #expect(gap.mean < 0.35, "\(gap)")
+        #expect(editor.now.fileRequests == 1 && !editor.now.needsRetouch)
+    }
+
     @Test func `while all of it shows the file is left alone`() async throws {
         editor.change { $0.files = [.making] }
         try await show(CGRect(x: 0, y: 45, width: 360, height: 270))
@@ -263,6 +347,9 @@ struct CloseUpTests {
         editor.change { $0.needsNegative = true }
         _ = try await darkroom.scene(.coarse, plain: false, on: Self.stage, sight: uncovered)
         #expect(editor.now.negatives == before + 2, "the picture shows there")
+        editor.change { $0.needsRetouch = true }
+        _ = try await darkroom.scene(.coarse, plain: false, on: Self.stage, sight: sight)
+        #expect(editor.now.negatives == before + 3, "the light behind a close-up gets other spots")
     }
 
     @Test func `a part is refined as the whole photo is`() async throws {
@@ -270,17 +357,8 @@ struct CloseUpTests {
         let sight = Sight(area: CGRect(x: 0.3, y: 0.3, width: 0.3, height: 0.3), pixels: 720, known: 360, space: .srgb)
         let pixels = try #require(await CloseUpReader(editor).read(sight))
         let whole = PixelArea(around: .unit, of: pixels.size)
-        let all = try #require(
-            refinePart(
-                refinement: Self.sharp,
-                pixels: Picture.scene.pixels,
-                told: whole,
-                part: whole,
-                width: 720,
-                height: 540,
-                scale: 1
-            )
-        )
+        let ground = closeUpGround(read: ReadPixels(area: whole, pixels: Picture.scene.pixels), width: 720, height: 540)
+        let all = try #require(ground?.pixels(part: whole, refinement: Self.sharp, scale: 1))
         for area in [pixels.part, try #require(pixels.part(in: sight.area))] {
             let refined = try #require(pixels.refined(Self.sharp, area))
             let expected = Picture(width: 720, height: 540, pixels: all, version: 0, standsIn: false).part(area)

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use elea_editing::SensorLight;
+use elea_editing::{Retouching, SensorLight};
 use elea_library::{
     Amounts, Base, Darkroom, Editor, Error, ErrorKind, FoundPersons, FoundSubject, Library, LightBehind, MaskSubject,
     Settings, WideRoom,
@@ -8,7 +8,7 @@ use elea_library::{
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, Mask, PhotoEdit};
 
 use super::Edited;
-use super::close_up::Refinement;
+use super::close_up::{Refinement, Retouch};
 use super::looks::Seated;
 use super::negative::{Corners, Development, Framing, Negative, corners, grain};
 use crate::{Engine, Problem};
@@ -18,8 +18,6 @@ use crate::{Engine, Problem};
 pub enum EditLock {
     /// A later version of the app made the edit.
     Later,
-    /// The edit has something this app cannot draw yet, as other apps of the same version do.
-    NotYet,
     /// The look of the edit is not kept here and cannot be fetched now.
     LookAway,
     /// The same for the light on the sensor that the edit starts from.
@@ -80,6 +78,8 @@ pub struct Drawing {
     pub sensor: u32,
     /// Whether the edit asks for another sharpness or noise reduction than the negative last given has.
     pub needs_negative: bool,
+    /// The same of its spots and eyes.
+    pub needs_retouch: bool,
     /// The sharpness and the noise reduction it asks for; `None` without any.
     pub refinement: Option<Refinement>,
 }
@@ -138,10 +138,7 @@ pub struct EditMoment(Editor);
 
 /// The one place that decides what opens here: only what comes out of a [`Drawing`] as the server draws it.
 fn lock_of(edit: &Settings) -> Option<EditLock> {
-    if !edit.is_all_known() {
-        return Some(EditLock::Later);
-    }
-    (!edit.retouching().is_empty()).then_some(EditLock::NotYet)
+    (!edit.is_all_known()).then_some(EditLock::Later)
 }
 
 /// What the photo is locked for if it is the map of a mask that it does not open without.
@@ -266,15 +263,21 @@ impl PhotoEditor {
         lock(&self.editor).reset();
     }
 
-    /// The photo with the sharpness and the noise reduction of the edit. Takes a while when those have changed.
+    /// The photo with the spots, the eyes, the sharpness and the noise reduction of the edit. Takes a while when those have
+    /// changed.
     pub fn negative(&self) -> Arc<Negative> {
         let _making = lock(&self.making);
-        let amounts = self.amounts();
+        let (retouching, amounts) = self.groundwork();
         let held = Arc::clone(&lock(&self.negative));
-        if held.room.amounts() == amounts {
+        if held.room.amounts() == amounts && *held.room.retouching() == retouching {
             return held;
         }
-        self.hold(&held.room, amounts)
+        self.hold(held.room.redone(&retouching, amounts), Some(held.sensor))
+    }
+
+    /// The spots and eyes of the edit as it is now.
+    pub fn retouch(&self) -> Arc<Retouch> {
+        Arc::new(Retouch(lock(&self.editor).retouching().clone()))
     }
 
     /// Fetches the photo in all the colours the server draws from, if they are not here yet.
@@ -286,7 +289,8 @@ impl PhotoEditor {
             WideRoom::Ready(room) => {
                 let _making = lock(&self.making);
                 room.learn_subjects_of(&lock(&self.negative).room);
-                self.hold(&room, self.amounts());
+                let (retouching, amounts) = self.groundwork();
+                self.hold(room.redone(&retouching, amounts), None);
                 Widening::Widened
             }
             WideRoom::Making => Widening::Making,
@@ -349,17 +353,21 @@ impl PhotoEditor {
 }
 
 impl PhotoEditor {
-    fn amounts(&self) -> Amounts {
-        Amounts::from(lock(&self.editor).adjustments())
+    /// What is done to the photo before its light and colour.
+    fn groundwork(&self) -> (Retouching, Amounts) {
+        let editor = lock(&self.editor);
+        (editor.retouching().clone(), Amounts::from(editor.adjustments()))
     }
 
-    /// Goes on with the photo of `room`, and with the light there is behind it.
-    fn hold(&self, room: &Darkroom, amounts: Amounts) -> Arc<Negative> {
-        let room = room.redone(room.retouching(), amounts);
+    /// Goes on with the photo of `room`, and with the light there is behind it: that of `room` if it was made when that had
+    /// the number `sensor`.
+    fn hold(&self, room: Darkroom, sensor: Option<u32>) -> Arc<Negative> {
         let mut held = lock(&self.negative);
-        let negative = held.with(room.lit(held.room.light().cloned()));
-        *held = Arc::clone(&negative);
-        negative
+        let room = if sensor == Some(held.sensor) { room } else { room.lit(held.room.light().cloned()) };
+        let has_other_spots = room.retouching().spots != held.room.retouching().spots;
+        let sensor = held.sensor + u32::from(room.light().is_some() && has_other_spots);
+        *held = Arc::new(Negative { sensor, room: Arc::new(room) });
+        Arc::clone(&held)
     }
 
     /// Lets masks be of what the server found.
@@ -391,6 +399,7 @@ impl PhotoEditor {
         let picture = room.picture();
         let framing = Framing::of(edit, (picture.width, picture.height));
         let Grain { amount, size, roughness } = adjustments.grain;
+        let (retouching, amounts) = self.groundwork();
         Drawing {
             development: (&self.library.development(room, base, adjustments, masks, is_fine)).into(),
             corners: corners(&adjustments.vignette, framing.width, framing.height),
@@ -398,8 +407,9 @@ impl PhotoEditor {
             grain: (amount > 0.0).then_some(GrainShape { size, roughness }),
             grain_amount: (amount / MAX_AMOUNT) as f32,
             sensor,
-            needs_negative: room.amounts() != self.amounts(),
-            refinement: Refinement::of(self.amounts()),
+            needs_negative: room.amounts() != amounts,
+            needs_retouch: *room.retouching() != retouching,
+            refinement: Refinement::of(amounts),
         }
     }
 }
@@ -435,6 +445,8 @@ mod tests {
             json!({ "masks": [found("person")] }),
             json!({ "masks": [found("everyone")] }),
             json!({ "raw": elea_protocol::RAW_PROCESS, "adjustments": { "exposure": -1, "process": 2 } }),
+            json!({ "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }] }),
+            json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2 }] }),
         ] {
             assert_eq!(lock_with(&further), None, "{further}");
         }
@@ -450,16 +462,6 @@ mod tests {
     /// A mask of what the server found in the photo.
     fn found(kind: &str) -> Value {
         json!({ "subject": { "map": "0a".repeat(32), "kind": kind }, "adjustments": { "exposure": -1 } })
-    }
-
-    #[test]
-    fn what_this_app_cannot_draw_yet_stays_locked() {
-        for further in [
-            json!({ "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }] }),
-            json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2 }] }),
-        ] {
-            assert_eq!(lock_with(&further), Some(EditLock::NotYet), "{further}");
-        }
     }
 
     #[test]

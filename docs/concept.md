@@ -1417,9 +1417,9 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
     filters alone are answered here, offline as well. What was found and is not here yet is counted and sent for. The
     last 20 texts stay on the device until somebody signs out or another person signs in.
   - **Editing** is the editor of `crates/editing`, drawn with Metal from its numbers; tests hold that against the core. An
-    edit that would not be drawn exactly does not open: one from a later version, one with retouching or red eyes, and one
-    whose look, map of a subject or light of a RAW is not here and cannot be fetched. Such a photo shows as the server
-    has it, and can go back to its original.
+    edit that would not be drawn exactly does not open: one from a later version, and one whose look, map of a subject or
+    light of a RAW is not here and cannot be fetched. Such a photo shows as the server has it, and can go back to its
+    original.
   - **People:** who is who is said, kept and undone as on the desktop, offline as well (see [Desktop app](desktop.md)).
     Only the server knows its suggestions and which frames users drew, so offline neither are its suggestions there, nor
     does the app offer to move a frame it has not heard of as drawn since it was opened.
@@ -2111,7 +2111,8 @@ of the curve or, where nothing has to scroll, the curve itself; a tap sets a poi
 
 The editor works as [on Android](#editing-on-android) and has looks, crop, light, colour, detail and masks so far. New
 masks and shapes are gradients, circles, what a brush paints, the subject, the sky, one of several persons and what is
-around these. Retouching and red eyes, versions and the history are still to come. Where it is different:
+around these. Spots and red eyes that an edit has are drawn; the tools for them, versions and the history are still to
+come. Where it is different:
 
 - **The shape** of the sharpness, the vignette and the grain stays open until somebody closes it, also while other
   controls show.
@@ -2133,6 +2134,7 @@ around these. Retouching and red eyes, versions and the history are still to com
 - **The tiles that improve** the sky, persons or the subject are drawn anew once the edit has rested for a moment, and
   only those that would show something else.
 - **Close up** what shows is read from the file with some of what is around it, in no more detail than the screen has.
+  After a change of its spots it keeps those it had until what the new ones show is read and drawn.
   It takes at most 32 MB, less on a device with less memory, and is let go of ten seconds after all of the photo shows or
   when iOS wants memory back. While the sharpness or the noise changes only what is in sight is drawn anew.
 

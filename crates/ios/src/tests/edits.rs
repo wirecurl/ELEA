@@ -107,9 +107,7 @@ fn lock_in(app: &App) -> Option<EditLock> {
 
 #[test]
 fn a_photo_that_cannot_be_edited_here_says_why() {
-    let retouched = json!([{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }]);
     for (further, lock) in [
-        (json!({ "retouch": retouched }), EditLock::NotYet),
         // Another app made it from the sensor data of a file that is not there any more.
         (json!({ "raw": 1, "adjustments": { "temperature": 30 } }), EditLock::LightAway),
         (json!({ "adjustments": { "haze": 3 } }), EditLock::Later),
@@ -575,12 +573,13 @@ fn what_another_device_did_while_a_photo_opened_counts() {
     let opening = std::thread::scope(|scope| {
         let opening = scope.spawn(|| engine.open_editor(key));
         std::thread::sleep(Duration::from_millis(100));
-        let spot = json!({ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] });
-        let retouched = elea_library::Settings::of(edit(&json!({ "retouch": [spot] }), "")["settings"].clone());
-        engine.library.show_state(key, retouched.as_ref()).expect("edited");
+        let brighter = json!({ "adjustments": { "exposure": 1 } });
+        let brighter = elea_library::Settings::of(edit(&brighter, "")["settings"].clone());
+        engine.library.show_state(key, brighter.as_ref()).expect("edited");
         opening.join().expect("an end")
     });
-    assert!(matches!(opening, Ok(Opening::Locked { lock: EditLock::NotYet })), "{opening:?}");
+    let Ok(Opening::Ready { editor }) = opening else { panic!("{opening:?}") };
+    assert_eq!((editor.amount(Amount::Exposure), editor.state().is_changed), (1.0, false));
 }
 
 #[test]
@@ -1709,28 +1708,106 @@ fn another_file_comes_as_the_server_makes_it_which_may_take_a_moment() {
 }
 
 #[test]
-fn a_part_is_refined_as_in_the_whole_picture() {
+fn a_part_is_drawn_as_in_the_whole_picture() {
     let (width, height) = (300_u32, 200_u32);
-    let pixels: Vec<u8> = (0..width * height * 4).map(|at| (at.wrapping_mul(2_654_435_761) >> 25) as u8).collect();
-    let cut = |area: PixelArea| -> Vec<u8> {
+    let pixels: Vec<u8> = (0..width * height * 4).map(|at| (at.wrapping_mul(2_654_435_761) >> 25) as u8 | 1).collect();
+    let cut = |area: PixelArea| -> ReadPixels {
         let row = |row: u32| (row * width + area.left) as usize * 4..(row * width + area.right) as usize * 4;
-        (area.top..area.bottom).flat_map(|at| pixels[row(at)].to_vec()).collect()
+        ReadPixels { area, pixels: (area.top..area.bottom).flat_map(|at| pixels[row(at)].to_vec()).collect() }
     };
+    let ground = |area| close_up_ground(cut(area), width, height).expect("a part of it");
     let whole = PixelArea { left: 0, top: 0, right: width, bottom: height };
     let part = PixelArea { left: 130, top: 90, right: 180, bottom: 120 };
     let refinement = Refinement { sharpness: 70.0, radius: 2.0, protection: 20.0, noise: 60.0, colour_noise: 60.0 };
+    let spot = json!({ "radius": 0.02, "pieces": [{ "points": [[0.5, 0.35]], "from": [-0.4, -0.25] }] });
+    let edit = elea_library::Settings::of(edit(&json!({ "retouch": [spot] }), "")["settings"].clone());
+    let retouch = Retouch(edit.expect("an edit").retouching());
     for scale in [1.0, 0.5] {
-        let refine = |pixels, told, part| refine_part(refinement, pixels, told, part, width, height, scale);
         let needed = needed_to_refine(part, width, height, scale).expect("a part of it");
         assert!(needed != whole && needed.left.is_multiple_of(16) && needed.top.is_multiple_of(16));
-        let all = refine(pixels.clone(), whole, whole).expect("all of it");
-        assert_ne!(all, pixels);
-        let drawn = refine(cut(needed), needed, part).expect("the part");
-        let row = |row: u32| (row * width + part.left) as usize * 4..(row * width + part.right) as usize * 4;
-        assert_eq!(drawn, (part.top..part.bottom).flat_map(|at| all[row(at)].to_vec()).collect::<Vec<u8>>());
-        assert_eq!(refine(cut(part), part, part), None, "there is not enough around it");
+        let (some, all) = (ground(needed), ground(whole));
+        let others = some.needed(&retouch);
+        assert_eq!((others.len(), all.needed(&retouch)), (1, vec![]));
+        assert!(some.retouched(&retouch, vec![]).is_none(), "nobody read what the spot shows");
+        let healed = some.retouched(&retouch, others.into_iter().map(cut).collect()).expect("all it takes");
+        let whole_healed = all.retouched(&retouch, vec![]).expect("all it takes");
+        let drawn = [&some, &healed].map(|ground| ground.pixels(part, Some(refinement), scale).expect("the part"));
+        assert_eq!(drawn[0], all.pixels(part, Some(refinement), scale).expect("the part"));
+        assert_eq!(drawn[1], whole_healed.pixels(part, Some(refinement), scale).expect("the part"));
+        assert_ne!(drawn[0], drawn[1]);
+        assert!(drawn[0] != cut(part).pixels && some.pixels(part, None, scale) == Some(cut(part).pixels));
+        assert_eq!(ground(part).pixels(part, Some(refinement), scale), None, "there is not enough around it");
     }
-    assert_eq!(needed_to_refine(PixelArea { right: width + 1, ..part }, width, height, 1.0), None);
+    let beyond = PixelArea { right: width + 1, ..part };
+    assert_eq!(needed_to_refine(beyond, width, height, 1.0), None);
+    assert!(close_up_ground(ReadPixels { area: beyond, ..cut(part) }, width, height).is_none());
+}
+
+/// A wall that gets brighter to the right, with a red pupil and dark dust on it.
+fn dusty(light: u8) -> ResponseTemplate {
+    let is_near = |x: u32, y: u32, [across, down]: [u32; 2]| x.abs_diff(across).max(y.abs_diff(down)) < 5;
+    let wall = image::RgbImage::from_fn(400, 200, |x, y| {
+        let wall = light + u8::try_from(x / 8).expect("a byte");
+        image::Rgb(match () {
+            () if is_near(x, y, [100, 60]) => [10; 3],
+            () if is_near(x, y, [300, 100]) => [200, 40, 50],
+            () => [wall; 3],
+        })
+    });
+    let mut jpeg = Cursor::new(Vec::new());
+    wall.write_to(&mut jpeg, image::ImageFormat::Jpeg).expect("a picture");
+    ResponseTemplate::new(200).set_body_raw(jpeg.into_inner(), "image/jpeg")
+}
+
+#[test]
+fn spots_and_eyes_are_drawn_in_the_photo_and_spots_in_the_light_behind_it() {
+    let further = json!({
+        "raw": 1, "adjustments": { "temperature": 40, "process": 2 },
+        "retouch": [{ "radius": 0.03, "pieces": [{ "points": [[0.25, 0.15]], "from": [0.1, 0.1] }] }],
+        "eyes": [{ "at": [0.75, 0.25], "radius": 0.02, "least": 1.5 }],
+    });
+    let server = with_raw(&further);
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), dusty(100));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/unedited/preview"), dusty(90));
+    server.answers("GET", &format!("{}/picture", light()), dusty(60));
+    server.answers("GET", &light(), rendered());
+    let editor = opened(&refreshed(&server));
+    let retouching = elea_library::Settings::of(edit(&further, "")["settings"].clone()).expect("an edit").retouching();
+    let healed = |Picture { width, height, pixels, .. }: Picture, retouching: &elea_editing::Retouching| {
+        let mut image = elea_editing::Image { width, height, pixels };
+        elea_editing::retouch(&mut image, retouching);
+        image.pixels
+    };
+    let needs = || (editor.drawing(true).needs_retouch, editor.drawing(true).needs_negative);
+    let drawn = || (editor.negative().picture().pixels, editor.negative().codes().expect("the light").pixels);
+    assert_eq!(needs(), (false, false));
+    let (shown, sensor, retouch) = (drawn(), editor.drawing(true).sensor, editor.retouch());
+
+    editor.reset();
+    assert_eq!(needs(), (true, false));
+    assert_eq!(editor.drawing(true).sensor, sensor, "the codes are the same until the photo is drawn");
+    let (file, codes) = (editor.negative().picture(), editor.negative().codes().expect("the light"));
+    assert_eq!(needs(), (false, false));
+    assert_ne!(editor.drawing(true).sensor, sensor);
+    assert!(!editor.retouch().is_same(Arc::clone(&retouch)));
+    assert_eq!(shown.0, healed(file, &retouching));
+    let spots = elea_editing::Retouching { eyes: vec![], ..retouching.clone() };
+    assert_eq!(shown.1, healed(codes, &spots), "an eye is no light");
+
+    editor.undo();
+    assert!(editor.retouch().is_same(retouch) && drawn() == shown);
+    let sensor = editor.drawing(true).sensor;
+    editor.set_amount(Amount::Sharpness, 40.0);
+    editor.let_go();
+    assert_eq!(needs(), (false, true));
+    assert_eq!((drawn().1, editor.drawing(true).sensor), (shown.1.clone(), sensor), "behind a sharper photo");
+    editor.undo();
+
+    assert_eq!(editor.widen(), Widening::Widened);
+    let wide = drawn();
+    assert_eq!((wide.1, editor.drawing(true).sensor), (shown.1, sensor), "and behind a wider one");
+    editor.reset();
+    assert_eq!(wide.0, healed(editor.negative().picture(), &retouching));
 }
 
 #[test]

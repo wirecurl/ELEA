@@ -1,11 +1,16 @@
 //! A photo in more pixels than the picture it is edited on has, for when it is enlarged.
 
+use std::sync::Arc;
+
 use elea_detail::{Amounts, Detail};
-use elea_editing::{Area, refine};
+use elea_editing::{Area, PhotoPart, Retouching, refine};
 use elea_library::FullSize;
 
 use super::PhotoEditor;
 use crate::Problem;
+
+/// The most pixels of a file to read at once for what spots show, 8 MB.
+const AT_ONCE: u64 = 2_000_000;
 
 /// Whole pixels of a picture, up to but without `right` and `bottom`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Record)]
@@ -83,18 +88,53 @@ pub fn needed_to_refine(part: PixelArea, width: u32, height: u32, scale: f64) ->
     refine::most_needed(scale, part.into(), (width, height)).map(PixelArea::from)
 }
 
-/// Refines a part of a photo from the pixels at `told`, which has all it needs; both are red, green, blue and a byte that
-/// does not count. `None` if that is too little. Takes a while.
+/// The spots and eyes of an edit.
+#[derive(Debug, uniffi::Object)]
+pub struct Retouch(pub(crate) Retouching);
+
 #[uniffi::export]
-pub fn refine_part(
-    refinement: Refinement,
-    pixels: Vec<u8>,
-    told: PixelArea,
-    part: PixelArea,
-    width: u32,
-    height: u32,
-    scale: f64,
-) -> Option<Vec<u8>> {
-    let detail = Detail::new(&refinement.amounts(), scale)?;
-    refine::draw(&detail, &pixels, told.into(), part.into(), (width, height))
+impl Retouch {
+    pub fn is_same(&self, other: Arc<Self>) -> bool {
+        self.0 == other.0
+    }
+}
+
+/// Some pixels of a file: red, green, blue and a byte that does not count.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ReadPixels {
+    pub area: PixelArea,
+    pub pixels: Vec<u8>,
+}
+
+/// What was read of a photo to show a part of it in more pixels, with the spots and eyes of an edit.
+#[derive(Debug, uniffi::Object)]
+pub struct CloseUpGround(PhotoPart);
+
+/// Of a photo of `width` by `height` pixels, without spots and eyes yet. `None` when it cannot have these pixels.
+#[uniffi::export]
+pub fn close_up_ground(read: ReadPixels, width: u32, height: u32) -> Option<Arc<CloseUpGround>> {
+    PhotoPart::new(read.pixels, read.area.into(), (width, height)).map(|part| Arc::new(CloseUpGround(part)))
+}
+
+#[uniffi::export]
+impl CloseUpGround {
+    /// What else of the photo has to be read for [`Self::retouched`].
+    pub fn needed(&self, retouch: &Retouch) -> Vec<PixelArea> {
+        self.0.needed(&retouch.0, AT_ONCE).into_iter().map(PixelArea::from).collect()
+    }
+
+    /// The same with these spots and eyes in the place of those it has; `None` if something of what that
+    /// [needs](Self::needed) is not among the `others`. Takes a while.
+    pub fn retouched(&self, retouch: &Retouch, others: Vec<ReadPixels>) -> Option<Arc<Self>> {
+        let others = others.into_iter().map(|ReadPixels { area, pixels }| (area.into(), pixels)).collect();
+        self.0.retouched(&retouch.0, others).map(|part| Arc::new(Self(part)))
+    }
+
+    /// The pixels of a part of it, refined if they are to be, in which case the picture of the photo is `scale` times as
+    /// large as its file and the part has all around it that [takes](needed_to_refine). `None` if it does not have that.
+    /// Takes a while.
+    pub fn pixels(&self, part: PixelArea, refinement: Option<Refinement>, scale: f64) -> Option<Vec<u8>> {
+        let detail = refinement.and_then(|refinement| Detail::new(&refinement.amounts(), scale));
+        self.0.pixels(detail.as_ref(), part.into())
+    }
 }

@@ -99,7 +99,12 @@ struct EditPreviewTests {
         preview.changed()
         try await settled { editor.now.negatives == 2 && preview.scene?.look.development.table.size == 65 }
         #expect(codes != nil && preview.scene?.photo.codes?.texture === codes)
-        editor.change { $0.negative = lit.lit(codes: .scene) }
+        let spot = #"{"radius":0.03,"pieces":[{"points":[[0.5,0.4]],"from":[0.2,0.2]}]}"#
+        let retouched = lit.retouchedAs(edit: SampleSettings(name: "spot", adjustments: "", spots: [spot]).edit)
+        editor.change { ($0.negative, $0.needsRetouch) = (retouched, true) }
+        preview.changed()
+        try await settled { editor.now.negatives == 3 && preview.scene?.photo.codes.map { $0.texture !== codes } == true }
+        editor.change { $0.negative = retouched.lit(codes: .scene) }
         preview.changed()
         try await settled { preview.scene?.photo.codes?.texture.width == 720 }
     }

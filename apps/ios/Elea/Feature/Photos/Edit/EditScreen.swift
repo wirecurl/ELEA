@@ -119,7 +119,6 @@ private struct LockedPage: View {
     private var text: LocalizedStringResource {
         switch lock {
         case .later: .editLockedLater
-        case .notYet: .editLockedNotYet
         case .lookAway: .editLockedLookAway
         case .lightAway: .editLockedLightAway
         case .mapAway: .editLockedMapAway
@@ -132,7 +131,7 @@ extension EditLock {
     /// Whether it may be gone the next time.
     var mayPass: Bool {
         switch self {
-        case .later, .notYet, .mapGone: false
+        case .later, .mapGone: false
         case .lookAway, .lightAway, .mapAway: true
         }
     }

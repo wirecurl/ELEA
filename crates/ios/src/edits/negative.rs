@@ -12,7 +12,7 @@ use crate::Picture;
 #[derive(Debug, uniffi::Object)]
 pub struct Negative {
     pub(super) room: Arc<Darkroom>,
-    /// Another number for each other light behind it.
+    /// Another number for each other light behind it, which also has the spots of the photo.
     pub(super) sensor: u32,
 }
 
@@ -89,13 +89,6 @@ pub struct Corners {
     pub to: f32,
     /// How much of a pixel goes at most, or of what it lacks to white comes to it when that is below 0.
     pub depth: f32,
-}
-
-impl Negative {
-    /// The photo of `room` with the light that this has.
-    pub(super) fn with(&self, room: Darkroom) -> Arc<Self> {
-        Arc::new(Self { room: Arc::new(room), sensor: self.sensor })
-    }
 }
 
 #[uniffi::export]
@@ -239,13 +232,13 @@ pub(super) fn grain(grain: &Grain, width: u32, height: u32) -> Option<Vec<u8>> {
 #[cfg(any(test, feature = "comparison"))]
 mod comparison {
     use elea_color::{Cube, Subject};
-    use elea_editing::{SensorLight, draw};
+    use elea_editing::{Retouching, SensorLight, draw};
     use elea_library::{Editor, Lut, Settings};
     use elea_protocol::Adjustments;
 
     use super::{Arc, Corners, Darkroom, Developed, Development, Framing, Image, Negative, PhotoEdit, Picture};
     use super::{Grain, Space, corners, grain, picture};
-    use crate::{CropState, GrainShape};
+    use crate::{CropState, GrainShape, Retouch};
 
     /// An edit that is none of a library.
     #[derive(Debug, uniffi::Object)]
@@ -265,6 +258,10 @@ mod comparison {
             let adjustments = settings.as_ref().map(Settings::adjustments).unwrap_or_default();
             let look = table.map(|table| Arc::new(Cube::parse(table.as_bytes()).expect("a table").0));
             Arc::new(Self { edit: PhotoEdit { adjustments, ..edit }, settings, look })
+        }
+
+        pub fn retouch(&self) -> Arc<Retouch> {
+            Arc::new(Retouch(self.retouching()))
         }
 
         pub fn framing(&self, width: u32, height: u32) -> Framing {
@@ -296,6 +293,10 @@ mod comparison {
     }
 
     impl SampleEdit {
+        fn retouching(&self) -> Retouching {
+            self.settings.as_ref().map(Settings::retouching).unwrap_or_default()
+        }
+
         fn developed(&self, negative: &Negative, size: usize) -> Developed {
             let space = negative.room.space();
             let table = |adjustments: &Adjustments| {
@@ -330,6 +331,12 @@ mod comparison {
             let light =
                 SensorLight::told(image(codes), cases["rendering"].to_string().as_bytes()).expect("a rendering");
             Arc::new(Self { room: Arc::new(self.room.lit(Some(light))), sensor: self.sensor + 1 })
+        }
+
+        /// With the spots and eyes of the edit.
+        pub fn retouched_as(&self, edit: &SampleEdit) -> Arc<Self> {
+            let room = self.room.retouched(&edit.retouching());
+            Arc::new(Self { room: Arc::new(room), sensor: self.sensor + 1 })
         }
 
         /// Lets masks be of a subject that is where the `cells` say, in rows of this width.

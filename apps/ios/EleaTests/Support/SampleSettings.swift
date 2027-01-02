@@ -17,13 +17,17 @@ nonisolated struct SampleSettings: CustomTestStringConvertible, Sendable {
     var isLit = false
     /// As JSON, one after the other.
     var masks: [String] = []
+    /// The same.
+    var spots: [String] = []
+    var eyes: [String] = []
     var table: String?
 
     var testDescription: String { name }
 
     var edit: SampleEdit {
-        let light = (isLit ? #""raw":1,"# : "") + (masks.isEmpty ? "" : #""masks":[\#(masks.joined(separator: ","))],"#)
-        return SampleEdit(settings: "{\(geometry),\(light)\"adjustments\":{\(adjustments)}}", table: table)
+        let lists = [("masks", masks), ("retouch", spots), ("eyes", eyes)].filter { !$0.1.isEmpty }
+        let more = (isLit ? #""raw":1,"# : "") + lists.map { #""\#($0)":[\#($1.joined(separator: ","))],"# }.joined()
+        return SampleEdit(settings: "{\(geometry),\(more)\"adjustments\":{\(adjustments)}}", table: table)
     }
 
     static let looks = [

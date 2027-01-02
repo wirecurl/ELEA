@@ -87,6 +87,7 @@ final class EditPreview {
     func changed() {
         isStale = true
         resting?.cancel()
+        if !isClosed { closeUp?.followRetouch() }
         guard !isClosed, following == nil, stage.width > 0, stage.height > 0 else { return }
         following = Task { [weak self] in await self?.follow() }
     }

@@ -11,6 +11,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var edit: SampleEdit
         var negative: Negative
         var needsNegative = false
+        var needsRetouch = false
         var widenings: [Widening] = []
         /// What comes of asking for the light behind the photo, and what was done about that.
         var searches: [LightSearch] = []
@@ -182,10 +183,12 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func negative() -> Negative {
         change {
             $0.negatives += 1
-            $0.needsNegative = false
+            ($0.needsNegative, $0.needsRetouch) = (false, false)
         }
         return now.negative
     }
+
+    override func retouch() -> Retouch { now.edit.retouch() }
 
     override func grain(shape: GrainShape, width: UInt32, height: UInt32) -> Data? { now.edit.grain(width: width, height: height) }
 
@@ -523,7 +526,8 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     }
 
     private func drawing(of edit: SampleEdit, isFine: Bool) -> Drawing {
-        let (negative, needsNegative) = (now.negative, now.needsNegative)
+        let now = now
+        let negative = now.negative
         let picture = negative.picture()
         let framing = edit.framing(width: picture.width, height: picture.height)
         return Drawing(
@@ -533,7 +537,8 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
             grain: edit.grainShape(),
             grainAmount: edit.grainAmount(),
             sensor: negative.sensor(),
-            needsNegative: needsNegative,
+            needsNegative: now.needsNegative,
+            needsRetouch: now.needsRetouch,
             refinement: now.refinement
         )
     }
