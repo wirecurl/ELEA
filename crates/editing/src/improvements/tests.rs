@@ -94,6 +94,9 @@ struct PictureCase<T> {
     map: Map,
     #[serde(default = "Option::default")]
     tones: Option<T>,
+    /// None where there are no tones.
+    #[serde(default)]
+    starts: BTreeMap<Improvement, Value>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -197,11 +200,15 @@ fn worked_out(mut cases: Cases) -> Cases {
     }
     for case in &mut cases.skies {
         let map = Subject::new(case.map.size, case.map.cells.clone()).expect("a map");
-        case.tones = SkyTones::new(&case.pixels, case.size, &map).map(Tones::from);
+        let tones = SkyTones::new(&case.pixels, case.size, &map);
+        case.starts = tones.as_ref().map(|sky| values(starts_on_sky(sky))).unwrap_or_default();
+        case.tones = tones.map(Tones::from);
     }
     for case in &mut cases.subjects {
         let map = Subject::new(case.map.size, case.map.cells.clone()).expect("a map");
-        case.tones = SubjectTones::new(&case.pixels, case.size, &map).map(Compared::from);
+        let tones = SubjectTones::new(&case.pixels, case.size, &map);
+        case.starts = tones.as_ref().map(|subject| values(starts_on_subject(subject))).unwrap_or_default();
+        case.tones = tones.map(Compared::from);
     }
     cases
 }

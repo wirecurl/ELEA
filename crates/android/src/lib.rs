@@ -9,6 +9,7 @@ mod export;
 mod eyes;
 mod held;
 mod history;
+mod improvements;
 mod level;
 mod looks;
 mod masks;

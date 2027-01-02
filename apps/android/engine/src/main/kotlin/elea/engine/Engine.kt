@@ -1168,4 +1168,30 @@ internal object Native {
         spot: String,
         others: String,
     ): Double
+
+    @JvmStatic
+    external fun improvementStarts(
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        map: ByteArray,
+        across: Int,
+        down: Int,
+        isSky: Boolean,
+    ): String?
+
+    @JvmStatic
+    external fun improvementsIn(
+        masks: String,
+        isFromLight: Boolean,
+    ): String
+
+    @JvmStatic
+    external fun withImprovementOf(
+        masks: String,
+        subject: String,
+        improvement: String?,
+        strength: Int,
+        isFromLight: Boolean,
+    ): String
 }

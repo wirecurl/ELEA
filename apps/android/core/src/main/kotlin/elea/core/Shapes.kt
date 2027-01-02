@@ -1,5 +1,7 @@
 package elea.core
 
+import kotlinx.serialization.Serializable
+
 /** What a shape of a mask is called. */
 public data class ShapeName(
     val kind: MaskKind,
@@ -12,6 +14,7 @@ public data class ShapeName(
 )
 
 /** What is in the way of a further mask or shape. */
+@Serializable
 public enum class Full {
     /** There are as many masks as can be. */
     MASKS,
