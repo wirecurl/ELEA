@@ -53,6 +53,20 @@ struct CropTableTests {
         #expect(table.lie(in: room) == CropLie(of: before.crop, in: room))
     }
 
+    @Test func `a second finger that comes later enlarges what the first one dragged`() {
+        table.begin()
+        table.grab()
+        table.drag(CropGrip(across: 1, down: 0), by: CGSize(width: -200, height: 0))
+        table.letGo()
+        #expect(table.isTouched && editor.now.drags == 1, "a step of its own")
+        #expect(desk.crop.crop.width == 2000 && table.lie(in: room) == CropLie(of: desk.crop.crop, in: room))
+        table.pinch(at: CGPoint(x: 220, y: 280), by: .zero, factor: 2)
+        #expect(desk.crop.crop.width == 1000)
+        table.takeBack()
+        #expect(desk.crop.crop.width == 1000, "there is nothing left to take back")
+        table.end()
+    }
+
     @Test func `fingers enlarge the photo where they are, and move it by what it is then`() {
         table.begin()
         table.pinch(at: CGPoint(x: 120, y: 230), by: CGSize(width: 10, height: -20), factor: 2)

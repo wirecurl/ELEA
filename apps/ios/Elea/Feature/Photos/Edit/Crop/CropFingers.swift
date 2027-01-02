@@ -1,5 +1,6 @@
 import CoreGraphics
 import EleaEngine
+import Foundation
 
 /// What fingers do to a crop.
 protocol CropHands: AnyObject {
@@ -11,13 +12,15 @@ protocol CropHands: AnyObject {
     func drag(_ grip: CropGrip, by distance: CGSize)
     /// As if there had been no `grab`.
     func takeBack()
+    /// Leaves it as it was dragged.
+    func letGo()
     /// Moves the photo below the crop, and enlarges it around a point.
     func pinch(at point: CGPoint, by distance: CGSize, factor: Double)
     func end()
 }
 
 /// Makes out what fingers want on the crop: one at a side or corner drags that, one elsewhere the photo below it, and two
-/// enlarge the photo as well.
+/// enlarge the photo as well. Times are in seconds.
 final class CropFingers<Finger: Hashable> {
     /// How far a finger goes before it drags.
     private let slop: CGFloat = 8
@@ -27,7 +30,8 @@ final class CropFingers<Finger: Hashable> {
     private let start: CGPoint
     private let grip: CropGrip?
     private var places: [Finger: CGPoint]
-    private var drags = false
+    /// Since when the first one drags.
+    private var drags: TimeInterval?
     private var pinches = false
 
     init(_ hands: CropHands, _ first: Finger, at point: CGPoint) {
@@ -39,26 +43,30 @@ final class CropFingers<Finger: Hashable> {
     }
 
     /// Where the fingers that are on the stage are now.
-    func move(to now: [Finger: CGPoint]) {
+    func move(to current: [Finger: CGPoint], at now: TimeInterval) {
         let before = places
-        places = now
+        places = current
         // One that just landed has not moved yet.
-        let both = now.keys.filter { before[$0] != nil }
-        if both.count > 1 {
-            // The first of two fingers meant nothing by itself.
-            if drags, !pinches, grip != nil { hands.takeBack() }
+        let both = current.keys.filter { before[$0] != nil }
+        if current.count > 1, !pinches {
             pinches = true
-            let (old, new) = (both.compactMap { before[$0] }, both.compactMap { now[$0] })
+            if let drags, grip != nil {
+                // The first of two fingers that land together meant nothing by itself.
+                if now - drags < StageFingers.together { hands.takeBack() } else { hands.letGo() }
+            }
+        }
+        if both.count > 1 {
+            let (old, new) = (both.compactMap { before[$0] }, both.compactMap { current[$0] })
             let (from, to) = (middle(old), middle(new))
             let (wasApart, isApart) = (spread(old, from), spread(new, to))
             hands.pinch(at: from, by: distance(from, to), factor: wasApart > 0 && isApart > 0 ? isApart / wasApart : 1)
-        } else if !pinches, let point = now[first], let last = before[first] {
+        } else if !pinches, let point = current[first], let last = before[first] {
             let way = distance(start, point)
-            if !drags, hypot(way.width, way.height) > slop {
-                drags = true
+            if drags == nil, hypot(way.width, way.height) > slop {
+                drags = now
                 if grip != nil { hands.grab() }
             }
-            guard drags else { return }
+            guard drags != nil else { return }
             if let grip { hands.drag(grip, by: way) } else { hands.pinch(at: point, by: distance(last, point), factor: 1) }
         }
     }

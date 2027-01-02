@@ -42,7 +42,7 @@ final class CropRecognizer: UIGestureRecognizer {
     }
 
     private func follow(_ event: UIEvent) {
-        fingers?.move(to: pressed(event))
+        fingers?.move(to: pressed(event), at: event.timestamp)
         if state == .began || state == .changed { state = .changed }
     }
 

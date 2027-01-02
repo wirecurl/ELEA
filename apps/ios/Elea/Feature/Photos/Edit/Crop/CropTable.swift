@@ -102,6 +102,12 @@ extension CropTable: CropHands {
         settle()
     }
 
+    func letGo() {
+        takesBack = {}
+        desk.letGo()
+        settle()
+    }
+
     func pinch(at point: CGPoint, by distance: CGSize, factor: Double) {
         let (lie, crop) = (lie, desk.crop.crop)
         let origin = lie.origin(of: crop)
@@ -113,9 +119,7 @@ extension CropTable: CropHands {
 
     func end() {
         isTouched = false
-        takesBack = {}
-        desk.letGo()
-        settle()
+        letGo()
     }
 
     /// Lets the crop go back into the middle, as large as there is room for.
