@@ -309,11 +309,17 @@ struct ChipRow<Value: Hashable>: View {
     let chosen: Value?
     @ViewBuilder let chip: (Value) -> Chip
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var room: CGFloat = 0
+    @State private var widths: [Value: CGFloat] = [:]
 
     var body: some View {
         ScrollViewReader { row in
             ScrollView(.horizontal) {
-                HStack(spacing: 8) { ForEach(values, id: \.self, content: chip) }
+                HStack(spacing: 8) {
+                    ForEach(values, id: \.self) { value in
+                        chip(value).onGeometryChange(for: CGFloat.self, of: \.size.width) { widths[value] = $0 }
+                    }
+                }
             }
             .contentMargins(.horizontal, Metrics.titleMargin, for: .scrollContent)
             .scrollIndicators(.hidden)
@@ -324,13 +330,20 @@ struct ChipRow<Value: Hashable>: View {
             // Others before it push it on.
             .onChange(of: values) { show(in: row) }
             // What comes up beside the row takes from its width.
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { _ in show(in: row) }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { room = $0 }
+            .onChange(of: isWide) { show(in: row) }
+            .onChange(of: room) { show(in: row) }
         }
     }
 
-    /// In the middle, for the chip that was open may get its value and push this one on.
+    /// Whether the row is too narrow for all of the chosen chip.
+    private var isWide: Bool {
+        chosen.flatMap { widths[$0] }.map { $0 > room - 2 * Metrics.titleMargin } ?? false
+    }
+
+    /// In the middle, for the chip that was open may get its value and push this one on, or else from where it begins.
     private func show(in row: ScrollViewProxy) {
         // Unwrapped: an optional is another identity, which no chip has.
-        if let chosen { row.scrollTo(chosen, anchor: .center) }
+        if let chosen { row.scrollTo(chosen, anchor: isWide ? .leading : .center) }
     }
 }
