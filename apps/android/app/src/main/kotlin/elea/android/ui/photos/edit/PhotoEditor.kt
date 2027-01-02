@@ -362,8 +362,8 @@ internal enum class EditorTab(
     /** From which level of [elea.store.Library.serverEditing] on. */
     val since: Int = 0,
 ) {
-    CROP(R.string.edit_crop, R.drawable.lucide_crop),
     LOOKS(R.string.looks, R.drawable.lucide_swatch_book),
+    CROP(R.string.edit_crop, R.drawable.lucide_crop),
     LIGHT(R.string.edit_light, R.drawable.lucide_sun),
     COLOUR(R.string.edit_colour, R.drawable.lucide_palette),
     DETAIL(R.string.edit_detail, R.drawable.lucide_sparkles, since = 1),
@@ -432,8 +432,8 @@ private fun Editor(
 ) {
     val (state, darkroom) = desk.state to desk.darkroom
     var asks by rememberSaveable { mutableStateOf(false) }
-    var opened by rememberSaveable { mutableStateOf(EditorTab.CROP) }
-    val tab = if (opened in desk.tabs) opened else EditorTab.CROP
+    var opened by rememberSaveable { mutableStateOf(EditorTab.LOOKS) }
+    val tab = if (opened in desk.tabs) opened else EditorTab.LOOKS
     val needsDetail =
         tab == EditorTab.DETAIL || (tab == EditorTab.MASKS && desk.masks.part.setting in Recipe.DETAILS)
     LaunchedEffect(needsDetail, darkroom) { if (needsDetail) darkroom.expectDetail() }

@@ -649,12 +649,12 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   and the history in the sidecar and the tables of imported looks. Snapshots hold all of it, and a restored server
   draws the pictures again. The Immich import takes originals only.
 - **An edit of a later version** the web app does not take for one of its own: it asks to load the page again.
-- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Looks, Light, Colour, Detail and
-  Masks, and turns a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and
-  the light and colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture
-  is the reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's
-  picture has loaded. The same holds for turning, for the way back to the original and for undo; over a selection it
-  draws the tiles on screen.
+- **The web app** edits from the viewer and the context menu (E), in the parts Looks, Crop, Light, Colour, Detail, Masks
+  and Retouch, and turns a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset,
+  and the light and colour copied from one photo (C and V). It draws the edit itself while it is made; the server's
+  picture is the reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the
+  server's picture has loaded. The same holds for turning, for the way back to the original and for undo; over a
+  selection it draws the tiles on screen.
 - **A closer look in the web editor** is there in every part but the crop: Ctrl and the wheel or two fingers zoom at the
   pointer, a double click goes to where each pixel of the photo is one of the screen, and back. The wheel, a drag beside
   the tools and any drag while the space bar is held move the photo. Beyond the size of the preview the editor reads the
@@ -1901,17 +1901,17 @@ of a single photo and in the viewer.
 
 ### Editing on Android
 
-A photo opens in the editor from the viewer; a selection is turned and gets a look from its menu. The crop stays in
-the middle while one finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a
-ruler straightens. An icon beside the angle opens the two sliders of the [perspective](#perspective), if the server is
-new enough to draw one. While the crop, the ruler or one of these sliders moves, a grid lies over the photo. Under a
-finger the ruler and the sliders tick at even marks, and stronger where they change nothing and at their ends. So does
-a free crop that meets one of the usual ratios, and a point of a curve that is set, removed or stopped. A screen
-reader finds each side of the crop as a slider and moves the crop with actions. A floating bar leads to crop, looks,
-light and colour. Light and colour have a slider for each setting: one at a time below the photo, which is what one
-looks at, and all of them beside it on a phone held sideways. Two taps on a slider or one on its number set it back.
-The tone curve, the colour ranges and the grading come after the sliders. A finger drags a point of the curve or, where
-nothing has to scroll, the curve itself; a tap sets a point and a second one takes it away.
+A photo opens in the editor from the viewer; a selection is turned and gets a look from its menu. The crop stays in the
+middle while one finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a ruler
+straightens. An icon beside the angle opens the two sliders of the [perspective](#perspective), if the server is new
+enough to draw one. While the crop, the ruler or one of these sliders moves, a grid lies over the photo. Under a finger
+the ruler and the sliders tick at even marks, and stronger where they change nothing and at their ends. So does a free
+crop that meets one of the usual ratios, and a point of a curve that is set, removed or stopped. A screen reader finds
+each side of the crop as a slider and moves the crop with actions. A floating bar leads to looks, crop, light and
+colour; the editor begins with the looks. Light and colour have a slider for each setting: one at a time below the
+photo, which is what one looks at, and all of them beside it on a phone held sideways. Two taps on a slider or one on
+its number set it back. The tone curve, the colour ranges and the grading come after the sliders. A finger drags a point
+of the curve or, where nothing has to scroll, the curve itself; a tap sets a point and a second one takes it away.
 
 - **The photo is a slider:** one finger that goes sideways over it changes the chosen setting, or the strength of a
   look, from the value it has. The width of the photo leads from one end to the other. Further than 48 dp up or down

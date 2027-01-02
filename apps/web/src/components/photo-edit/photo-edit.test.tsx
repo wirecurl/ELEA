@@ -12,6 +12,7 @@ import {
   edited,
   editorEnvironment,
   findEditor,
+  openCrop,
   openEditor,
   photo,
   pixels,
@@ -19,8 +20,8 @@ import {
   rendering,
   save,
   turned,
-  viewer,
   type User,
+  viewer,
 } from '@/test/photo-editor'
 import { detail } from '@/test/timeline'
 
@@ -29,10 +30,23 @@ import { HOLD_MS } from './use-peek'
 editorEnvironment()
 
 describe('the photo editor', () => {
+  it('begins with the looks, which come before all other parts', async () => {
+    api()
+    const { user } = renderApp('/photos/a')
+    const tabs = within(await openEditor(user)).getAllByRole('tab')
+    expect(tabs.map((tab) => tab.getAttribute('aria-label') ?? tab.textContent).slice(0, 4)).toEqual([
+      m.edit_looks(),
+      m.edit_crop(),
+      m.edit_light(),
+      m.edit_colour(),
+    ])
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected')).indexOf('true')).toBe(0)
+  })
+
   it('turns, mirrors, straightens and crops by keyboard, and saves what it shows', async () => {
     const calls = api()
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     expect(pixels(editor)).toBe(m.info_pixels({ width: 3000, height: 2000 }))
 
     await user.keyboard('rm')
@@ -78,7 +92,7 @@ describe('the photo editor', () => {
   it('straightens to the number typed, within its limits', async () => {
     const calls = api()
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     const number = within(editor).getByRole('textbox', { name: m.edit_straighten() })
 
     await user.clear(number)
@@ -94,7 +108,7 @@ describe('the photo editor', () => {
   it('tilts the photo as it is seen with sliders behind a button, and narrows the crop to what it leaves', async () => {
     const calls = api()
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     const { findByRole, getByRole, queryByRole } = within(editor)
     await user.keyboard('r')
     expect(queryByRole('slider', { name: m.edit_perspective_vertical() })).toBeNull()
@@ -133,7 +147,7 @@ describe('the photo editor', () => {
       edited({ settings: { ...turned, crop: { left: 0.2, top: 0.2, width: 0.5, height: 0.5 }, perspective } }),
     )
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     await user.click(within(editor).getByRole('button', { name: m.edit_perspective() }))
     ;(await within(editor).findByRole('slider', { name: m.edit_perspective_horizontal() })).focus()
     await user.keyboard('{Delete}')
@@ -162,7 +176,7 @@ describe('the photo editor', () => {
   it('crops to a ratio, upright or across', async () => {
     api()
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     expect(pressed(editor, m.edit_ratio_free())).toBe('true')
     expect(within(editor).getByRole('button', { name: m.edit_upright() }).hasAttribute('disabled')).toBe(true)
 
@@ -185,7 +199,7 @@ describe('the photo editor', () => {
     const { user } = renderApp('/photos/a')
     vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(100)
     vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(80)
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
 
     expect(within(editor).getByRole('button', { name: '16:9' }).hasAttribute('disabled')).toBe(true)
     expect(within(editor).getByRole('button', { name: '4:3' }).hasAttribute('disabled')).toBe(false)
@@ -194,7 +208,7 @@ describe('the photo editor', () => {
   it('drags sides and corners with the pointer, and gives back what was lost at an edge', async () => {
     api()
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     const crop = within(editor).getByRole('slider', { name: m.edit_crop() })
     const right = within(editor).getByRole('slider', { name: m.edit_side_right() })
     // A photo of 3000 × 2000 pixels in 1000 × 800 less the margins.
@@ -545,7 +559,7 @@ describe('the photo editor', () => {
   it('switches to the original with its button or O, and shows it for as long as either is held', async () => {
     api(edited())
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     const compare = within(editor).getByRole('button', { name: m.edit_compare() })
     const crop = () => within(editor).queryByRole('slider', { name: m.edit_crop() })
     const held = () => act(() => new Promise((resolve) => setTimeout(resolve, HOLD_MS)))
@@ -588,7 +602,7 @@ describe('the photo editor', () => {
   it('shows what is changed while the original does', async () => {
     api(edited())
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     await user.keyboard('o')
     expect(within(editor).queryByRole('slider', { name: m.edit_crop() })).toBeNull()
     await user.keyboard('r')

@@ -11,7 +11,7 @@ import { type Drawn, drawRetouch, withRetouch } from '@/lib/retouch/retouched'
 import { m } from '@/paraglide/messages'
 import { commandsIn } from '@/test/api'
 import { renderApp } from '@/test/app'
-import { api, edited, editorEnvironment, openEditor, save } from '@/test/photo-editor'
+import { api, edited, editorEnvironment, openCrop, openEditor, save } from '@/test/photo-editor'
 
 import { useCloseUp, useCut } from './use-close-up'
 import { useFullPhoto } from './use-full-photo'
@@ -40,7 +40,7 @@ describe('the spots of a photo in the editor', () => {
     let drawn: (picture: Source) => void = () => {}
     ofPhoto(() => new Promise((resolve) => (drawn = resolve)))
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     expect(editor.contains(picture)).toBe(false)
     await act(async () => drawn(picture))
     await waitFor(() => expect(editor.contains(picture)).toBe(true))

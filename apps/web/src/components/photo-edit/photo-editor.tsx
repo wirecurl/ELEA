@@ -121,8 +121,8 @@ import { SaveVersionDialog } from './version-dialog'
 const COUNTED_PIXELS = 20_000
 
 const PARTS = [
-  { value: 'crop', label: m.edit_crop, icon: CropIcon },
   { value: 'looks', label: m.edit_looks, icon: SwatchBookIcon },
+  { value: 'crop', label: m.edit_crop, icon: CropIcon },
   { value: 'light', label: m.edit_light, icon: SunIcon },
   { value: 'colour', label: m.edit_colour, icon: PaletteIcon },
   { value: 'detail', label: m.edit_detail, icon: SparklesIcon },
@@ -186,7 +186,7 @@ function Editor({
   const canvas = useRef<CanvasKeys>(null)
   const [preview, setPreview] = useState<Preview | 'failed'>()
   const [session, setSession] = useState<Session>()
-  const [part, setPart] = useState<Part>('crop')
+  const [part, setPart] = useState<Part>('looks')
   // Whether a tap is for a red eye instead of a spot.
   const [isOnEyes, setIsOnEyes] = useState(false)
   const [compares, setComparing] = useState(false)
@@ -705,7 +705,7 @@ function Editor({
           <Tabs
             value={part}
             onValueChange={(next) => {
-              show(PARTS.find(({ value }) => value === next)?.value ?? 'crop')
+              show(PARTS.find(({ value }) => value === next)?.value ?? 'looks')
               // It takes a moment, which the first slider would have to wait for.
               if (next === 'detail' && photo) void findMap(photo, 'detail')
             }}

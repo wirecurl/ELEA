@@ -109,8 +109,16 @@ export async function openEditor(user: User) {
   return editor
 }
 
+/** Opens the editor at the crop, which is not what it begins with. */
+export async function openCrop(user: User) {
+  const editor = await openEditor(user)
+  await user.click(within(editor).getByRole('tab', { name: m.edit_crop() }))
+  await within(editor).findByRole('slider', { name: m.edit_crop() })
+  return editor
+}
+
 /** What the editor says below the photo, after the note over it. */
-export const pixels = (editor: HTMLElement) => within(editor).getAllByRole('status').at(-1)?.textContent
+export const pixels = (editor: HTMLElement) => within(editor).getAllByRole('status')[1]?.textContent
 export const save = (user: User, editor: HTMLElement) =>
   user.click(within(editor).getByRole('button', { name: m.ui_save() }))
 export const pressed = (editor: HTMLElement, name: string) =>

@@ -13,7 +13,7 @@ FocusScope {
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
     // What the panel shows, in the order of its tabs.
-    enum Part { Crop, Looks, Light, Colour, Detail, Masks, Retouch }
+    enum Part { Looks, Crop, Light, Colour, Detail, Masks, Retouch }
     property alias part: tabs.currentIndex
     // An older server refuses these settings; those a photo has already are kept and drawn.
     property bool detailed: Library.drawsDetail
@@ -835,8 +835,8 @@ FocusScope {
                 }
             }
 
-            Part { iconName: "crop"; text: qsTr("Crop") }
             Part { iconName: "swatches"; text: qsTr("Looks") }
+            Part { iconName: "crop"; text: qsTr("Crop") }
             Part { iconName: "sun"; text: qsTr("Light") }
             Part { iconName: "palette"; text: qsTr("Colour") }
             // The last ones, so that all others keep their places without them. A newer server
@@ -877,20 +877,6 @@ FocusScope {
             }
 
             Page {
-                id: cropPage
-
-                CropControls {
-                    id: cropControls
-                    objectName: "cropControls"
-                    x: cropPage.slack
-                    y: x
-                    width: cropPage.availableWidth - 2 * x
-                    editor: draft
-                    tilting: root.tilting
-                    onSaid: text => note.say(text)
-                }
-            }
-            Page {
                 id: lookPage
 
                 LookControls {
@@ -902,6 +888,20 @@ FocusScope {
                     active: root.part === PhotoEditorView.Part.Looks && !root.historyShown
                     onSaid: text => note.say(text)
                     onOpened: item => lookPage.show(item)
+                }
+            }
+            Page {
+                id: cropPage
+
+                CropControls {
+                    id: cropControls
+                    objectName: "cropControls"
+                    x: cropPage.slack
+                    y: x
+                    width: cropPage.availableWidth - 2 * x
+                    editor: draft
+                    tilting: root.tilting
+                    onSaid: text => note.say(text)
                 }
             }
             Page {

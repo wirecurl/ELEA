@@ -6,7 +6,7 @@ import type { Level } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { commandsIn } from '@/test/api'
 import { renderApp } from '@/test/app'
-import { api, editorEnvironment, openEditor, save } from '@/test/photo-editor'
+import { api, editorEnvironment, openCrop, save } from '@/test/photo-editor'
 
 vi.mock('@/lib/level/level')
 vi.mock('@/lib/color/painter', async (load) => ({
@@ -28,7 +28,7 @@ const levelButton = (editor: HTMLElement) => within(editor).getByRole('button', 
 it('straightens and tilts the photo in one step', async () => {
   const calls = api()
   const { user } = renderApp('/photos/a')
-  const editor = await openEditor(user)
+  const editor = await openCrop(user)
   await user.click(levelButton(editor))
   await waitFor(() => expect(straightened(editor)).toContain('2.5'))
   await user.keyboard('a')
@@ -45,7 +45,7 @@ it('says when nothing in the photo tells, and leaves it as it is', async () => {
   api()
   vi.mocked(findLevel).mockResolvedValue(undefined)
   const { user } = renderApp('/photos/a')
-  const editor = await openEditor(user)
+  const editor = await openCrop(user)
   await user.click(levelButton(editor))
   expect(await screen.findByText(m.edit_automatic_unclear())).toBeTruthy()
   expect(within(editor).getByRole('button', { name: m.edit_undo() }).getAttribute('aria-disabled')).toBe('true')
@@ -55,7 +55,7 @@ it('says when the lines could not be looked for, and can be asked again', async 
   api()
   vi.mocked(findLevel).mockRejectedValueOnce(new Error('gone'))
   const { user } = renderApp('/photos/a')
-  const editor = await openEditor(user)
+  const editor = await openCrop(user)
   await user.click(levelButton(editor))
   expect(await screen.findByText(m.error_unexpected())).toBeTruthy()
   await user.click(levelButton(editor))
@@ -67,7 +67,7 @@ it('looks again at a photo that was turned meanwhile', async () => {
   let answer: ((level: Level) => void) | undefined
   vi.mocked(findLevel).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
   const { user } = renderApp('/photos/a')
-  const editor = await openEditor(user)
+  const editor = await openCrop(user)
   await user.click(levelButton(editor))
   await user.keyboard('r')
   await act(async () => answer?.({ ...LEVEL, straighten: 9 }))

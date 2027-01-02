@@ -350,6 +350,7 @@ private slots:
     void theCropIsDraggedAndMovedByKeys()
     {
         show(photo(3000, 2000));
+        open(Part::Crop);
         auto *corner = part("topLeftCorner");
         const QPoint from = middleOf(corner);
         const qreal scaling = part("crop")->width() / 3000;
@@ -392,6 +393,7 @@ private slots:
         QFETCH(const double, read);
         QLocale::setDefault(locale);
         show(photo(3000, 2000));
+        open(Part::Crop);
         auto *degrees = part("degrees");
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(degrees));
         QTest::keyClick(m_window.get(), Qt::Key_A, Qt::ControlModifier);
@@ -409,6 +411,7 @@ private slots:
     void takesDegreesFromTheSignsBesideThem()
     {
         show(photo(3000, 2000));
+        open(Part::Crop);
         auto *degrees = part("degrees");
         const auto at = [&](qreal x) { return degrees->mapToScene({x, degrees->height() / 2}).toPoint(); };
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(degrees->width() - 14));
@@ -421,6 +424,7 @@ private slots:
     void showsTheOriginalForATapOrWhileHeld()
     {
         show(photo(3000, 2000));
+        open(Part::Crop);
         editor()->turn(1);
         const auto shown = [this] { return part("original")->isVisible() && !part("cropFrame")->isVisible(); };
         compare();
@@ -691,7 +695,8 @@ private slots:
         QVERIFY(!part("collection")->isVisible() && !part("chosenLook")->isVisible());
         QCOMPARE(looks->data(looks->index(0), EditLooks::NameRole).toString(), u"None"_s);
         QVERIFY(looks->data(looks->index(0), EditLooks::ChosenRole).toBool());
-        // Before there is any picture of it.
+        // In this light there is no picture of it yet.
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Exposure, 0, 1); });
         looks->choose(2);
         QVERIFY(!looks->isStyled());
         QVERIFY(looks->data(looks->index(2), EditLooks::AwaitedRole).toBool());
@@ -724,7 +729,8 @@ private slots:
         QCOMPARE(looks->row(), 2);
         settleLayout();
         click("look0");
-        QVERIFY(!looks->isStyled() && editor()->isPlain());
+        QVERIFY(!looks->isStyled());
+        QCOMPARE(value(LightSetting::Exposure), 1.0);
     }
 
     void looksAreReachedByKeys()
@@ -2232,11 +2238,13 @@ private slots:
     void partsAreReachedByKeys()
     {
         show(photo(3000, 2000));
-        QVERIFY(part("cropControls")->isVisible() && !part("histogram")->isVisible());
+        QVERIFY(part("lookControls")->isVisible() && part("histogram")->isVisible());
+        QVERIFY(!part("cropFrame")->isVisible());
         auto *tabs = part("parts");
         tabs->property("currentItem").value<QQuickItem *>()->forceActiveFocus();
         QTest::keyClick(m_window.get(), Qt::Key_Right);
-        QVERIFY(part("lookControls")->isVisible() && part("histogram")->isVisible());
+        QVERIFY(part("cropControls")->isVisible() && part("cropFrame")->isVisible());
+        QVERIFY(!part("histogram")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_Right);
         QVERIFY(part("lightControls")->isVisible() && part("histogram")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_Right);
@@ -2244,7 +2252,7 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_Left);
         QTest::keyClick(m_window.get(), Qt::Key_Left);
         QTest::keyClick(m_window.get(), Qt::Key_Left);
-        QVERIFY(part("cropControls")->isVisible() && part("cropFrame")->isVisible());
+        QVERIFY(part("lookControls")->isVisible() && !part("cropFrame")->isVisible());
     }
 
     void detailIsThereForAServerThatDrawsIt()
@@ -3072,7 +3080,7 @@ private:
     using Setting = EditAmount::Setting;
     using LightSetting = elea::bridge::LightSetting;
     using CurveChannel = elea::bridge::CurveChannel;
-    enum class Part { Crop, Looks, Light, Colour, Detail, Masks, Retouch };
+    enum class Part { Looks, Crop, Light, Colour, Detail, Masks, Retouch };
 
     void show(elea::bridge::OpenedEditor opened)
     {

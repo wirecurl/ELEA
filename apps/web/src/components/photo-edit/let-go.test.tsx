@@ -8,7 +8,7 @@ import { PatchSearch } from '@/lib/retouch/search'
 import { m } from '@/paraglide/messages'
 import { renderApp } from '@/test/app'
 import { openMasks, saved } from '@/test/editor-masks'
-import { api, edited, editorEnvironment, openEditor, pixels, type User } from '@/test/photo-editor'
+import { api, edited, editorEnvironment, openCrop, openEditor, pixels, type User } from '@/test/photo-editor'
 
 vi.mock('@/lib/retouch/retouched')
 vi.mock('@/lib/retouch/search')
@@ -55,7 +55,7 @@ describe('what is dragged when it becomes something else meanwhile', () => {
   ])('is let go of when the crop %s', async (_, key, size) => {
     api()
     const { user } = renderApp('/photos/a')
-    const editor = await openEditor(user)
+    const editor = await openCrop(user)
     const right = handle(editor, m.edit_side_right())
     const scale = (1000 - 56) / 3000
     const to = (clientX: number) => fireEvent.pointerMove(right, pointer({ clientX, clientY: 300 }))

@@ -48,17 +48,20 @@ beforeEach(() => {
 
 it('is said in the editor in place of light and colour, and can be tried again', async () => {
   drawOnCanvases()
-  const paint = vi.spyOn(painter, 'painterFor')
+  const draw = vi.fn(() => true)
+  const made = { canvas: document.createElement('canvas'), take: () => undefined, draw, dispose: () => undefined }
+  vi.spyOn(painter, 'painterFor').mockReturnValue(made)
   api(edited({ settings }))
   const { user } = renderApp('/photos/a')
   const editor = await openEditor(user)
   await waitFor(() => expect(pixels(editor)).toBe(m.edit_subject_missing()))
-  expect(paint).not.toHaveBeenCalled()
+  expect(draw).not.toHaveBeenCalled()
 
   vi.mocked(loadSubject).mockResolvedValue(subject)
   await user.click(within(editor).getByRole('button', { name: m.error_retry() }))
   await waitFor(() => expect(pixels(editor)).toBe(m.info_pixels({ width: 3000, height: 2000 })))
   expect(loadSubject).toHaveBeenLastCalledWith('a', map)
+  expect(draw).toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: m.error_retry() })).toBeNull()
 })
 
