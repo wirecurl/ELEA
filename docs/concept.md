@@ -2632,7 +2632,9 @@ Choices made when building stage 1, with the reason for each.
     was nothing as well. So the same picture is looked at once, and one that is drawn anew, as when a RAW is developed
     better, once more.
   - **One at a time.** Who asks about a photo that is being looked at waits for the same answer. A user may have 3 photos
-    waiting and all together 12; beyond that it is `429 too_many_subjects`. The search goes on when the client gives up.
+    waiting and all together 12; beyond that it is `429 too_many_subjects`. A search that has begun goes on when the
+    client gives up, and its answer is kept. One that still waits its turn gives up its place at once when nobody listens
+    any more, and whoever asks again queues anew.
   - **Memory:** running the model takes 1.4 GB for a moment and 350 MB between two photos. `elea-ml` lets go of the other
     photo model first, then of the text tower if that helps, and does not load the model with less than 1.5 GB free, nor
     run a loaded one with less than 1.1 GB: the answer is `503 not_enough_memory`. What the machine has available counts,

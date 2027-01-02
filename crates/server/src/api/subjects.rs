@@ -43,7 +43,7 @@ pub struct SubjectQuery {
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "A photo"), SubjectQuery),
     responses(
-        (status = OK, description = "The map of the subject or the sky, for `subject` of a mask of this kind, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it", body = SubjectMap),
+        (status = OK, description = "The map of the subject or the sky, for `subject` of a mask of this kind, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn", body = SubjectMap),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
@@ -76,7 +76,7 @@ async fn find(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "A photo")),
     responses(
-        (status = OK, description = "The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on and remembers it", body = PhotoPersons),
+        (status = OK, description = "The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn", body = PhotoPersons),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
@@ -134,7 +134,7 @@ async fn look_for(state: &AppState, user: Uuid, asset: Uuid, kind: SubjectKind) 
         Error::client(StatusCode::TOO_MANY_REQUESTS, "too_many_subjects", "too many photos wait for their subject")
     })?;
     if let Some(place) = place {
-        // On its own, so that it goes on when the client gives up.
+        // On its own, so that what has begun goes on when the client gives up.
         tokio::spawn(look(state.clone(), place));
     }
     let answer = tokio::select! {

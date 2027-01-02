@@ -154,7 +154,8 @@ type Wanted = (Uuid, SubjectKind);
 #[derive(Debug)]
 struct Asked {
     user: Uuid,
-    answer: watch::Receiver<Option<Answer>>,
+    /// No receiver of it, or there would always be somebody who waits.
+    answer: watch::Sender<Option<Answer>>,
 }
 
 /// A photo that is looked at or waits for that. When this goes, all who asked get the answer.
@@ -164,13 +165,32 @@ pub struct Place {
     asked: Arc<Mutex<HashMap<Wanted, Asked>>>,
     sender: watch::Sender<Option<Answer>>,
     answer: Answer,
+    /// Another may have it since.
+    is_given_up: bool,
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
         // First, so that nobody hangs on to what is over.
-        lock(&self.asked).remove(&self.wanted);
+        if !self.is_given_up {
+            lock(&self.asked).remove(&self.wanted);
+        }
         self.sender.send_replace(Some(self.answer.clone()));
+    }
+}
+
+impl Place {
+    /// Gives the place up as soon as nobody waits for the answer any more.
+    async fn given_up(&mut self) {
+        while !self.is_given_up {
+            self.sender.closed().await;
+            let mut asked = lock(&self.asked);
+            // Somebody may have asked again since.
+            if self.sender.is_closed() {
+                asked.remove(&self.wanted);
+                self.is_given_up = true;
+            }
+        }
     }
 }
 
@@ -210,14 +230,15 @@ impl Subjects {
     ) -> Result<(watch::Receiver<Option<Answer>>, Option<Place>), TooMany> {
         let (wanted, mut asked) = ((asset, kind), lock(&self.asked));
         if let Some(known) = asked.get(&wanted) {
-            return Ok((known.answer.clone(), None));
+            return Ok((known.answer.subscribe(), None));
         }
         if asked.len() >= MOST || asked.values().filter(|asked| asked.user == user).count() >= MOST_OF_USER {
             return Err(TooMany);
         }
         let (sender, answer) = watch::channel(None);
-        asked.insert(wanted, Asked { user, answer: answer.clone() });
-        Ok((answer, Some(Place { wanted, asked: Arc::clone(&self.asked), sender, answer: Err(Trouble::Failed) })))
+        asked.insert(wanted, Asked { user, answer: sender.clone() });
+        let (asked, answer_yet) = (Arc::clone(&self.asked), Err(Trouble::Failed));
+        Ok((answer, Some(Place { wanted, asked, sender, answer: answer_yet, is_given_up: false })))
     }
 
     /// What is looked for in the upright JPEG at `image`.
@@ -238,6 +259,12 @@ impl Subjects {
         Ok(Seen::Map(map.as_deref().map(png_of).transpose()?))
     }
 
+    /// Whether a photo is looked at.
+    #[cfg(test)]
+    pub fn is_busy(&self) -> bool {
+        self.turn.try_lock().is_err()
+    }
+
     /// How many photos wait or are looked at.
     #[cfg(test)]
     pub fn waiting(&self) -> usize {
@@ -251,9 +278,13 @@ impl Subjects {
     }
 }
 
-/// Looks for what is wanted at `place` once it is its turn, and keeps what is found.
+/// Looks for what is wanted at `place` once it is its turn, unless nobody waits for it until then, and keeps what is
+/// found.
 pub async fn look(state: AppState, mut place: Place) {
-    let _turn = state.subjects().turn.lock().await;
+    let _turn = tokio::select! {
+        turn = state.subjects().turn.lock() => turn,
+        () = place.given_up() => return,
+    };
     place.answer = match find(&state, place.wanted).await {
         Ok(answer) => answer,
         Err(error) => {
@@ -382,7 +413,76 @@ mod real;
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
+    use elea_media::Share;
+    use futures_util::FutureExt;
+
     use super::*;
+
+    /// Whether it gives its place up, as far as it can tell now.
+    fn gives_up(place: &mut Place) -> bool {
+        place.given_up().now_or_never().is_some()
+    }
+
+    fn subjects(dir: &Path) -> Subjects {
+        let confine = crate::testing::media().confine().clone();
+        let worker = Worker::new(PathBuf::new(), NonZeroUsize::MIN, confine, dir.to_owned(), Share::default());
+        Subjects::new([&TINY, &TINY_SKY], None, dir, worker)
+    }
+
+    #[test]
+    fn a_place_is_given_up_with_the_last_who_waits() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let (subjects, asset, user) = (subjects(dir.path()), Uuid::new_v4(), Uuid::new_v4());
+        for kind in [SubjectKind::Subject, SubjectKind::Sky, SubjectKind::Person] {
+            let (first, place) = subjects.ask(asset, kind, user).expect("a place");
+            let (second, none) = subjects.ask(asset, kind, Uuid::new_v4()).expect("the same place");
+            let mut place = place.expect("the first");
+            assert!(none.is_none() && !gives_up(&mut place));
+            drop(first);
+            assert!(!gives_up(&mut place), "the other still waits");
+            // Somebody asks again before anything noticed that all were gone.
+            drop(second);
+            let (third, none) = subjects.ask(asset, kind, user).expect("the same place");
+            assert!(none.is_none() && !gives_up(&mut place) && subjects.waiting() == 1);
+            drop(third);
+            assert!(gives_up(&mut place) && subjects.waiting() == 0);
+        }
+    }
+
+    #[test]
+    fn what_was_given_up_is_no_answer_and_takes_no_place_of_who_asks_again() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let (subjects, asset, user) = (subjects(dir.path()), Uuid::new_v4(), Uuid::new_v4());
+        let ask = || subjects.ask(asset, SubjectKind::Sky, user).expect("a place");
+        let (gone, place) = ask();
+        let mut given_up = place.expect("the first");
+        drop(gone);
+        assert!(gives_up(&mut given_up));
+
+        let (answer, place) = ask();
+        let mut place = place.expect("nobody else has it");
+        drop(given_up);
+        assert!(answer.borrow().is_none() && subjects.waiting() == 1);
+        place.answer = Ok(Found::Map(None));
+        drop(place);
+        assert!(*answer.borrow() == Some(Ok(Found::Map(None))) && subjects.waiting() == 0);
+    }
+
+    #[test]
+    fn whoever_goes_as_it_begins_frees_the_place_once() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let (subjects, asset, user) = (subjects(dir.path()), Uuid::new_v4(), Uuid::new_v4());
+        let (answer, place) = subjects.ask(asset, SubjectKind::Subject, user).expect("a place");
+        // It runs: nothing looks any more whether somebody waits.
+        let place = place.expect("the first");
+        drop(answer);
+        let (again, none) = subjects.ask(asset, SubjectKind::Subject, user).expect("the same place");
+        assert!(none.is_none() && subjects.waiting() == 1);
+        drop(place);
+        assert!(again.borrow().is_some() && subjects.waiting() == 0);
+    }
 
     #[test]
     fn only_a_small_grey_png_is_a_map() {

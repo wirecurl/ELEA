@@ -118,6 +118,27 @@ async fn waiting(app: &TestApp, count: usize) {
     tokio::time::timeout(Duration::from_secs(20), reached).await.expect("so many wait");
 }
 
+/// Waits for what was asked until `count` photos wait, and then not any more.
+async fn give_up_at(app: &TestApp, count: usize, asked: impl Future<Output = TestResponse>) {
+    tokio::select! {
+        response = asked => panic!("answered: {:?}", outcome(&response)),
+        () = waiting(app, count) => {}
+    }
+}
+
+/// The same until it is looked at.
+async fn give_up_running(app: &TestApp, asked: impl Future<Output = TestResponse>) {
+    let begun = async {
+        while !app.state().subjects().is_busy() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        response = asked => panic!("answered: {:?}", outcome(&response)),
+        () = begun => {}
+    }
+}
+
 #[tokio::test]
 async fn a_subject_is_looked_for_once_and_its_map_never_changes() {
     let app = TestApp::new();
@@ -256,8 +277,8 @@ async fn who_asks_again_hangs_on_and_who_gives_up_has_it_found_all_the_same() {
     signal(&app, "-STOP");
 
     // Gives up while it runs, as a proxy does after a minute.
-    let gave_up = tokio::time::timeout(Duration::from_millis(200), find(&app, &anna, photos[0])).await;
-    assert!(gave_up.is_err() && app.state().subjects().waiting() == 1);
+    give_up_running(&app, find(&app, &anna, photos[0])).await;
+    assert_eq!(app.state().subjects().waiting(), 1);
     let others = async {
         waiting(&app, 3).await;
         assert_eq!(app.query_i64(MAPS, []).await, 1, "nothing is found while it stands still");
@@ -265,8 +286,8 @@ async fn who_asks_again_hangs_on_and_who_gives_up_has_it_found_all_the_same() {
         assert_eq!(outcome(&find(&app, &anna, photos[3]).await), too_many);
         let again = tokio::time::timeout(Duration::from_millis(100), find(&app, &anna, photos[0])).await;
         assert!(again.is_err(), "one that waits already is not one more");
-        let bens = tokio::time::timeout(Duration::from_millis(100), find(&app, &ben, photos[3])).await;
-        assert!(bens.is_err() && app.state().subjects().waiting() == 4, "what Anna asks for is not Ben's");
+        // What Anna asks for is not Ben's.
+        give_up_at(&app, 4, find(&app, &ben, photos[3])).await;
         signal(&app, "-CONT");
     };
     let (again, joined, second, third, ()) = tokio::join!(
@@ -278,7 +299,42 @@ async fn who_asks_again_hangs_on_and_who_gives_up_has_it_found_all_the_same() {
     );
     assert!(again.is_string() && again == joined && second.is_string() && third.is_string());
     waiting(&app, 0).await;
-    assert_eq!(app.query_i64(MAPS, []).await, 5, "Ben's as well, who gave up");
+    assert_eq!(app.query_i64(MAPS, []).await, 4, "but what Ben gave up before its turn");
+}
+
+#[tokio::test]
+async fn a_photo_that_nobody_waits_for_any_more_before_its_turn_gives_its_place_to_others() {
+    let app = TestApp::new();
+    app.turn_sky_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut photos = Vec::new();
+    for (at, name) in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].into_iter().enumerate() {
+        photos.push(photo(&app, &anna, &square(dir.path(), name, 20 + 80 * u32::try_from(at).expect("few"))).await);
+    }
+    found(&app, &anna, photos[3]).await;
+    signal(&app, "-STOP");
+
+    give_up_running(&app, find(&app, &anna, photos[0])).await;
+    // More than a user may have wait, one after the other.
+    for asset in [photos[1], photos[2], photos[1], photos[2]] {
+        give_up_at(&app, 2, find(&app, &anna, asset)).await;
+        waiting(&app, 1).await;
+        give_up_at(&app, 2, find_sky(&app, &anna, asset)).await;
+        waiting(&app, 1).await;
+        give_up_at(&app, 2, find_persons(&app, &anna, asset)).await;
+        waiting(&app, 1).await;
+    }
+
+    // What runs goes on, and who asks again for what was given up has it looked for.
+    let again = async {
+        waiting(&app, 2).await;
+        signal(&app, "-CONT");
+    };
+    let (second, ()) = tokio::join!(found(&app, &anna, photos[1]), again);
+    assert!(second.is_string());
+    waiting(&app, 0).await;
+    assert_eq!(app.query_i64(MAPS, []).await, 3, "of the first as well, and nothing of the third");
 }
 
 #[tokio::test]

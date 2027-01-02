@@ -12776,7 +12776,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on and remembers it */
+            /** @description The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13199,7 +13199,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The map of the subject or the sky, for `subject` of a mask of this kind, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it */
+            /** @description The map of the subject or the sky, for `subject` of a mask of this kind, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn */
             200: {
                 headers: {
                     [name: string]: unknown;

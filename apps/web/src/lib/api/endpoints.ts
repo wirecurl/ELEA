@@ -645,7 +645,10 @@ export const uneditedWidePreviewUrl = (id: string, version: string) =>
 export const sensorLightUrl = (id: string, version: string) =>
   `${assetPath(id)}/sensor-light/picture?v=${encodeURIComponent(version)}`
 
-/** Has the server find the subject of a photo or its sky, which may take a minute. It goes on when nobody waits any more. */
+/**
+ * Has the server find the subject of a photo or its sky, which may take a minute. Once it has begun, it goes on when nobody
+ * waits any more; before that it is dropped.
+ */
 export const findSubjectMap = (id: string, kind: SingleKind, signal: AbortSignal) =>
   request('post', '/api/assets/{id}/subject', {
     params: { id },
