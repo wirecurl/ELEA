@@ -82,6 +82,8 @@ fn a_photo_that_cannot_be_edited_here_says_why() {
     let mask = json!({ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": 1 } });
     for (further, lock) in [
         (json!({ "masks": [mask] }), EditLock::NotYet),
+        // Another app made it from the sensor data of the file.
+        (json!({ "raw": 1, "adjustments": { "temperature": 30 } }), EditLock::NotYet),
         (json!({ "adjustments": { "haze": 3 } }), EditLock::Later),
         // The server of the test has no table of it.
         (
@@ -167,6 +169,90 @@ fn what_the_server_could_not_draw_can_be_saved_again() {
     assert_eq!((is_changed, is_worth_saving), (false, true), "closing loses nothing");
     editor.save().expect("saved");
     assert_eq!(status(&app), EditStatus::Pending);
+}
+
+const AMOUNTS: [Amount; 11] = [
+    Amount::Exposure,
+    Amount::Contrast,
+    Amount::Highlights,
+    Amount::Shadows,
+    Amount::Whites,
+    Amount::Blacks,
+    Amount::EvenLight,
+    Amount::Temperature,
+    Amount::Tint,
+    Amount::Vibrance,
+    Amount::Saturation,
+];
+
+#[test]
+fn each_slider_sets_a_number_of_its_own_and_stops_at_its_ends() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    for (place, amount) in AMOUNTS.into_iter().enumerate() {
+        let Scale { least, greatest, neutral } = scale_of(amount);
+        assert!(least <= neutral && neutral < greatest, "{amount:?}");
+        assert_eq!(editor.amount(amount), neutral, "{amount:?} was set by another one");
+        for (wanted, set) in [(greatest * 2.0, greatest), (least - 1.0, least), (f64::NAN, neutral)] {
+            editor.set_amount(amount, wanted);
+            assert_eq!(editor.amount(amount), set, "{amount:?} to {wanted}");
+        }
+        editor.set_amount(amount, 1.0 + f64::from(u8::try_from(place).expect("few")) / 10.0);
+    }
+    let set: Vec<_> = AMOUNTS.map(|amount| (editor.amount(amount) * 10.0).round()).into();
+    assert_eq!(set, (10..21).map(f64::from).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_drag_is_one_step() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    for value in [10.0, 20.0, 30.0] {
+        editor.set_amount(Amount::Contrast, value);
+    }
+    editor.let_go();
+    for value in [5.0, 15.0] {
+        editor.set_amount(Amount::Tint, value);
+    }
+    editor.let_go();
+    let values = || (editor.amount(Amount::Contrast), editor.amount(Amount::Tint));
+    editor.undo();
+    assert_eq!(values(), (30.0, 0.0));
+    editor.undo();
+    assert_eq!((values(), editor.state().can_undo), ((0.0, 0.0), false));
+    editor.redo();
+    editor.redo();
+    assert_eq!(values(), (30.0, 15.0));
+}
+
+/// The camera's picture is what light and colour start from here, which must bind nothing once they are back.
+#[test]
+fn a_temperature_taken_back_leaves_a_photo_as_it_was() {
+    for further in [json!({}), json!({ "adjustments": { "exposure": 1, "tint": 5 } })] {
+        let server = with_pictures(&further);
+        let app = refreshed(&server);
+        let key = only_photo(&app);
+        let shown = || app.engine.library.shown_state(key).expect("the edit");
+        let before = shown();
+
+        let editor = opened(&app);
+        editor.set_amount(Amount::Temperature, 30.0);
+        editor.let_go();
+        editor.undo();
+        assert!(!editor.state().is_changed, "{further}");
+        editor.redo();
+        editor.save().expect("saved");
+        let warmer = json!(shown());
+        assert_eq!(warmer["adjustments"]["temperature"], json!(30.0), "{further}");
+        assert!(warmer.get("raw").is_none(), "{warmer}");
+
+        let editor = opened(&app);
+        editor.set_amount(Amount::Temperature, 0.0);
+        editor.save().expect("saved");
+        assert!(elea_library::Settings::is_same_state(shown().as_ref(), before.as_ref()), "{:?}", shown());
+    }
 }
 
 #[test]
