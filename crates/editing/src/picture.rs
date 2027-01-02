@@ -72,10 +72,12 @@ impl Edits {
         }
     }
 
-    /// How many pixels what the photo shows has across and down, as far as the size of its file is known.
+    /// How many pixels what the photo shows has across and down, as far as the size of its file is known and its edit can be
+    /// read.
     #[must_use]
     pub fn size(&self) -> Option<(u32, u32)> {
-        self.file.map(|file| self.size_of(file))
+        let is_told = self.shown.as_ref().is_none_or(Settings::has_readable_geometry);
+        self.file.filter(|_| is_told).map(|file| self.size_of(file))
     }
 
     fn size_of(&self, (width, height): (u32, u32)) -> (u32, u32) {

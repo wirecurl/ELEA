@@ -47,13 +47,15 @@ impl Subjects {
 pub struct Settings(Map<String, Value>);
 
 impl Settings {
-    /// `None` for what is no edit, or none that shows anything else than the file.
+    /// `None` for what is no edit, or none that shows anything else than the file. One in a form this version cannot read
+    /// is an edit, lest the next one takes its place.
     #[must_use]
     pub fn of(value: Value) -> Option<Self> {
         let Value::Object(fields) = value else { return None };
         let settings = Self(fields);
-        let edit = settings.known()?;
-        (!is_same(&edit, &PhotoEdit::none()) || !settings.others().is_empty()).then_some(settings)
+        let shows_file =
+            is_same(&Self::geometry_of(Some(&settings)), &PhotoEdit::none()) && settings.others().is_empty();
+        (!shows_file).then_some(settings)
     }
 
     /// As [`Self::of`], with the style the server has beside the settings.
@@ -249,7 +251,8 @@ impl Settings {
         colour.settled(&masks, before).settings(this, &Self::geometry_of(this))
     }
 
-    /// Whether it does something an app that draws these `subjects` does not know, beyond light and colour.
+    /// Whether it does something an app that draws these `subjects` does not know, beyond more settings of light and
+    /// colour, or is in a form it cannot read.
     #[must_use]
     pub fn is_of_a_later_version(&self, subjects: Subjects) -> bool {
         let has_crop_only = self.0.get("crop").and_then(Value::as_object).is_some_and(|crop| crop.len() == 4);
@@ -261,7 +264,8 @@ impl Settings {
             RAW => value.as_u64().is_some_and(|process| process <= RAW_PROCESS.into()),
             _ => false,
         };
-        !has_crop_only || !self.others().iter().all(is_known)
+        let has_read_style = !self.0.contains_key(STYLE) || self.style().is_some();
+        !self.is_readable() || !has_read_style || !has_crop_only || !self.others().iter().all(is_known)
     }
 
     /// Whether an app that draws these `subjects` knows all it does, and so can draw it.
@@ -306,15 +310,39 @@ impl Settings {
         (0..4).find(|quarters| is_same(&from.clone().turned_by(*quarters), &to))
     }
 
-    fn known(&self) -> Option<PhotoEdit> {
+    /// Whether this version can read all of it that it has a word for. What changes another one would lose some of it.
+    #[must_use]
+    pub fn is_readable(&self) -> bool {
+        self.read().is_some()
+    }
+
+    /// The same for how the photo lies and what of it is left alone, which is all that turning it changes.
+    #[must_use]
+    pub fn has_readable_geometry(&self) -> bool {
+        self.known().is_some()
+    }
+
+    fn read(&self) -> Option<PhotoEdit> {
         serde_json::from_value(Value::Object(self.0.clone())).ok()
+    }
+
+    /// What can be read of it: where that is not all, how the photo lies and what of it is left.
+    fn known(&self) -> Option<PhotoEdit> {
+        self.read().or_else(|| {
+            let geometry = ["mirrored", "quarterTurns", "straighten", "crop", PERSPECTIVE];
+            let fields = geometry.iter().filter_map(|name| Some(((*name).to_owned(), self.0.get(*name)?.clone())));
+            serde_json::from_value(Value::Object(fields.collect())).ok()
+        })
     }
 
     /// What says nothing of how the photo lies and what of it is left. The style only tells how the light and colour came
     /// about.
     fn others(&self) -> Vec<(&str, &Value)> {
+        let has_geometry = self.has_readable_geometry();
         let is_other = |name: &str, value: &Value| match name {
-            "mirrored" | "quarterTurns" | "straighten" | "crop" | STYLE => false,
+            STYLE => false,
+            _ if !has_geometry => true,
+            "mirrored" | "quarterTurns" | "straighten" | "crop" => false,
             PERSPECTIVE => value
                 .as_object()
                 .is_some_and(|fields| fields.keys().any(|name| !matches!(name.as_str(), "vertical" | "horizontal"))),
@@ -432,7 +460,33 @@ pub(crate) mod tests {
         later["lens"] = json!(3);
         assert!(Settings::of(later).is_some());
         assert_eq!(Settings::of(json!("ready")), None);
-        assert_eq!(Settings::of(json!({ "quarterTurns": 1 })), None);
+        assert_eq!(Settings::of(json!({})), None);
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_an_edit_of_a_later_version() {
+        let soft = json!({ "red": [{ "x": 0.0, "y": 0.0, "soft": 1 }, { "x": 255.0, "y": 200.0 }] });
+        for further in [
+            json!({ "adjustments": { "contrast": 5.0, "curves": soft } }),
+            json!({ "adjustments": { "contrast": { "low": 5.0 } } }),
+            json!({ "adjustments": { "look": { "table": "x" } } }),
+            json!({ "adjustments": 7 }),
+        ] {
+            let later = settings(&further);
+            assert!(later.is_of_a_later_version(Subjects::All) && !later.is_all_known(Subjects::All), "{further}");
+            let geometry = Settings::geometry_of(Some(&later));
+            assert_eq!((geometry.quarter_turns, geometry.straighten), (1, 2.5), "{further}");
+            let turned = Settings::turned_by(Some(&later), 1).expect("an edit");
+            assert_eq!(json!(turned)["adjustments"], further["adjustments"]);
+        }
+        for value in [json!({ "quarterTurns": 1 }), json!({ "crop": "whole", "lens": 3 })] {
+            let later = Settings::of(value.clone()).expect("an edit");
+            assert!(later.is_of_a_later_version(Subjects::All), "{value}");
+            assert_eq!(json!(later), value);
+        }
+        let styled = |style: Value| Settings::with_style(json!(settings(&json!({}))), Some(style)).expect("an edit");
+        assert!(styled(json!({ "strength": "half" })).is_of_a_later_version(Subjects::All));
+        assert!(!styled(json!({ "strength": 50.0, "grain": 2 })).is_of_a_later_version(Subjects::All));
     }
 
     #[test]

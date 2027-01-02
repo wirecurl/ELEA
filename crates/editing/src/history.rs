@@ -232,9 +232,8 @@ impl Stage {
     /// As the server sent it, both missing for the file.
     fn sent(edit: Option<&Value>, style: Option<&Value>, subjects: Subjects) -> Self {
         let Some(edit) = edit.filter(|edit| !edit.is_null()) else { return Self::original() };
-        let is_readable = serde_json::from_value::<PhotoEdit>(edit.clone()).is_ok();
         let stage = Self::of(Settings::with_style(edit.clone(), style.cloned()).as_ref(), subjects);
-        Self { is_known: stage.is_known && is_readable, ..stage }
+        Self { is_known: stage.is_known && edit.is_object(), ..stage }
     }
 
     /// Whether the photo shows the same in both, by the same style.
