@@ -1417,9 +1417,9 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
     filters alone are answered here, offline as well. What was found and is not here yet is counted and sent for. The
     last 20 texts stay on the device until somebody signs out or another person signs in.
   - **Editing** is the editor of `crates/editing`, drawn with Metal from its numbers; tests hold that against the core. An
-    edit that would not be drawn exactly does not open: one from a later version, one with masks, retouching or red
-    eyes, and one whose look, or the light of a RAW it starts from, is not here and cannot be fetched. Such a photo
-    shows as the server has it, and can go back to its original.
+    edit that would not be drawn exactly does not open: one from a later version, one with a mask of what the server
+    found, retouching or red eyes, and one whose look, or the light of a RAW it starts from, is not here and cannot be
+    fetched. Such a photo shows as the server has it, and can go back to its original.
   - **People:** who is who is said, kept and undone as on the desktop, offline as well (see [Desktop app](desktop.md)).
     Only the server knows its suggestions and which frames users drew, so offline neither are its suggestions there, nor
     does the app offer to move a frame it has not heard of as drawn since it was opened.

@@ -11,11 +11,11 @@ pub use backup::{
     Verdict, WaitingAsset, Wish,
 };
 pub use edits::{
-    Amount, Channel, ColourPart, ColourRange, Corners, CropBox, CropGrip, CropState, Curve, CurvePoint, Detail,
-    Development, Drawing, EditLock, EditMoment, EditSection, EditState, EditStatus, Edited, FitProblem, Fitted,
-    FittedLook, Framing, GrainShape, LaidLook, Levelling, Light, LightSearch, LookKind, LookOffer, LookOffers,
-    Negative, Opening, PhotoEditor, Picking, PixelArea, Ratio, Refinement, Scale, Table, Texels, Tone, Unedited,
-    Widening, needed_to_refine, refine_part, scale_of,
+    Amount, BrightnessLeft, Cells, Channel, ColourPart, ColourRange, Corners, Cover, CropBox, CropGrip, CropState,
+    Curve, CurvePoint, Detail, Development, Drawing, EditLock, EditMoment, EditSection, EditState, EditStatus, Edited,
+    FitProblem, Fitted, FittedLook, Framing, GrainShape, LaidLook, Layer, Levelling, Light, LightSearch, LookKind,
+    LookOffer, LookOffers, Negative, Opening, PhotoEditor, Picking, PixelArea, Ratio, Refinement, Scale, Table, Texels,
+    TintsLeft, Tone, Unedited, Widening, needed_to_refine, refine_part, scale_of,
 };
 pub use people::{
     AlikePeople, Face, Faces, Frame, Guess, PeopleQuestions, PeopleStatus, Person, PhotoFaces, Somebody, SuggestedFaces,

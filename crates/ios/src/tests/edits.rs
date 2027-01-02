@@ -109,6 +109,39 @@ fn a_photo_that_cannot_be_edited_here_says_why() {
 }
 
 #[test]
+fn masks_are_drawn_with_the_light_and_colour_of_the_photo() {
+    let circle = json!({ "centre": [0.5, 0.4], "radii": [0.2, 0.2], "angle": 0, "feather": 50 });
+    let dark = json!({ "circle": circle, "adjustments": { "exposure": -1, "clarity": 20 },
+        "brightness": { "low": 20, "high": 100 }, "color": { "red": 10, "yellow": 5, "tolerance": 50 } });
+    let idle = json!({ "circle": circle, "adjustments": {} });
+    let server = with_pictures(&json!({ "masks": [idle, dark], "adjustments": { "clarity": 30 } }));
+    let editor = opened(&refreshed(&server));
+    let layer = |is_fine| {
+        let mut layers = editor.drawing(is_fine).development.masks;
+        assert_eq!(layers.len(), 1, "one changes nothing");
+        layers.remove(0)
+    };
+    let before = layer(false);
+    assert_eq!(before.more, [0.0, 0.2, 0.0, -1.0]);
+    assert_eq!(before.brightness, Some(BrightnessLeft { low: 0.2, high: 1.0, is_inverted: false }));
+    assert!(before.tints.is_some_and(|tints| tints.rows.len() == 6 && !tints.is_inverted));
+    let Cells { width, height, bytes } = before.cover.cells();
+    assert_eq!(bytes.len(), (width * height) as usize);
+    assert!(bytes.contains(&0) && bytes.contains(&255));
+
+    editor.set_amount(Amount::Exposure, 2.0);
+    let after = layer(true);
+    assert!(after.cover.is_same(&before.cover) && after.more == [0.0, 0.2, 0.0, -1.0] && after.table != before.table);
+    assert!(editor.plain_drawing().development.masks.is_empty());
+    editor.set_amount(Amount::Exposure, 0.0);
+    editor.set_amount(Amount::Clarity, 0.0);
+    assert!(editor.state().has_colour, "that of the mask");
+    let [red, yellow] = <[Texels; 2]>::try_from(editor.negative().tints()).expect("two maps");
+    assert_eq!((red.width, red.height), (yellow.width, yellow.height));
+    assert_eq!(red.halves.len(), (red.width * red.height * 8) as usize);
+}
+
+#[test]
 fn what_another_device_did_while_a_photo_opened_counts() {
     let server = with_edited(&edit(&json!({}), "pending"));
     let slow = drawn([120; 3]).set_delay(Duration::from_millis(300));
@@ -118,9 +151,9 @@ fn what_another_device_did_while_a_photo_opened_counts() {
     let opening = std::thread::scope(|scope| {
         let opening = scope.spawn(|| engine.open_editor(key));
         std::thread::sleep(Duration::from_millis(100));
-        let mask = json!({ "gradient": { "from": [2, 0], "to": [3, 0] }, "adjustments": { "exposure": 1 } });
-        let masked = elea_library::Settings::of(edit(&json!({ "masks": [mask] }), "")["settings"].clone());
-        engine.library.show_state(key, masked.as_ref()).expect("edited");
+        let spot = json!({ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] });
+        let retouched = elea_library::Settings::of(edit(&json!({ "retouch": [spot] }), "")["settings"].clone());
+        engine.library.show_state(key, retouched.as_ref()).expect("edited");
         opening.join().expect("an end")
     });
     assert!(matches!(opening, Ok(Opening::Locked { lock: EditLock::NotYet })), "{opening:?}");

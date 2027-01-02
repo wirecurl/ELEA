@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elea_editing::SensorLight;
 use elea_library::{Amounts, Base, Darkroom, Editor, Library, LightBehind, Settings, Subjects, WideRoom};
-use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, PhotoEdit};
+use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, Mask, PhotoEdit};
 
 use super::Edited;
 use super::close_up::Refinement;
@@ -125,11 +125,11 @@ pub struct EditMoment(Editor);
 
 /// The one place that decides what opens here: only what comes out of a [`Drawing`] as the server draws it.
 fn lock_of(edit: &Settings) -> Option<EditLock> {
-    // Subjects included, which are not drawn here either but no later version is needed for.
+    // Subjects included, which are not drawn here but no later version is needed for.
     if !edit.is_all_known(Subjects::All) {
         return Some(EditLock::Later);
     }
-    let is_drawn = edit.masks().is_empty() && edit.retouching().is_empty();
+    let is_drawn = edit.masks().iter().all(|mask| mask.subject().is_none()) && edit.retouching().is_empty();
     (!is_drawn).then_some(EditLock::NotYet)
 }
 
@@ -158,7 +158,7 @@ impl Engine {
             Ok(opened) => opened,
             Err(instead) => return Ok(instead),
         };
-        if !self.library.development(&room, editor.base(), editor.adjustments(), &[], false).complete {
+        if !self.library.development(&room, editor.base(), editor.adjustments(), editor.masks(), false).complete {
             return Ok(Opening::Locked { lock: EditLock::LookAway });
         }
         let sensor = u32::from(room.light().is_some());
@@ -205,7 +205,8 @@ impl PhotoEditor {
             is_changed: state.unsaved,
             is_worth_saving: editor.is_worth_saving(),
             is_plain: state.plain,
-            has_colour: !editor.adjustments().is_neutral(),
+            has_colour: !editor.adjustments().is_neutral()
+                || editor.masks().iter().any(|mask| !mask.adjustments.is_neutral()),
         }
     }
 
@@ -287,13 +288,13 @@ impl PhotoEditor {
     /// The edit as it is now, coarsely unless `is_fine`, which takes several times as long.
     pub fn drawing(&self, is_fine: bool) -> Drawing {
         let editor = lock(&self.editor).clone();
-        self.drawn(&editor.geometry(), editor.base(), editor.adjustments(), is_fine)
+        self.drawn(&editor.geometry(), editor.base(), editor.adjustments(), editor.masks(), is_fine)
     }
 
     /// What of the edit shows while the user compares: how the photo lies, without light and colour.
     pub fn plain_drawing(&self) -> Drawing {
         let edit = lock(&self.editor).geometry();
-        self.drawn(&edit, Base::Picture, &Adjustments::default(), true)
+        self.drawn(&edit, Base::Picture, &Adjustments::default(), &[], true)
     }
 
     /// The grain of a picture of this size at its strongest, four bytes a pixel, of which the first two count: 256th parts
@@ -333,14 +334,14 @@ impl PhotoEditor {
     }
 
     #[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
-    fn drawn(&self, edit: &PhotoEdit, base: Base, adjustments: &Adjustments, is_fine: bool) -> Drawing {
+    fn drawn(&self, edit: &PhotoEdit, base: Base, adjustments: &Adjustments, masks: &[Mask], is_fine: bool) -> Drawing {
         let negative = Arc::clone(&lock(&self.negative));
         let (room, sensor) = (&negative.room, negative.sensor);
         let picture = room.picture();
         let framing = Framing::of(edit, (picture.width, picture.height));
         let Grain { amount, size, roughness } = adjustments.grain;
         Drawing {
-            development: (&self.library.development(room, base, adjustments, &[], is_fine)).into(),
+            development: (&self.library.development(room, base, adjustments, masks, is_fine)).into(),
             corners: corners(&adjustments.vignette, framing.width, framing.height),
             framing,
             grain: (amount > 0.0).then_some(GrainShape { size, roughness }),
@@ -376,10 +377,19 @@ mod tests {
             json!({ "adjustments": { "exposure": 1, "temperature": 10 } }),
             json!({ "adjustments": detail }),
             json!({ "adjustments": finish }),
+            json!({ "masks": [masked(&json!({ "gradient": { "from": [0, 0], "to": [0, 1] } }))] }),
+            json!({ "masks": [masked(&json!({ "strokes": [{ "radius": 0.1, "softness": 50, "points": [[0.5, 0.5]] }] }))] }),
             json!({ "raw": elea_protocol::RAW_PROCESS, "adjustments": { "exposure": -1, "process": 2 } }),
         ] {
             assert_eq!(lock_with(&further), None, "{further}");
         }
+    }
+
+    /// A mask of this shape.
+    fn masked(shape: &Value) -> Value {
+        let mut mask = json!({ "adjustments": { "exposure": -1 } });
+        mask.as_object_mut().expect("a mask").extend(shape.as_object().expect("a shape").clone());
+        mask
     }
 
     /// A mask of what the server found in the photo.
@@ -391,7 +401,6 @@ mod tests {
     fn what_this_app_cannot_draw_yet_stays_locked() {
         let light = json!({ "exposure": -1 });
         for further in [
-            json!({ "masks": [{ "gradient": { "from": [0, 0], "to": [0, 1] }, "adjustments": light }] }),
             json!({ "masks": [{ "subject": { "map": "0a".repeat(32) }, "adjustments": light }] }),
             json!({ "masks": [found("sky")] }),
             json!({ "masks": [found("person")] }),

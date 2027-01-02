@@ -25,6 +25,9 @@ constant float EDGE = 0.15;
 constant float TINTED = 0.6;
 constant float REPAID = 0.6;
 constant float HAZED = 0.3;
+constant float FADING = 0.2;
+constant float MAX_EXPOSURE = 5.0;
+constant uint MOST_MASKS = 8;
 
 // As `DevelopNumbers` in Swift.
 struct Numbers {
@@ -54,11 +57,32 @@ struct Numbers {
     uint relightSamples;
     // Of both of them.
     uint shapes;
+    uint masks;
     bool isWide;
     // Whether a darker exposure is one of that light.
     bool isLit;
     // Whether the photo shows up to its edges, and nothing beside it.
     bool isOpen;
+    bool hasCodes;
+    bool hasBrightness;
+    bool hasTints;
+};
+
+// As `DevelopMask` in Swift.
+struct Mask {
+    // What it adds to the amounts.
+    float4 more;
+    // What takes a tint and 1 to where the colours it is left in are within 1 of the middle.
+    float3 along;
+    float3 beside;
+    // The brightness it is left in.
+    float low;
+    float high;
+    // 1 for what is left in all but these, else 0.
+    float isRangeInverted;
+    float isTintInverted;
+    // As in `Numbers`.
+    uint relightSamples;
 };
 
 constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -160,6 +184,22 @@ static float3 lookedUp(float3 color, texture3d<float> table, uint samples, const
         + table.read(start + two).rgb * (parts.y - parts.z) + table.read(start + 1).rgb * parts.z;
 }
 
+// The light of the photo after what a table changes in that behind it.
+static float3 relit(float3 light, float3 code, texture3d<float> table, uint samples, constant float *shaper, uint shapes)
+{
+    return saturate((light + LEAST) * lookedUp(code, table, samples, shaper, shapes) - LEAST);
+}
+
+// How much the brightness and the tint of a place leave of a mask.
+static float left(constant Mask &mask, float bright, float2 tint)
+{
+    float within = smoothstep(0.0, 1.0, 1.0 + (bright - mask.low) / FADING)
+        * (1.0 - smoothstep(0.0, 1.0, (bright - mask.high) / FADING));
+    float2 off = float2(dot(mask.along, float3(tint, 1.0)), dot(mask.beside, float3(tint, 1.0)));
+    float near = 1.0 - smoothstep(0.0, 1.0, length(off) - 1.0);
+    return abs(mask.isRangeInverted - within) * abs(mask.isTintInverted - near);
+}
+
 static float3 cornered(float3 color, float2 place, constant Numbers &numbers)
 {
     float4 corners = numbers.corners;
@@ -220,37 +260,76 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
                                 texture2d<float> areas [[texture(3)]], texture2d<float> fine [[texture(4)]],
                                 texture2d<float> pattern [[texture(5)]], texture2d<float> closeUp [[texture(6)]],
                                 constant float *relightShaper [[buffer(2)]], texture3d<float> relight [[texture(7)]],
-                                texture2d<float> codes [[texture(8)]])
+                                texture2d<float> codes [[texture(8)]], constant Mask *masks [[buffer(3)]],
+                                // Those of the tables of all masks, and then those of what changes the light behind them.
+                                constant float *maskShapers [[buffer(4)]],
+                                texture2d<float> brightness [[texture(9)]], texture2d<float> reds [[texture(10)]],
+                                texture2d<float> yellows [[texture(11)]],
+                                array<texture2d<float>, MOST_MASKS> covers [[texture(12)]],
+                                array<texture3d<float>, MOST_MASKS> maskTables [[texture(20)]],
+                                array<texture3d<float>, MOST_MASKS> maskRelights [[texture(28)]])
 {
     float3 spot = float3(in.position.xy, 1.0);
     float2 place = (numbers.placing * spot).xy;
     float3 there = numbers.framing * spot;
     float2 at = there.xy / there.z;
     float3 pixel = photographed(at, photo, closeUp, numbers);
-    float3 detail = numbers.amounts.xyz;
-    bool hasDetail = any(detail != 0.0);
-    bool isRelit = numbers.relightSamples > 0;
-    if (hasDetail || numbers.evenLight > 0.0 || isRelit) {
-        float3 light = decode(pixel);
-        float own = log2(dot(light, numbers.luminance) + BLACK) - MIDDLE;
-        float stops = 0.0;
+    float3 light = decode(pixel);
+    float whole = dot(light, numbers.luminance);
+    float4 amounts = numbers.amounts;
+    float parts[MOST_MASKS];
+    if (numbers.masks > 0) {
+        float bright = 0.0;
+        if (numbers.hasBrightness) {
+            float2 cell = brightness.sample(smooth, at).xy;
+            bright = saturate(cell.x * sqrt(whole) + cell.y);
+        }
+        float2 tint = 0.0;
+        if (numbers.hasTints) {
+            float4 roots = float4(sqrt(light), 1.0);
+            tint = float2(dot(reds.sample(smooth, at), roots), dot(yellows.sample(smooth, at), roots));
+        }
+        for (uint index = 0; index < numbers.masks; index++) {
+            parts[index] = covers[index].sample(smooth, at).r * left(masks[index], bright, tint);
+            amounts += parts[index] * masks[index].more;
+        }
+        amounts = clamp(amounts, float4(-1.0, -1.0, -1.0, -MAX_EXPOSURE), float4(1.0, 1.0, 1.0, MAX_EXPOSURE));
+    }
+    bool hasDetail = any(amounts.xyz != 0.0);
+    bool changes = hasDetail || numbers.evenLight > 0.0;
+    float stops = 0.0;
+    if (changes) {
+        float own = log2(whole + BLACK) - MIDDLE;
         if (hasDetail) {
             float4 cell = areas.sample(smooth, at);
             float area = cell.x * own + cell.y;
-            stops += detailed(detail, own - area, fine.sample(smooth, at).rg, numbers.haze.a);
-            light = cleared(light, detail.z, area, cell, numbers);
+            stops += detailed(amounts.xyz, own - area, fine.sample(smooth, at).rg, numbers.haze.a);
+            light = cleared(light, amounts.z, area, cell, numbers);
         }
         if (numbers.evenLight > 0.0)
-            stops += evened(own, numbers.amounts.w, lightMap.sample(smooth, at).rgb, numbers.evenLight);
-        if (isRelit) {
-            // In whole steps, as the core has it: where little light was behind a place, half a one changes a lot.
-            float3 code = round(codes.sample(shrunk, at).rgb * 255.0) / 255.0;
-            float3 change = lookedUp(code, relight, numbers.relightSamples, relightShaper, numbers.shapes);
-            light = saturate((light + LEAST) * change - LEAST);
-        }
-        pixel = lit(light, stops, numbers.isLit ? max(numbers.amounts.w, 0.0) : numbers.amounts.w);
+            stops += evened(own, amounts.w, lightMap.sample(smooth, at).rgb, numbers.evenLight);
     }
-    float3 color = saturate(lookedUp(pixel, table, numbers.samples, shaper, numbers.shapes));
+    bool isRelit = numbers.relightSamples > 0;
+    // In whole steps, as the core has it: where little light was behind a place, half a one changes a lot.
+    float3 code = numbers.hasCodes ? round(codes.sample(shrunk, at).rgb * 255.0) / 255.0 : 0.0;
+    float3 own = isRelit ? relit(light, code, relight, numbers.relightSamples, relightShaper, numbers.shapes) : light;
+    float exposure = numbers.amounts.w;
+    float3 given = changes || isRelit ? lit(own, stops, numbers.isLit ? max(exposure, 0.0) : exposure) : pixel;
+    float3 plain = lookedUp(given, table, numbers.samples, shaper, numbers.shapes);
+    float3 color = plain;
+    for (uint index = 0; index < numbers.masks; index++) {
+        if (parts[index] <= 0.0)
+            continue;
+        constant float *its = maskShapers + index * (numbers.shapes + 1);
+        uint samples = masks[index].relightSamples;
+        float3 there = light;
+        if (samples > 0)
+            there = relit(light, code, maskRelights[index], samples, its + numbers.masks * (numbers.shapes + 1), numbers.shapes);
+        float together = exposure + masks[index].more.w;
+        given = changes || samples > 0 ? lit(there, stops, numbers.isLit ? max(together, 0.0) : together) : pixel;
+        color += parts[index] * (lookedUp(given, maskTables[index], numbers.samples, its, numbers.shapes) - plain);
+    }
+    color = saturate(color);
     // In whole steps, as the core hands it on. In the dark one step of Display P3 is many of sRGB.
     if (numbers.isWide)
         color = saturate(encode(saturate(numbers.toSrgb * decode(round(color * 255.0) / 255.0))));

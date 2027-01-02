@@ -9,6 +9,8 @@ actor Darkroom {
     /// The light that the codes of the photo are of.
     private var sensor: UInt32?
     private var photo: DevelopPhoto?
+    /// Of the masks there were last.
+    private var covers: [(cover: Cover, texture: FilledTexture)] = []
     private var grain: Grained?
     private var pixels: CloseUpPixels?
     private var closeUp: Refined?
@@ -47,18 +49,25 @@ actor Darkroom {
         // Nobody sees the picture below a close-up, and both take too long for a slider that moves.
         let isCovered = detail == .coarse && sight.map(covers) ?? false
         let development = drawing.development
-        let isOtherLight = development.relight != nil && negative?.sensor() != drawing.sensor
+        let isOtherLight = development.isRelit && negative?.sensor() != drawing.sensor
         var photo = try ready(anew: isOtherLight || drawing.needsNegative && !isCovered)
         if let negative {
             if development.evenLight > 0, photo.light == nil { photo.light = try developer.map(negative.light()) }
             if development.needsDetail, photo.areas == nil { try developer.tell(negative.detail(), to: &photo) }
-            if development.relight != nil, sensor != negative.sensor() {
+            if development.masks.contains(where: { $0.brightness != nil }), photo.brightness == nil {
+                photo.brightness = try developer.map(negative.brightness())
+            }
+            if development.masks.contains(where: { $0.tints != nil }), photo.reds == nil {
+                let tints = negative.tints()
+                (photo.reds, photo.yellows) = (try developer.map(tints[0]), try developer.map(tints[1]))
+            }
+            if development.isRelit, sensor != negative.sensor() {
                 photo.codes = if let codes = negative.codes() { try developer.picture(codes) } else { nil }
                 sensor = negative.sensor()
             }
         }
         self.photo = photo
-        var scene = DevelopScene(photo: photo, look: try developer.look(development), framing: drawing.framing)
+        var scene = DevelopScene(photo: photo, look: try look(development), framing: drawing.framing)
         scene.corners = drawing.corners
         scene.closeUp = try closeUp(of: sight, in: photo.space, drawing.refinement, isWhole: detail == .fine)
         if let shape = drawing.grain {
@@ -67,6 +76,21 @@ actor Darkroom {
             scene.grainAmount = drawing.grainAmount
         }
         return scene
+    }
+
+    private func look(_ development: Development) throws(DrawingProblem) -> DevelopLook {
+        // Those of an edit that is compared with the photo come back.
+        guard !development.masks.isEmpty else { return try developer.look(development, covers: []) }
+        var now: [(cover: Cover, texture: FilledTexture)] = []
+        for mask in development.masks {
+            if let known = covers.first(where: { $0.cover.isSame(other: mask.cover) }) {
+                now.append(known)
+            } else {
+                now.append((mask.cover, try developer.cover(mask.cover.cells())))
+            }
+        }
+        covers = now
+        return try developer.look(development, covers: now.map(\.texture))
     }
 
     /// Takes the photo from the editor anew with the next picture.
@@ -167,5 +191,10 @@ nonisolated extension DevelopScene {
 }
 
 nonisolated private extension Development {
-    var needsDetail: Bool { texture != 0 || clarity != 0 || dehaze != 0 }
+    /// Whether it changes the light behind the photo anywhere.
+    var isRelit: Bool { relight != nil || masks.contains { $0.relight != nil } }
+
+    var needsDetail: Bool {
+        texture != 0 || clarity != 0 || dehaze != 0 || masks.contains { $0.more[0..<3].contains { $0 != 0 } }
+    }
 }

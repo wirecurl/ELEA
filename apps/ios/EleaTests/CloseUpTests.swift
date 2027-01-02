@@ -147,19 +147,33 @@ struct CloseUpTests {
         #expect(gap.mean < 0.35 && gap.most <= 3, "\(gap)")
     }
 
-    @Test func `its pixels are drawn from the light of the sensor where the edit starts from that`() async throws {
-        let edit = SampleSettings(name: "warm", adjustments: #""temperature":60,"exposure":-1,"process":2"#, isLit: true).edit
+    /// What changes the light behind the photo, which the edit starts from.
+    nonisolated private static let lit = [
+        SampleSettings(name: "warm", adjustments: #""temperature":60,"exposure":-1,"process":2"#, isLit: true),
+        SampleSettings(
+            name: "masked",
+            adjustments: #""process":2"#,
+            isLit: true,
+            masks: [
+                #"{"circle":{"centre":[0.4,0.35],"radii":[0.3,0.25],"angle":0,"feather":70},"adjustments":{"temperature":60,"exposure":-1}}"#
+            ]
+        ),
+    ]
+
+    @Test(arguments: lit)
+    func `its pixels are drawn from the light of the sensor where the edit starts from that`(_ sample: SampleSettings) async throws {
         let codes = Picture.scene.halved
         editor.change {
-            $0.edit = edit
+            $0.edit = sample.edit
             $0.negative = Negative.of(picture: Picture.scene.halved, isWide: false).lit(codes: codes)
             $0.files = [.file(bytes: file)]
         }
         try await show()
-        try await settled { preview.scene?.closeUp != nil && preview.scene?.look.development.relight?.size == 65 }
-        let core = Negative.of(picture: .scene, isWide: false).lit(codes: codes).drawnAs(edit: edit)
+        try await settled { preview.scene?.closeUp != nil && preview.scene?.look.development.table.size == 65 }
+        #expect(preview.scene?.photo.codes != nil)
+        let core = Negative.of(picture: .scene, isWide: false).lit(codes: codes).drawnAs(edit: sample.edit)
         let gap = try Gap(between: seen(drawn), and: core.part(PixelArea(left: 100, top: 60, right: 460, bottom: 420)))
-        #expect(gap.mean < 0.35 && gap.most <= 3, "\(gap)")
+        #expect(gap.mean < 0.35 && gap.most <= 3, "\(sample.name): \(gap)")
     }
 
     @Test func `while all of it shows the file is left alone`() async throws {

@@ -19,9 +19,25 @@ nonisolated struct DevelopNumbers {
     var samples: UInt32 = 0
     var relightSamples: UInt32 = 0
     var shapes: UInt32 = 0
+    var masks: UInt32 = 0
     var isWide = false
     var isLit = false
     var isOpen = false
+    var hasCodes = false
+    var hasBrightness = false
+    var hasTints = false
+}
+
+/// As `Mask` in Develop.metal, field by field.
+nonisolated struct DevelopMask {
+    var more = SIMD4<Float>()
+    var along = SIMD3<Float>()
+    var beside = SIMD3<Float>()
+    var low: Float = 0
+    var high: Float = 1
+    var isRangeInverted: Float = 0
+    var isTintInverted: Float = 0
+    var relightSamples: UInt32 = 0
 }
 
 /// What the numbers of a photo mean.

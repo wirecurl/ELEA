@@ -3296,13 +3296,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses Foto hat eine Bearbeitung, die diese App noch nicht zeichnen kann, zum Beispiel Masken oder Retusche. Bearbeiten kannst du es in der Web-App."
+            "value" : "Dieses Foto hat eine Bearbeitung, die diese App noch nicht zeichnen kann, zum Beispiel ein ausgewähltes Motiv oder Retusche. Bearbeiten kannst du es in der Web-App."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This photo has an edit that this app can’t draw yet, such as masks or retouching. You can edit it in the web app."
+            "value" : "This photo has an edit that this app can’t draw yet, such as a selected subject or retouching. You can edit it in the web app."
           }
         }
       }

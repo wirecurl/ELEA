@@ -15,12 +15,15 @@ nonisolated struct SampleSettings: CustomTestStringConvertible, Sendable {
     var needsPlaces = false
     /// Whether it starts from the light behind the photo.
     var isLit = false
+    /// As JSON, one after the other.
+    var masks: [String] = []
     var table: String?
 
     var testDescription: String { name }
 
     var edit: SampleEdit {
-        SampleEdit(settings: "{\(geometry),\(isLit ? "\"raw\":1," : "")\"adjustments\":{\(adjustments)}}", table: table)
+        let light = (isLit ? #""raw":1,"# : "") + (masks.isEmpty ? "" : #""masks":[\#(masks.joined(separator: ","))],"#)
+        return SampleEdit(settings: "{\(geometry),\(light)\"adjustments\":{\(adjustments)}}", table: table)
     }
 
     static let looks = [
@@ -64,6 +67,55 @@ nonisolated struct SampleSettings: CustomTestStringConvertible, Sendable {
             adjustments: #""exposure":-1,"process":2,"temperature":20,"evenLight":40,"clarity":30,"dehaze":25"#,
             needsPlaces: true,
             isLit: true
+        ),
+    ]
+
+    private static let circle = #""circle":{"centre":[0.35,0.4],"radii":[0.3,0.2],"angle":20,"feather":60}"#
+    private static let gradient = #""gradient":{"from":[0.2,0.1],"to":[0.7,0.6]}"#
+    private static let stroke = #""strokes":[{"radius":0.08,"softness":40,"points":[[0.2,0.6],[0.5,0.3],[0.9,0.5]]}]"#
+
+    static let masked = [
+        Self(name: "circle", adjustments: #""contrast":20"#, masks: [#"{\#(circle),"adjustments":{"exposure":-1.5,"saturation":-40}}"#]),
+        Self(
+            name: "painted and inverted",
+            adjustments: "",
+            masks: [#"{\#(stroke),"inverted":true,"adjustments":{"exposure":1,"temperature":30}}"#]
+        ),
+        Self(
+            name: "shapes",
+            adjustments: #""exposure":0.3"#,
+            masks: [#"{\#(gradient),"parts":[{\#(circle),"subtracts":true},{\#(stroke)}],"adjustments":{"shadows":60,"tint":-30}}"#]
+        ),
+        Self(
+            name: "brightness",
+            adjustments: "",
+            masks: [
+                #"{\#(gradient),"brightness":{"low":40,"high":70},"adjustments":{"exposure":-2}}"#,
+                #"{\#(circle),"brightness":{"low":20,"high":60,"inverted":true},"adjustments":{"exposure":1}}"#,
+            ]
+        ),
+        Self(
+            name: "colours",
+            adjustments: #""vibrance":30"#,
+            masks: [
+                #"{\#(gradient),"color":{"red":-4,"yellow":-8,"tolerance":40},"adjustments":{"saturation":-100}}"#,
+                #"{\#(circle),"color":{"red":8,"yellow":6,"tolerance":60,"inverted":true},"adjustments":{"exposure":-1}}"#,
+            ]
+        ),
+        Self(
+            name: "detail",
+            adjustments: #""clarity":30,"evenLight":40,"exposure":0.5"#,
+            masks: [
+                #"{\#(circle),"adjustments":{"clarity":60,"texture":50,"exposure":-1}}"#,
+                #"{\#(gradient),"adjustments":{"dehaze":60,"texture":-80}}"#,
+            ]
+        ),
+        Self(
+            name: "as many as there may be",
+            adjustments: #""look":{"name":"golden","strength":80}"#,
+            masks: (0..<8).map {
+                #"{"circle":{"centre":[\#(0.1 * Double($0) + 0.1),0.4],"radii":[0.15,0.3],"angle":0,"feather":80},"adjustments":{"exposure":\#($0 % 2 == 0 ? 1 : -1)}}"#
+            }
         ),
     ]
 

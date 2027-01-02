@@ -22,6 +22,23 @@ nonisolated struct DevelopTests {
         }
     }
 
+    @Test(arguments: SampleSettings.masked)
+    func `draws masks as the core does`(_ sample: SampleSettings) async throws {
+        for (isWide, isLit) in [(false, false), (true, false), (false, true)] {
+            var sample = sample
+            sample.isLit = isLit
+            let photo = Negative.of(picture: .scene, isWide: isWide)
+            let negative = isLit ? photo.lit(codes: .scene) : photo
+            let drawn = try await developer.picture(of: sample.scene(of: negative, by: developer))
+            let core = negative.drawnAs(edit: sample.edit)
+            let gap = try Gap(between: drawn, and: core)
+            let isClose = gap.most <= 3 || isWide && gap.beyond < 0.0001
+            #expect(gap.mean < 0.35 && isClose, "\(sample.name)\(isWide ? " wide" : "")\(isLit ? " lit" : ""): \(gap)")
+            sample.masks = []
+            #expect(try Gap(between: negative.drawnAs(edit: sample.edit), and: core).mean > 1, "\(sample.name) does something")
+        }
+    }
+
     @Test(arguments: SampleSettings.lit)
     func `draws from the light behind a photo as the core does`(_ sample: SampleSettings) async throws {
         for isWide in [false, true] {

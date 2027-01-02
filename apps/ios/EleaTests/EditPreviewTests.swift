@@ -105,6 +105,29 @@ struct EditPreviewTests {
     }
 
     @Test
+    func takesOnlyTheMasksAnewThatAreElsewhere() async throws {
+        func edit(_ exposure: Double, _ across: Double) -> SampleEdit {
+            let place = #""radii":[0.2,0.2],"angle":0,"feather":50},"adjustments":{"exposure":1}}"#
+            let masks = [0.2, across].map { #"{"circle":{"centre":[\#($0),0.4],"# + place }
+            return SampleSettings(name: "masked", adjustments: #""exposure":\#(exposure)"#, masks: masks).edit
+        }
+        var covers: [ObjectIdentifier?] { (preview.scene?.look.layers ?? []).map { $0.cover.map { ObjectIdentifier($0.texture) } } }
+        editor.change { $0.edit = edit(0, 0.6) }
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { covers.count == 2 }
+        let first = covers
+        editor.change { $0.edit = edit(1, 0.7) }
+        preview.changed()
+        try await settled { preview.scene?.look.development.exposure == 1 }
+        #expect(covers[0] == first[0] && covers[1] != first[1])
+        preview.isPlain = true
+        try await settled { covers.isEmpty }
+        preview.isPlain = false
+        try await settled { covers.count == 2 }
+        #expect(covers[0] == first[0], "they are kept for that")
+    }
+
+    @Test
     func takesThePhotoAnewWhenTheEditAsksForAnother() async throws {
         preview.stage = PixelSize(width: 360, height: 360)
         try await settled { editor.now.drawn == [.coarse, .fine] }

@@ -5,6 +5,7 @@ use elea_library::{Darkroom, Development as Developed, GrainPattern, Lut, Projec
 use elea_protocol::{Grain, PhotoEdit, Vignette};
 use half::f16;
 
+use super::masks::{Layer, layers};
 use crate::Picture;
 
 /// A photo without the light and colour of its edit, and what the graphics chip has to know of it to draw them.
@@ -62,6 +63,8 @@ pub struct Development {
     pub dehaze: f32,
     /// In stops.
     pub exposure: f32,
+    /// Their order does not matter.
+    pub masks: Vec<Layer>,
 }
 
 /// What an edit shows of a photo.
@@ -122,6 +125,20 @@ impl Negative {
         texels(map.size(), map.cells().iter().map(|[slope, offset, open]| [*slope, *offset, *open, 1.0]))
     }
 
+    /// How bright what is, for the masks that are left in some brightness.
+    pub fn brightness(&self) -> Texels {
+        let map = self.room.brightness();
+        texels(map.size(), map.cells().iter().map(|[slope, offset]| [*slope, *offset, 0.0, 1.0]))
+    }
+
+    /// How red what is and how yellow, for those that are left in some colours.
+    pub fn tints(&self) -> Vec<Texels> {
+        let map = self.room.tints();
+        let (width, height) = map.size();
+        let texels: Vec<_> = map.texels().collect();
+        texels.chunks(width * height).map(|cells| self::texels((width, height), cells.iter().copied())).collect()
+    }
+
     /// The same for its detail.
     pub fn detail(&self) -> Detail {
         let map = self.room.detail();
@@ -149,7 +166,7 @@ fn halves(cells: impl Iterator<Item = [f32; 4]>) -> Vec<u8> {
     cells.flatten().flat_map(|value| f16::from_f32(value).to_ne_bytes()).collect()
 }
 
-fn count(cells: usize) -> u32 {
+pub(super) fn count(cells: usize) -> u32 {
     u32::try_from(cells).unwrap_or(u32::MAX)
 }
 
@@ -178,6 +195,7 @@ impl From<&Developed> for Development {
             clarity,
             dehaze,
             exposure: developed.exposure() as f32,
+            masks: layers(developed),
         }
     }
 }
@@ -285,7 +303,12 @@ mod comparison {
                 draw::lut(adjustments, look, space, size).map(Arc::new)
             };
             let base = self.settings.as_ref().map(Settings::base).unwrap_or_default();
-            Developed::new(&self.edit.adjustments, negative.room.lighting(base, size), table)
+            let masks = self.settings.as_ref().map(Settings::masks).unwrap_or_default();
+            Developed::new(&self.edit.adjustments, negative.room.lighting(base, size), table).masked(
+                &masks,
+                &negative.room,
+                table,
+            )
         }
     }
 

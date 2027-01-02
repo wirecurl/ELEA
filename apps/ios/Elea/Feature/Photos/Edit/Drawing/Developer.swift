@@ -67,13 +67,23 @@ nonisolated final class Developer: Sendable {
                 if let start = shaper.baseAddress { encoder.setFragmentBytes(start, length: shaper.count, index: index) }
             }
         }
+        let layers = scene.look.layers
+        var masks = scene.masks
+        // There has to be something, also where nobody looks at it.
+        if masks.isEmpty { masks.append(DevelopMask()) }
+        encoder.setFragmentBytes(&masks, length: MemoryLayout<DevelopMask>.stride * masks.count, index: 3)
+        encoder.setFragmentBuffer(scene.look.shapers.buffer, offset: 0, index: 4)
         encoder.setFragmentTextures(
             [
                 scene.photo.picture, scene.look.table, scene.photo.light, scene.photo.areas, scene.photo.fine, scene.grain,
-                scene.closeUp?.picture, scene.look.relight, scene.photo.codes,
+                scene.closeUp?.picture, scene.look.relight, scene.photo.codes, scene.photo.brightness, scene.photo.reds,
+                scene.photo.yellows,
             ].map { $0?.texture },
-            range: 0..<9
+            range: 0..<12
         )
+        for (start, textures) in [(12, layers.map(\.cover)), (20, layers.map(\.table)), (28, layers.map(\.relight))] {
+            encoder.setFragmentTextures(textures.map { $0?.texture }, range: start..<(start + textures.count))
+        }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 }
@@ -90,6 +100,13 @@ nonisolated struct FilledTexture: @unchecked Sendable {
     init(_ texture: any MTLTexture) { self.texture = texture }
 }
 
+/// The same for a buffer.
+nonisolated struct FilledBuffer: @unchecked Sendable {
+    let buffer: any MTLBuffer
+
+    init(_ buffer: any MTLBuffer) { self.buffer = buffer }
+}
+
 /// A photo without its edit, where the graphics chip finds it.
 nonisolated struct DevelopPhoto: Sendable {
     let picture: FilledTexture
@@ -101,6 +118,10 @@ nonisolated struct DevelopPhoto: Sendable {
     var haze = SIMD4<Float>()
     /// The light on the sensor behind the photo, in codes.
     var codes: FilledTexture?
+    /// For the ranges of masks.
+    var brightness: FilledTexture?
+    var reds: FilledTexture?
+    var yellows: FilledTexture?
 }
 
 /// A part of a photo in more pixels than its picture has.
@@ -118,6 +139,17 @@ nonisolated struct DevelopLook: Sendable {
     /// What changes the light behind the photo.
     let relight: FilledTexture?
     let development: Development
+    /// The masks of that, one by one.
+    let layers: [DevelopLayer]
+    /// The shapers of their tables, and then those of what changes the light behind them.
+    let shapers: FilledBuffer
+}
+
+/// A mask.
+nonisolated struct DevelopLayer: Sendable {
+    let cover: FilledTexture?
+    let table: FilledTexture?
+    let relight: FilledTexture?
 }
 
 /// All there is to draw of an edit.
@@ -160,7 +192,28 @@ nonisolated struct DevelopScene: Sendable {
         numbers.relightSamples = photo.codes == nil ? 0 : development.relight?.size ?? 0
         numbers.shapes = UInt32(development.table.shaper.count / MemoryLayout<Float>.stride - 1)
         numbers.isLit = development.isLit
+        numbers.hasCodes = photo.codes != nil
+        numbers.masks = UInt32(development.masks.count)
+        numbers.hasBrightness = photo.brightness != nil
+        numbers.hasTints = photo.reds != nil
         return numbers
+    }
+
+    var masks: [DevelopMask] {
+        look.development.masks.map { layer in
+            var mask = DevelopMask()
+            mask.more = SIMD4(layer.more)
+            if let brightness = layer.brightness {
+                (mask.low, mask.high) = (brightness.low, brightness.high)
+                mask.isRangeInverted = brightness.isInverted ? 1 : 0
+            }
+            if let tints = layer.tints {
+                (mask.along, mask.beside) = (SIMD3(tints.rows[0..<3]), SIMD3(tints.rows[3..<6]))
+                mask.isTintInverted = tints.isInverted ? 1 : 0
+            }
+            mask.relightSamples = photo.codes == nil ? 0 : layer.relight?.size ?? 0
+            return mask
+        }
     }
 }
 
@@ -218,9 +271,37 @@ nonisolated extension Developer {
         return FilledTexture(texture)
     }
 
-    func look(_ development: Development) throws(DrawingProblem) -> DevelopLook {
-        let relight: FilledTexture? = if let table = development.relight { try samples(of: table) } else { nil }
-        return DevelopLook(table: try samples(of: development.table), relight: relight, development: development)
+    /// How much of a mask is where.
+    func cover(_ cells: Cells) throws(DrawingProblem) -> FilledTexture {
+        let texture = try texture(.r8Unorm, Int(cells.width), Int(cells.height))
+        texture.fill(with: cells.bytes, rowBytes: Int(cells.width))
+        return FilledTexture(texture)
+    }
+
+    /// With the covers of its masks.
+    func look(_ development: Development, covers: [FilledTexture]) throws(DrawingProblem) -> DevelopLook {
+        var layers: [DevelopLayer] = []
+        for (mask, cover) in zip(development.masks, covers) {
+            layers.append(DevelopLayer(cover: cover, table: try samples(of: mask.table), relight: try mask.relight.map(samples)))
+        }
+        let length = development.table.shaper.count
+        let none = Data(count: length)
+        let shapers = (development.masks.map(\.table.shaper) + development.masks.map { $0.relight?.shaper ?? none }).reduce(Data(), +)
+        return DevelopLook(
+            table: try samples(of: development.table),
+            relight: try development.relight.map(samples),
+            development: development,
+            layers: layers,
+            shapers: try buffer(shapers.isEmpty ? none : shapers)
+        )
+    }
+
+    private func buffer(_ bytes: Data) throws(DrawingProblem) -> FilledBuffer {
+        let made = bytes.withUnsafeBytes { bytes in
+            bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
+        }
+        guard let made else { throw .noChip }
+        return FilledBuffer(made)
     }
 
     private func samples(of table: Table) throws(DrawingProblem) -> FilledTexture {
