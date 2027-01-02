@@ -420,8 +420,7 @@ private fun ColumnScope.OfShape(
             Entry(stringResource(it.label), it.icon, isOn = shape.joining == it) { onClose { tool.join(it) } }
         }
     }
-    val isInverted = tool.alone?.inverted == true && !shape.kind.isAround
-    Entry(stringResource(R.string.edit_shape_invert), R.drawable.lucide_contrast, isOn = isInverted) {
+    Entry(stringResource(R.string.edit_shape_invert), R.drawable.lucide_contrast, isOn = shape.isAround) {
         onClose(tool::invertShape)
     }
     if (shape.joining != null) {
