@@ -159,6 +159,20 @@
     <string name="edit_persons_busy">Es warten schon zu viele Fotos auf ihre Personen. Versuche es gleich noch einmal.</string>
     <string name="edit_persons_no_memory">Der Server hat gerade zu wenig freien Arbeitsspeicher, um Personen zu finden. Versuche es später noch einmal.</string>
     <string name="edit_persons_failed">Die Personen im Foto konnten nicht gesucht werden. Versuche es noch einmal.</string>
+    <string name="edit_persons_choose">Wähle eine Person, hier oder auf dem Foto.</string>
+    <string name="edit_persons_leave">Wähle die Person, die ausgenommen wird, hier oder auf dem Foto.</string>
+    <string name="edit_persons_tap">Auf eine Person tippen</string>
+    <string name="edit_persons_name">Person %1$s, %2$s</string>
+    <string name="edit_persons_left">links</string>
+    <string name="edit_persons_middle">Mitte</string>
+    <string name="edit_persons_right">rechts</string>
+    <string name="edit_persons_limit">Alle Masken eines Fotos zusammen können höchstens zwei verschiedene Auswahlen enthalten: Motiv, Himmel oder Personen.</string>
+    <string name="edit_persons_full">Die Masken dieses Fotos enthalten schon zwei verschiedene Auswahlen. Wählbar ist nur, wer schon eine Maske hat.</string>
+    <string name="edit_persons_stop">Niemanden wählen</string>
+    <plurals name="edit_persons_list">
+        <item quantity="one">%1$s Person im Foto</item>
+        <item quantity="other">%1$s Personen im Foto</item>
+    </plurals>
     <string name="edit_brush">Pinsel</string>
     <string name="edit_brush_about">Male über den Teil des Fotos, der sich ändern soll.</string>
     <string name="edit_brush_paint">Malen</string>

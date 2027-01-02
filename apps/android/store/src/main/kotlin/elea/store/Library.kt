@@ -210,6 +210,7 @@ public class Library private constructor(
         ServerLevel(api, directory.resolve("finding")) {
             when {
                 !it.subjects -> 0
+                it.persons -> FINDS_PERSONS
                 it.sky -> FINDS_SKY
                 else -> FINDS_SUBJECTS
             }

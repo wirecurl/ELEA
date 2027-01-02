@@ -208,6 +208,17 @@ public data class Subject(
     val kind: SubjectKind = SubjectKind.SUBJECT,
 )
 
+/** Somebody in a photo, with the frame around them as parts of the photo as its file is. Nothing says who it is. */
+@Serializable
+public data class PhotoPerson(
+    /** As that of a [Subject]. */
+    val map: String,
+    val left: Double,
+    val top: Double,
+    val width: Double,
+    val height: Double,
+)
+
 @Serializable
 public data class BrushStroke(
     val radius: Double,

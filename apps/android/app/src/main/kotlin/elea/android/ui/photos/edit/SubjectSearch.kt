@@ -22,9 +22,11 @@ import elea.core.MaskKind
 import elea.core.Subject
 import elea.core.SubjectKind
 import elea.core.subjectOf
+import elea.store.FINDS_PERSONS
 import elea.store.FINDS_SKY
 import elea.store.FINDS_SUBJECTS
 import elea.store.Library
+import elea.store.PERSONS_SINCE
 import elea.store.SKY_SINCE
 import elea.store.SUBJECTS_SINCE
 import kotlinx.coroutines.CoroutineScope
@@ -102,13 +104,15 @@ internal enum class SubjectProblem(
 }
 
 /**
- * Has the server find the subject of one photo or its sky, for a mask or for a further shape of the chosen one. It
- * outlasts a rotation, but not the editor. What comes back too late for what it was for is dropped.
+ * Has the server find the subject of one photo, its sky or its persons, one of whom the user then chooses, for a mask
+ * or for a further shape of the chosen one. It outlasts a rotation, but not the editor. What comes back too late for
+ * what it was for is dropped.
  */
 @Stable
 internal class SubjectSearch(
     /** Names the map of what is of this kind; null when the photo has no clear one. */
     private val find: suspend (SubjectKind) -> String?,
+    private val findPersons: suspend () -> List<FoundPerson>,
     /** Hears that the server does not find what it was said to. */
     private val onGone: suspend () -> Unit,
     private val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
@@ -137,16 +141,34 @@ internal class SubjectSearch(
         ) : Notice
     }
 
-    private data class Found(
+    /** The persons of the photo, one of whom is to be chosen for what is [wanted]. */
+    class Choice(
         val wanted: Wanted,
-        val subject: Subject,
+        val persons: List<FoundPerson>,
     )
+
+    private sealed interface Found {
+        val wanted: Wanted
+    }
+
+    private class FoundOne(
+        override val wanted: Wanted,
+        val subject: Subject,
+    ) : Found
+
+    private class FoundPersons(
+        override val wanted: Wanted,
+        val persons: List<FoundPerson>,
+    ) : Found
 
     private var wanted: Wanted? by mutableStateOf(null)
     private var found: Found? by mutableStateOf(null)
     private var asking: Job? = null
 
     var notice: Notice? by mutableStateOf(null)
+        private set
+
+    var choice: Choice? by mutableStateOf(null)
         private set
 
     /** What was added last, for those who do not see it. */
@@ -157,8 +179,14 @@ internal class SubjectSearch(
     val searching: SubjectKind? get() = wanted?.finds
     val isSearching: Boolean get() = wanted != null
 
-    /** Whether it is for a mask that is there already, which looks different without it. */
-    val isAwaited: Boolean get() = wanted?.joining != null
+    /** Whether the last step of the user is to be taken back by giving up. */
+    val isOpen: Boolean get() = isSearching || choice != null
+
+    /**
+     * Whether it is for a mask that is there already, which looks different without it. Of which person that is to be
+     * nobody said yet.
+     */
+    val isAwaited: Boolean get() = wanted?.let { it.joining != null && it.finds != SubjectKind.PERSON } == true
 
     private var isSeen = true
 
@@ -190,16 +218,25 @@ internal class SubjectSearch(
     ) {
         drop()
         val known = tool.subjectOf(wanted.finds, wanted.joining != null)
-        if (known != null) return end(tool, Found(wanted, known))
+        if (known != null) return end(tool, wanted, known)
         this.wanted = wanted
         asking =
             work.launch {
                 try {
-                    val map = ask(wanted.finds)
-                    if (map == null) {
-                        fail(wanted, SubjectProblem.NONE)
+                    if (wanted.finds == SubjectKind.PERSON) {
+                        val persons = ask(findPersons)
+                        when (persons.size) {
+                            0 -> fail(wanted, SubjectProblem.NONE)
+                            1 -> fail(wanted, SubjectProblem.ALONE)
+                            else -> found = FoundPersons(wanted, persons)
+                        }
                     } else {
-                        found = Found(wanted, Subject(map, wanted.finds))
+                        val map = ask { find(wanted.finds) }
+                        if (map == null) {
+                            fail(wanted, SubjectProblem.NONE)
+                        } else {
+                            found = FoundOne(wanted, Subject(map, wanted.finds))
+                        }
                     }
                 } catch (e: ApiException) {
                     val problem = SubjectProblem.of(e)
@@ -211,13 +248,13 @@ internal class SubjectSearch(
 
     /**
      * Asks again when the connection broke while nobody saw the app, for which Android cuts it off, and at most once for
-     * each time that the user comes back. The server takes up where it is.
+     * each time that the user comes back. The server does not begin anew what it is at.
      */
-    private suspend fun ask(kind: SubjectKind): String? {
+    private suspend fun <T> ask(find: suspend () -> T): T {
         while (true) {
             val before = returns.value
             try {
-                return find(kind)
+                return find()
             } catch (e: ApiException.Unreachable) {
                 if (isSeen && returns.value == before) throw e
                 returns.first { it > before }
@@ -259,7 +296,25 @@ internal class SubjectSearch(
         hush()
         asking?.cancel()
         found = null
-        return (wanted != null).also { wanted = null }
+        return isOpen.also {
+            wanted = null
+            choice = null
+        }
+    }
+
+    /** Gives up who is looked for or to be chosen, which only the masks show. */
+    fun dropPersons() {
+        if (searching == SubjectKind.PERSON || choice != null) drop()
+    }
+
+    /** Goes on with one of those to choose from. */
+    fun choose(
+        tool: MaskTool,
+        person: FoundPerson,
+    ) {
+        val choice = choice ?: return
+        this.choice = null
+        end(tool, choice.wanted, person.subject)
     }
 
     /** Hands what is found to [tool] as soon as nothing [isHeld], until it is cancelled. */
@@ -274,8 +329,10 @@ internal class SubjectSearch(
 
     /** Drops what is for a mask that is no longer the chosen one of [tool], until it is cancelled. */
     suspend fun watch(tool: MaskTool) =
-        snapshotFlow { (wanted ?: (notice as? Notice.Problem)?.wanted)?.let { isLost(it, tool) } == true }
-            .collectLatest { if (it) drop() }
+        snapshotFlow {
+            val last = wanted ?: choice?.wanted ?: (notice as? Notice.Problem)?.wanted
+            last != null && isLost(last, tool)
+        }.collectLatest { if (it) drop() }
 
     private fun isLost(
         wanted: Wanted,
@@ -286,12 +343,28 @@ internal class SubjectSearch(
         tool: MaskTool,
         found: Found,
     ) {
-        val (kind, finds, joining) = found.wanted
         this.found = null
         wanted = null
-        // Another one may have come of an undo or a version meanwhile.
-        val subject = tool.subjectOf(finds, joining != null) ?: found.subject
-        val full = tool.addSubject(subject, kind.isAround, joining)
+        when (found) {
+            is FoundPersons -> {
+                choice = Choice(found.wanted, found.persons)
+            }
+
+            // Another one may have come of an undo or a version meanwhile.
+            is FoundOne -> {
+                val (finds, joins) = found.wanted.run { finds to (joining != null) }
+                end(tool, found.wanted, tool.subjectOf(finds, joins) ?: found.subject)
+            }
+        }
+    }
+
+    private fun end(
+        tool: MaskTool,
+        wanted: Wanted,
+        subject: Subject,
+    ) {
+        val kind = wanted.kind
+        val full = tool.addSubject(subject, kind.isAround, wanted.joining)
         if (full == null) {
             added = kind
         } else {
@@ -323,8 +396,8 @@ internal class SubjectOffer(
 
 /**
  * What there is to offer with a server that draws and finds so much, in a photo whose [masks] may be of something
- * already. What is missing is told an [admin][isAdmin] only, and of the sky not while the server finds nothing at all,
- * as one switch turns on both.
+ * already. What is missing is told an [admin][isAdmin] only, and of the sky and of persons not while the server finds
+ * nothing at all, as one switch turns on all of it.
  */
 internal fun offeredBy(
     editing: Int,
@@ -345,6 +418,9 @@ internal fun offeredBy(
         if (editing >= SKY_SINCE) {
             offer(SubjectKind.SKY, finding >= FINDS_SKY, isAdmin && finding >= FINDS_SUBJECTS)
         }
+        if (editing >= PERSONS_SINCE) {
+            offer(SubjectKind.PERSON, finding >= FINDS_PERSONS, isAdmin && finding >= FINDS_SUBJECTS)
+        }
     }
 
 /** For the photo with this [key], whose masks in [state] the [tool] changes. */
@@ -361,6 +437,7 @@ internal fun rememberSubjectSearch(
             SubjectSearch(
                 // The map comes first: a mask without it could not be drawn.
                 find = { kind -> library.subjectMaps.find(key, kind)?.also { library.subjectMaps.map(key, it) } },
+                findPersons = { personsOf(library, key) },
                 onGone = { unlessRefused { library.serverFinding.refresh() } },
             )
         }

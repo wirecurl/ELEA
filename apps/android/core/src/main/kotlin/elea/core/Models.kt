@@ -23,6 +23,8 @@ public data class ServerInfo(
     val subjects: Boolean = false,
     /** Whether it finds their sky as well, for which it needs further models. */
     val sky: Boolean = false,
+    /** Whether it tells the persons in them apart, for which it needs one of those. */
+    val persons: Boolean = false,
 )
 
 /** The signed-in user: `GET api/me`. */

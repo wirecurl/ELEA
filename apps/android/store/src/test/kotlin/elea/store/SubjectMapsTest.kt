@@ -5,6 +5,7 @@ import elea.core.ApiException
 import elea.core.Area
 import elea.core.Mask
 import elea.core.PhotoEdit
+import elea.core.PhotoPerson
 import elea.core.Subject
 import elea.core.SubjectKind
 import kotlinx.coroutines.delay
@@ -158,6 +159,24 @@ class SubjectMapsTest {
                 assertEquals(name, library.subjectMaps.find(library.key(), kind))
             }
             assertEquals(listOf("POST $path", "POST $path?kind=sky"), asked)
+        }
+
+    @Test
+    fun `persons are asked for all at once and come as the server orders them`() =
+        test { library ->
+            val asks = "POST /api/assets/${id(1)}/persons"
+            val frame = """"left":0.5,"top":0.25,"width":0.25,"height":0.75"""
+            answers[asks] = 200 to """{"persons":[{"map":"$name",$frame},{"map":"${"0a".repeat(32)}",$frame}]}"""
+            val (first, second) = library.subjectMaps.findPersons(library.key())
+            assertEquals(PhotoPerson(name, 0.5, 0.25, 0.25, 0.75), first)
+            assertEquals("0a".repeat(32), second.map)
+            answers[asks] = 200 to """{"persons":[]}"""
+            assertEquals(emptyList<PhotoPerson>(), library.subjectMaps.findPersons(library.key()))
+            answers[asks] = 409 to """{"error":"subjects_disabled","message":""}"""
+            assertThrows(ApiException.Refused::class.java) {
+                runBlocking { library.subjectMaps.findPersons(library.key()) }
+            }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.subjectMaps.findPersons(4711) } }
         }
 
     @Test
@@ -318,6 +337,11 @@ class SubjectMapsTest {
             library.serverFinding.refresh()
         }
         test { assertEquals(FINDS_SKY, it.serverFinding.level.value) }
+        says(""","subjects":true,"sky":true,"persons":true""")
+        test { library ->
+            library.serverFinding.refresh()
+            assertEquals(FINDS_PERSONS, library.serverFinding.level.value)
+        }
         says("")
         test { library ->
             library.serverFinding.refresh()

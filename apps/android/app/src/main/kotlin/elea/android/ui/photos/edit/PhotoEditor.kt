@@ -47,6 +47,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -188,6 +189,7 @@ internal fun PhotoEditor(
                 val isHeld = { state.isMoving || masks.isSizing || spots.isSizing }
                 val search = rememberSubjectSearch(library, asset.key, state, masks) { state.isTouched || isHeld() }
                 val offered = offeredBy(editing, finding, state.masks, LocalIsAdmin.current)
+                val choice by remember(search, masks, state) { derivedStateOf { choiceOf(search, masks, state) } }
                 val desk =
                     Desk(
                         EditorTab.entries.filter { editing >= it.since },
@@ -196,6 +198,7 @@ internal fun PhotoEditor(
                         editing >= MASK_COLOURS_SINCE,
                         editing >= MASK_SHAPES_SINCE,
                         SubjectOffer(search, offered).takeIf { offered.isNotEmpty() },
+                        choice,
                         photo,
                         state,
                         masks,
@@ -381,6 +384,8 @@ internal class Desk(
     val shapes: Boolean,
     /** Null where there is nothing to say of it. */
     val subjects: SubjectOffer?,
+    /** Null while none of the persons in the photo is to be chosen. */
+    val choice: PersonChoice?,
     val photo: Source.Ready,
     val state: EditorState,
     val masks: MaskTool,
@@ -477,8 +482,13 @@ private fun Editor(
     var chosen by rememberSaveable { mutableStateOf(emptyMap<EditorTab, Enum<*>>()) }
     val offered = desk.offered(tab, chosen[tab])
     SideEffect { desk.magnifier.setting = if (showsHistory) null else offered?.chosen as? Setting }
+    val showsMasks = tab == EditorTab.MASKS && !showsHistory
+    // Undoing elsewhere is for what shows there.
+    LaunchedEffect(showsMasks, desk.subjects?.search) { if (!showsMasks) desk.subjects?.search?.dropPersons() }
+    val choice = desk.choice?.takeIf { showsMasks }
     val (white, ranges, tint) = Triple(desk.white, desk.ranges, desk.tint)
-    LaunchedEffect(white, ranges, tint, showsHistory, tab, offered?.chosen, desk.masks.index, desk.masks.paints) {
+    val picked = listOf(offered?.chosen, desk.masks.index, desk.masks.paints, choice != null)
+    LaunchedEffect(white, ranges, tint, showsHistory, tab, picked) {
         white.turn(false)
         ranges.turn(false)
         tint.turn(false)
@@ -490,13 +500,14 @@ private fun Editor(
     BackHandler(white.isOn) { white.turn(false) }
     BackHandler(ranges.isOn) { ranges.turn(false) }
     BackHandler(tint.isOn) { tint.turn(false) }
+    BackHandler(choice != null) { choice?.onStop?.invoke() }
     val sign =
-        if (ranges.isOn) {
-            ranges.told()
-        } else {
-            white.told(R.string.edit_white_about) ?: tint.told(R.string.edit_mask_tint_about)
+        when {
+            choice != null -> stringResource(R.string.edit_persons_tap)
+            ranges.isOn -> ranges.told()
+            else -> white.told(R.string.edit_white_about) ?: tint.told(R.string.edit_mask_tint_about)
         }
-    val dial = if (showsHistory) null else dialOn(tab, offered, desk)
+    val dial = if (showsHistory || choice != null) null else dialOn(tab, offered, desk)
     var turns by remember { mutableStateOf(false) }
     // What the finger looks at is the photo.
     val controls = Modifier.fading((turns || ranges.isPulling) && isFull)
@@ -732,7 +743,19 @@ private fun Tools(
             tab == EditorTab.MASKS -> {
                 val tint = desk.tint.takeIf { desk.tints }
                 val whole = if (isBeside) Modifier.fillMaxSize() else low
-                MaskControls(state, desk.masks, tint, desk.shapes, desk.subjects, labels, space, whole)
+                val (subjects, image) = desk.subjects to desk.photo.image
+                MaskControls(
+                    state,
+                    desk.masks,
+                    tint,
+                    desk.shapes,
+                    subjects,
+                    desk.choice,
+                    image,
+                    labels,
+                    space,
+                    whole,
+                )
             }
 
             tab == EditorTab.RETOUCH -> {
@@ -774,11 +797,12 @@ private fun Stage(
     if (isCrop) {
         CropStage(desk.state, desk.darkroom, desk.photo.negative, zoom, desk.labels, whole)
     } else {
-        // The red and the handles of a mask would cover the colours to choose from.
+        // The red and the handles of a mask would cover the colours and the persons to choose from.
         val picks = desk.tint.isOn
+        val choice = desk.choice
         val tool =
             when (tab) {
-                EditorTab.MASKS -> if (picks) desk.tint else desk.masks
+                EditorTab.MASKS -> choice ?: if (picks) desk.tint else desk.masks
                 EditorTab.RETOUCH -> desk.openEyes ?: desk.spots
                 EditorTab.DETAIL -> desk.magnifier
                 EditorTab.COLOUR -> if (desk.ranges.isOn) desk.ranges else desk.white
@@ -787,7 +811,11 @@ private fun Stage(
         PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, tool, onTurn)
         when (tab) {
             EditorTab.MASKS -> {
-                if (!picks) MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)
+                if (choice != null) {
+                    PersonStage(desk.state, choice, zoom, whole)
+                } else if (!picks) {
+                    MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)
+                }
             }
 
             EditorTab.RETOUCH -> {
@@ -863,7 +891,7 @@ private fun Bar(
             IconAction(
                 R.drawable.lucide_undo_2,
                 stringResource(R.string.undo),
-                enabled = state.canUndo || desk.isSearching || desk.subjects?.search?.isSearching == true,
+                enabled = state.canUndo || desk.isSearching || desk.subjects?.search?.isOpen == true,
             ) {
                 // What was set last is no step before it shows something.
                 val isDropped = desk.subjects?.search?.drop() == true || desk.eyes?.dropLast() == true

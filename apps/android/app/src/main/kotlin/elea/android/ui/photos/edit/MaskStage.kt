@@ -116,7 +116,8 @@ internal fun MaskStage(
     }
 }
 
-private fun DrawScope.drawArea(
+/** Lays an [area], as the photo has it, over that. */
+internal fun DrawScope.drawArea(
     area: Bitmap,
     state: EditorState,
     placement: Placement,

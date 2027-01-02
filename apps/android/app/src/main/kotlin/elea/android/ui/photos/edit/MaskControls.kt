@@ -1,5 +1,6 @@
 package elea.android.ui.photos.edit
 
+import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -181,7 +182,8 @@ private fun dialOf(
 /**
  * The masks of a photo, and what the chosen one of them changes. By [tint] the user picks what colour it is left in, which
  * is null where the server does not draw that, nor further shapes and all but a range unless it [does][joins]. The
- * [subjects] are null as well where there is nothing to say of them.
+ * [subjects] are null as well where there is nothing to say of them. While one of the persons in the [photo] is to be
+ * chosen, that [choice] takes the place of the rest.
  */
 @Composable
 internal fun MaskControls(
@@ -190,6 +192,8 @@ internal fun MaskControls(
     tint: PhotoPicker<TintRange>?,
     joins: Boolean,
     subjects: SubjectOffer?,
+    choice: PersonChoice?,
+    photo: Bitmap,
     labels: Labels,
     space: ToolSpace,
     modifier: Modifier = Modifier,
@@ -198,7 +202,9 @@ internal fun MaskControls(
     val ranges = Ranges(tint, joins)
     if (space == ToolSpace.BESIDE || space == ToolSpace.NARROW) {
         Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-            if (space == ToolSpace.NARROW) {
+            if (choice != null) {
+                PersonCuts(choice, photo, state.draft)
+            } else if (space == ToolSpace.NARROW) {
                 MaskChoice(tool, labels)
                 Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp)) {
                     MaskActions(tool, joins, subjects, labels)
@@ -208,10 +214,23 @@ internal fun MaskControls(
             }
             if (subjects != null) SubjectState(subjects.search, tool, labels)
             when {
-                tool.paints -> BrushControls(tool, labels, isInLine = space == ToolSpace.BESIDE && fitsInLine())
-                mask == null -> About()
-                space == ToolSpace.NARROW -> PartList(state, tool, ranges, mask, labels)
-                else -> PartSliders(state, tool, ranges, mask, labels)
+                choice != null -> {}
+
+                tool.paints -> {
+                    BrushControls(tool, labels, isInLine = space == ToolSpace.BESIDE && fitsInLine())
+                }
+
+                mask == null -> {
+                    About()
+                }
+
+                space == ToolSpace.NARROW -> {
+                    PartList(state, tool, ranges, mask, labels)
+                }
+
+                else -> {
+                    PartSliders(state, tool, ranges, mask, labels)
+                }
             }
         }
         return
@@ -222,13 +241,15 @@ internal fun MaskControls(
         // What is chosen among stays in sight, however large the text makes the controls.
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when {
+                choice != null -> PersonCuts(choice, photo, state.draft)
                 tool.paints -> BrushControls(tool, labels, fitsInLine())
                 mask == null -> About()
                 else -> PartSlider(state, tool, ranges, mask, tool.part, labels, apart, isInLine)
             }
         }
-        if (mask != null && !tool.paints) PartChips(tool, labels)
+        if (mask != null && !tool.paints && choice == null) PartChips(tool, labels)
         if (subjects != null) SubjectState(subjects.search, tool, labels)
+        if (choice != null) return@Column
         if (space == ToolSpace.LOW) {
             MaskRow(tool, joins, subjects, labels) { MaskChoice(tool, labels, it) }
         } else {

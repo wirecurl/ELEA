@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +55,10 @@ private val SubjectKind.cancel: Int
             SubjectKind.PERSON -> R.string.edit_persons_cancel
         }
 
-/** That a subject or the sky is looked for, or why there is none. A screen reader hears that, and what was added. */
+/**
+ * That something is looked for in the photo, or why there is none. A screen reader hears that, how many
+ * persons there are to choose from and what was added.
+ */
 @Composable
 internal fun SubjectState(
     search: SubjectSearch,
@@ -66,11 +70,13 @@ internal fun SubjectState(
         delay(READ_OUT)
         search.forgetAdded()
     }
+    val persons = search.choice?.persons?.size
     val told =
         when {
             searching != null -> stringResource(searching.searching)
             notice is SubjectSearch.Notice.Problem -> stringResource(notice.what.textOf(notice.wanted.finds))
             notice is SubjectSearch.Notice.NoRoom -> notice.full.told(labels)
+            persons != null -> pluralStringResource(R.plurals.edit_persons_list, persons, labels.number(persons))
             else -> search.added?.let { stringResource(R.string.history_mask_added, stringResource(it.label)) }
         }
     // It stays, for only what changes in it is read out, and nothing without a height is.

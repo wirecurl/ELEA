@@ -159,6 +159,20 @@
     <string name="edit_persons_busy">Too many photos are waiting to have their persons told apart. Try again in a moment.</string>
     <string name="edit_persons_no_memory">The server has too little free memory to tell persons apart right now. Try again later.</string>
     <string name="edit_persons_failed">The persons in the photo could not be looked for. Try again.</string>
+    <string name="edit_persons_choose">Choose a person, here or on the photo.</string>
+    <string name="edit_persons_leave">Choose the person to leave out, here or on the photo.</string>
+    <string name="edit_persons_tap">Tap a person</string>
+    <string name="edit_persons_name">Person %1$s, %2$s</string>
+    <string name="edit_persons_left">left</string>
+    <string name="edit_persons_middle">middle</string>
+    <string name="edit_persons_right">right</string>
+    <string name="edit_persons_limit">All masks of a photo together can be of two selections at most: subject, sky or persons.</string>
+    <string name="edit_persons_full">The masks of this photo are of two selections already. Only a person who has a mask can be chosen.</string>
+    <string name="edit_persons_stop">Choose nobody</string>
+    <plurals name="edit_persons_list">
+        <item quantity="one">%1$s person in the photo</item>
+        <item quantity="other">%1$s persons in the photo</item>
+    </plurals>
     <string name="edit_brush">Brush</string>
     <string name="edit_brush_about">Paint over the part of the photo that is to change.</string>
     <string name="edit_brush_paint">Paint</string>

@@ -3,11 +3,20 @@ package elea.android.ui.photos.edit
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import elea.android.ui.photos.decoding
+import elea.core.ApiException
 import elea.engine.Cells
 import elea.store.Library
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 /** The longest side of a map, as in `crates/color/src/subject.rs`. */
 private const val MOST_CELLS = 1024
+
+/** The status of an answer that had no map in it all the same. */
+private const val OK = 200
 
 /** Where the server found a subject of a photo, by the [name] that masks have for it. */
 internal class FoundSubject(
@@ -49,4 +58,27 @@ internal fun subjectsOf(
 ): FindSubject =
     { name, fetch ->
         unlessRefused { library.subjectMaps.map(key, name, fetch) }?.let { FoundSubject.of(name, it) }
+    }
+
+/**
+ * The persons in the photo with this [key], each with their map, without which no mask of them could be drawn. Fails
+ * with an [ApiException], also when one of the maps cannot be read.
+ */
+internal suspend fun personsOf(
+    library: Library,
+    key: Long,
+): List<FoundPerson> =
+    coroutineScope {
+        library.subjectMaps
+            .findPersons(key)
+            .map { person ->
+                async {
+                    val map = library.subjectMaps.map(key, person.map) ?: throw ApiException.Unexpected(OK)
+                    withContext(decoding) {
+                        val found = FoundSubject.of(person.map, map) ?: throw ApiException.Unexpected(OK)
+                        // Drawing would otherwise wait for the first tint.
+                        FoundPerson(person, found.cells).also { it.tint }
+                    }
+                }
+            }.awaitAll()
     }

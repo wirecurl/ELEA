@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.PhotoPerson
 import elea.core.SubjectKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,8 +14,8 @@ import kotlin.time.Duration.Companion.minutes
 private val LONGEST_SEARCH = 4.minutes
 
 /**
- * Where the subject of a photo or its sky is, as a picture in grey that the server found. Its name in masks is its
- * SHA-256. The phone keeps what an edit needs, so that it can draw that without the server.
+ * Where the subject of a photo, its sky or one of its persons is, as a picture in grey that the server found. Its name
+ * in masks is its SHA-256. The phone keeps what an edit needs, so that it can draw that without the server.
  */
 public class SubjectMaps internal constructor(
     private val api: ApiClient,
@@ -23,21 +24,30 @@ public class SubjectMaps internal constructor(
 ) {
     /**
      * Has the server find what is of this [kind] in the photo with this [key] and names the map of it; null when the
-     * photo has no clear one. That takes from some seconds to minutes. The server goes on when this is cancelled, so
-     * asking again takes up where it is. Fails with an [ApiException].
+     * photo has no clear one. That takes from some seconds to minutes. Cancelling this does not stop what the server has
+     * begun, which it keeps for the next time. Of persons there may be several, whom [findPersons] finds. Fails with an
+     * [ApiException].
      */
     public suspend fun find(
         key: Long,
         kind: SubjectKind = SubjectKind.SUBJECT,
     ): String? {
         require(kind != SubjectKind.PERSON) { "persons are found all at once" }
-        val id =
-            withContext(Dispatchers.IO) { database.look { photoOf(it, key) } }
-                ?: throw ApiException.Refused(404, ASSETS_NOT_FOUND, emptyList(), null, "the photo is gone")
+        val path = "api/assets/${idOf(key)}/subject"
         // A server that finds only subjects knows no kinds.
         val query = if (kind == SubjectKind.SKY) mapOf("kind" to "sky") else emptyMap()
-        return requests.answered { api.ask<Found>("POST", "api/assets/$id/subject", LONGEST_SEARCH, query) }.map
+        return requests.answered { api.ask<Found>("POST", path, LONGEST_SEARCH, query) }.map
     }
+
+    /** Has the server tell the persons in the photo with this [key] apart, as [find] does with its subject. */
+    public suspend fun findPersons(key: Long): List<PhotoPerson> {
+        val path = "api/assets/${idOf(key)}/persons"
+        return requests.answered { api.ask<FoundPersons>("POST", path, LONGEST_SEARCH) }.persons
+    }
+
+    private suspend fun idOf(key: Long) =
+        withContext(Dispatchers.IO) { database.look { photoOf(it, key) } }
+            ?: throw ApiException.Refused(404, ASSETS_NOT_FOUND, emptyList(), null, "the photo is gone")
 
     /**
      * The map with this [sha256] of a subject in the photo with this [key]; null when there is none. One the phone does
@@ -60,6 +70,11 @@ public class SubjectMaps internal constructor(
     @Serializable
     private class Found(
         val map: String? = null,
+    )
+
+    @Serializable
+    private class FoundPersons(
+        val persons: List<PhotoPerson>,
     )
 }
 

@@ -17,8 +17,10 @@ import elea.core.Subject
 import elea.core.SubjectKind
 import elea.core.shapeAt
 import elea.core.subjects
+import elea.store.FINDS_PERSONS
 import elea.store.FINDS_SKY
 import elea.store.FINDS_SUBJECTS
+import elea.store.PERSONS_SINCE
 import elea.store.SKY_SINCE
 import elea.store.SUBJECTS_SINCE
 import kotlinx.coroutines.CompletableDeferred
@@ -47,6 +49,7 @@ class SubjectSearchTest {
 
     /** What the server answers, one after the other. */
     private var answer = CompletableDeferred<String?>()
+    private var persons = CompletableDeferred<List<FoundPerson>>()
     private val sought = mutableListOf<SubjectKind>()
     private val asked get() = sought.size
     private var gone = 0
@@ -59,7 +62,12 @@ class SubjectSearchTest {
             sought += it
             answer.await()
         }
-        val search = SubjectSearch(find, { gone += 1 }, work)
+        val findPersons =
+            suspend {
+                sought += SubjectKind.PERSON
+                persons.await()
+            }
+        val search = SubjectSearch(find, findPersons, { gone += 1 }, work)
         search.show()
         backgroundScope.launch { search.follow(tool) { isHeld || state.isMoving } }
         backgroundScope.launch { search.watch(tool) }
@@ -153,7 +161,7 @@ class SubjectSearchTest {
             isAdmin: Boolean = false,
             vararg masks: Mask,
         ) = offeredBy(editing, finding, masks.toList(), isAdmin)
-        val (subject, sky) = SubjectKind.entries
+        val (subject, sky, person) = SubjectKind.entries
         assertEquals(mapOf(subject to true, sky to true), offered(SKY_SINCE, FINDS_SKY))
         assertEquals(mapOf(subject to true), offered(SKY_SINCE, FINDS_SUBJECTS))
         assertEquals(mapOf(subject to true, sky to false), offered(SKY_SINCE, FINDS_SUBJECTS, isAdmin = true))
@@ -163,7 +171,172 @@ class SubjectSearchTest {
         assertEquals(emptyMap<SubjectKind, Boolean>(), offered(SUBJECTS_SINCE - 1, FINDS_SKY, isAdmin = true))
         val ofSky = Mask(subject = Subject(SKY, SubjectKind.SKY))
         assertEquals("what is known takes no model", mapOf(sky to true), offered(SKY_SINCE, 0, masks = arrayOf(ofSky)))
+
+        val all = mapOf(subject to true, sky to true, person to true)
+        assertEquals(all, offered(PERSONS_SINCE, FINDS_PERSONS))
+        assertEquals("an older server", all - person, offered(PERSONS_SINCE - 1, FINDS_PERSONS, isAdmin = true))
+        assertEquals(all - person, offered(PERSONS_SINCE, FINDS_SKY))
+        assertEquals(all + (person to false), offered(PERSONS_SINCE, FINDS_SKY, isAdmin = true))
+        val ofPerson = Mask(subject = Subject(MAP, SubjectKind.PERSON))
+        assertEquals(
+            "the others are not known",
+            emptyMap<SubjectKind, Boolean>(),
+            offered(PERSONS_SINCE, 0, masks = arrayOf(ofPerson)),
+        )
     }
+
+    private val two = listOf(person("0c", 0.6), person("0d", 0.1))
+
+    private fun TestScope.choosing(
+        kind: MaskKind = MaskKind.PERSON,
+        joining: Joining? = null,
+    ): SubjectSearch {
+        val search = search()
+        search.add(tool, kind, joining)
+        persons.complete(two)
+        settle()
+        return search
+    }
+
+    @Test
+    fun `of several persons the user chooses one, from left to right as the photo lies`() =
+        runTest {
+            val search = choosing(MaskKind.AROUND_PERSON)
+            assertFalse("nothing is there yet", search.isSearching || state.isChanged)
+            val choice = checkNotNull(choiceOf(search, tool, state))
+            assertEquals(two.reversed() to true, choice.persons.map { it.person } to choice.isAround)
+            choice.choose(choice.persons[0])
+            val subject = Subject("0d".repeat(32), SubjectKind.PERSON)
+            assertEquals(listOf(Mask(subject = subject, inverted = true)), state.masks)
+            assertEquals(MaskKind.AROUND_PERSON to null, search.added to search.choice)
+            assertNull(choiceOf(search, tool, state))
+
+            search.add(tool, MaskKind.PERSON)
+            settle()
+            assertEquals("which one is for the user to say", 2, asked)
+            assertEquals(2, search.choice?.persons?.size)
+        }
+
+    @Test
+    fun `the persons of a mirrored photo go the other way round`() =
+        runTest {
+            val search = choosing()
+            state.change(state.draft.flipped())
+            assertEquals(two, choiceOf(search, tool, state)?.persons?.map { it.person })
+        }
+
+    @Test
+    fun `nobody and a single person are nothing to choose from`() =
+        runTest {
+            val search = search()
+            for ((found, problem, text) in listOf(
+                Triple(emptyList(), SubjectProblem.NONE, R.string.edit_persons_none),
+                Triple(two.take(1), SubjectProblem.ALONE, R.string.edit_persons_one),
+            )) {
+                persons = CompletableDeferred(found)
+                search.add(tool, MaskKind.PERSON)
+                settle()
+                assertNull(search.choice)
+                assertEquals(problem to text, search.problem to search.problem?.textOf(SubjectKind.PERSON))
+                assertFalse("as it would find no more", problem.passes)
+            }
+        }
+
+    @Test
+    fun `why the persons are not found is told of them`() =
+        runTest {
+            val search = search()
+            search.add(tool, MaskKind.PERSON)
+            settle()
+            assertEquals(SubjectKind.PERSON, search.searching)
+            persons.completeExceptionally(refused("model_not_ready"))
+            settle()
+            assertEquals(R.string.edit_persons_no_model, search.problem?.textOf(SubjectKind.PERSON))
+            assertEquals(1, gone)
+            persons = CompletableDeferred(two)
+            search.retry(tool)
+            settle()
+            assertEquals(2, search.choice?.persons?.size)
+        }
+
+    @Test
+    fun `a choice waits for the finger, and for nobody who saves`() =
+        runTest {
+            val search = search()
+            tool.add(MaskKind.CIRCLE)
+            search.add(tool, MaskKind.PERSON, Joining.ADD)
+            isHeld = true
+            persons.complete(two)
+            settle()
+            assertTrue(search.isSearching)
+            assertFalse("who it is to be nobody said yet", search.isAwaited)
+            isHeld = false
+            settle()
+            assertEquals(2, search.choice?.persons?.size)
+            assertFalse(search.isAwaited)
+            search.choose(tool, two[0])
+            assertEquals(two[0].subject, tool.mask?.shapeAt(1)?.subject)
+        }
+
+    @Test
+    fun `a choice is given up by undoing, by leaving the masks and with the mask it was for`() =
+        runTest {
+            val search = choosing()
+            assertTrue(search.isOpen && search.drop())
+            assertNull(search.choice)
+            assertFalse(search.isOpen || search.drop())
+
+            search.add(tool, MaskKind.PERSON)
+            settle()
+            search.dropPersons()
+            assertNull(search.choice)
+
+            tool.add(MaskKind.CIRCLE)
+            tool.add(MaskKind.GRADIENT)
+            search.add(tool, MaskKind.PERSON, Joining.ADD)
+            settle()
+            assertEquals(2, search.choice?.persons?.size)
+            tool.choose(0)
+            settle()
+            assertNull(search.choice)
+            search.choose(tool, two[0])
+            assertEquals("too late", emptyList<Subject>(), state.masks.subjects)
+        }
+
+    @Test
+    fun `leaving the masks gives up the search for persons, and none for the subject`() =
+        runTest {
+            val search = search()
+            search.add(tool, MaskKind.PERSON)
+            settle()
+            search.dropPersons()
+            persons.complete(two)
+            settle()
+            assertFalse(search.isOpen)
+            search.add(tool, MaskKind.SUBJECT)
+            settle()
+            search.dropPersons()
+            assertTrue(search.isSearching)
+        }
+
+    @Test
+    fun `who has no room can be seen and not chosen`() =
+        runTest {
+            val (first, second) = listOf("0e", "0f").map { Subject(it.repeat(32), SubjectKind.PERSON) }
+            tool.addSubject(first, isAround = false)
+            tool.addSubject(second, isAround = false)
+            persons.complete(two + person("0e", 0.3))
+            val search = search()
+            search.add(tool, MaskKind.PERSON)
+            settle()
+            val choice = checkNotNull(choiceOf(search, tool, state))
+            assertEquals(listOf(false, true, false), choice.persons.map { it.isFree })
+            choice.choose(choice.persons[0])
+            assertEquals(2 to true, state.masks.size to (search.choice != null))
+            choice.choose(choice.persons[1])
+            assertEquals(listOf(first, second), state.masks.subjects)
+            assertEquals(3, state.masks.size)
+        }
 
     @Test
     fun `it waits for the finger, whose way would end`() =
