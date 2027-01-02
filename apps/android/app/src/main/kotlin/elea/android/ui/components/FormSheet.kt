@@ -11,7 +11,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,7 +43,7 @@ internal fun FormSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val staysNow by rememberUpdatedState(stays)
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !staysNow })
+    val sheet = rememberFullSheetState { !staysNow }
     ModalBottomSheet(onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         BoxWithConstraints {
             val cramped = maxHeight < Cramped

@@ -9,15 +9,18 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -25,8 +28,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SearchBarDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,14 +47,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -181,7 +188,7 @@ internal fun SearchTab(
         },
         header = {
             Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                SearchField(field, editing, focus, onEdit = { if (it) editing = true else stop() }, submit) {
+                SearchField(field, editing, focus, onEdit = { editing = true }, submit) {
                     // While the text is still being typed only the field is cleared.
                     if (!editing) search.ask(search.query.copy(text = ""))
                 }
@@ -305,42 +312,65 @@ private val SearchFailure?.text: Int
             SearchFailure.SERVER, null -> R.string.sync_server_text
         }
 
+/** The round ends of the field take its icons further in than those of a square one, as Material has it. */
+private val IconInset = 4.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchField(
     text: TextFieldState,
     editing: Boolean,
     focus: FocusRequester,
-    onEdit: (Boolean) -> Unit,
+    onEdit: () -> Unit,
     onSearch: (String) -> Unit,
     onClear: () -> Unit,
 ) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-    ) {
-        SearchBarDefaults.InputField(
-            text,
-            onSearch,
-            expanded = editing,
-            onExpandedChange = onEdit,
-            Modifier.fillMaxWidth().focusRequester(focus),
-            placeholder = {
-                Text(stringResource(R.string.search_label), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            },
-            leadingIcon = { EleaIcon(R.drawable.lucide_search, null) },
-            trailingIcon = {
-                if (text.text.isNotEmpty()) {
-                    IconAction(R.drawable.lucide_x, stringResource(R.string.search_clear_text)) {
-                        text.clearText()
-                        onClear()
-                    }
+    val name = stringResource(R.string.search)
+    val focusManager = LocalFocusManager.current
+    var isFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(editing) { if (!editing && isFocused) focusManager.clearFocus() }
+    val ground = MaterialTheme.colorScheme.surfaceContainerHigh
+    TextField(
+        text,
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .focusRequester(focus)
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (isFocused) onEdit()
+            }.semantics { contentDescription = name },
+        placeholder = {
+            Text(stringResource(R.string.search_label), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingIcon = { EleaIcon(R.drawable.lucide_search, null, Modifier.offset(x = IconInset)) },
+        trailingIcon = {
+            if (text.text.isNotEmpty()) {
+                IconAction(
+                    R.drawable.lucide_x,
+                    stringResource(R.string.search_clear_text),
+                    Modifier.offset(x = -IconInset),
+                ) {
+                    text.clearText()
+                    onClear()
                 }
-            },
-            inputTransformation = InputTransformation.maxLength(SearchQuery.MAX_TEXT),
-        )
-    }
+            }
+        },
+        inputTransformation = InputTransformation.maxLengthReject(SearchQuery.MAX_TEXT),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        onKeyboardAction = { onSearch(text.text.toString()) },
+        lineLimits = TextFieldLineLimits.SingleLine,
+        shape = CircleShape,
+        colors =
+            SearchBarDefaults
+                .inputFieldColors(
+                    focusedContainerColor = ground,
+                    unfocusedContainerColor = ground,
+                ).copy(
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+    )
 }
 
 /** How many were found, how many of those the store does not have yet, and why only texts were searched if so. */

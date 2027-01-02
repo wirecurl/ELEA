@@ -18,7 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -34,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
+import elea.android.ui.components.rememberFullSheetState
 import elea.android.ui.photos.rememberLabels
 import elea.store.Face
 import elea.store.FaceChange
@@ -210,7 +210,7 @@ private fun CoverSheet(
     val labels = rememberLabels()
     ModalBottomSheet(
         onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberFullSheetState(),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         LazyVerticalGrid(

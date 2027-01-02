@@ -54,6 +54,7 @@ import elea.android.ui.components.IconSwitch
 import elea.android.ui.components.Named
 import elea.android.ui.components.SystemBars
 import elea.android.ui.components.announced
+import elea.android.ui.components.rememberSliderPlace
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.people.OnPhoto
 import elea.android.ui.people.PeopleEdits
@@ -409,7 +410,7 @@ internal fun PlaybackBar(playback: Playback) {
         val time = "${formatDuration(playback.position)} / ${formatDuration(playback.duration)}"
         val label = stringResource(R.string.video_position)
         Slider(
-            value = playback.position.toFloat(),
+            rememberSliderPlace(playback.position.toFloat(), 0f..playback.duration.coerceAtLeast(1).toFloat()),
             onValueChange = { playback.scrubTo(it.toLong()) },
             modifier =
                 Modifier.weight(1f).semantics {
@@ -417,7 +418,6 @@ internal fun PlaybackBar(playback: Playback) {
                     stateDescription = time
                 },
             colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            valueRange = 0f..playback.duration.coerceAtLeast(1).toFloat(),
             onValueChangeFinished = playback::endScrubbing,
         )
         Text(

@@ -13,7 +13,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -29,6 +28,7 @@ import elea.android.ui.albums.Section
 import elea.android.ui.components.Choice
 import elea.android.ui.components.StarPicker
 import elea.android.ui.components.currentLevel
+import elea.android.ui.components.rememberFullSheetState
 import elea.android.ui.photos.Labels
 import elea.store.KeywordsMatch
 import elea.store.LABEL_FILTERS_SINCE
@@ -54,7 +54,7 @@ internal fun LabelsSheet(
     onDismiss: () -> Unit,
 ) = ModalBottomSheet(
     onDismiss,
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetState = rememberFullSheetState(),
     containerColor = MaterialTheme.colorScheme.surfaceContainer,
 ) {
     Column(

@@ -23,7 +23,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -207,7 +207,7 @@ private fun PlaceSearch(
             Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.correct_location_search)) },
             leadingIcon = { EleaIcon(R.drawable.lucide_search, null) },
-            inputTransformation = InputTransformation.maxLength(LONGEST_NAME),
+            inputTransformation = InputTransformation.maxLengthReject(LONGEST_NAME),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Search),
             onKeyboardAction = { focus.clearFocus() },
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -217,7 +217,6 @@ private fun PlaceSearch(
         val found = remember(known, answer, name) { placesFound(known, answer.places.orEmpty(), name) }
         found.forEach { (place, isKnown) ->
             ListItem(
-                headlineContent = { Text(labels.place(place.place)) },
                 Modifier.clip(MaterialTheme.shapes.medium).clickable(role = Role.Button) {
                     onChoose(place)
                     typed.clearText()
@@ -231,7 +230,9 @@ private fun PlaceSearch(
                     },
                 leadingContent = { EleaIcon(R.drawable.lucide_map_pin, null, size = 20.dp) },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            )
+            ) {
+                Text(labels.place(place.place))
+            }
         }
         val note =
             when {

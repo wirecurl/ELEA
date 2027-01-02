@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.IconSwitch
+import elea.android.ui.components.rememberSliderPlace
 import elea.android.ui.photos.Labels
 import elea.engine.NEW_SPOT_SIZE
 import elea.engine.SPOT_SIZES
@@ -182,7 +183,7 @@ private fun SizeSlider(
         },
         slider = {
             Slider(
-                value = size.toFloat(),
+                rememberSliderPlace(size.toFloat(), SPOT_SIZES.run { start.toFloat()..endInclusive.toFloat() }),
                 onValueChange = { place ->
                     val next = amount.stepAt(place)
                     amount.marks.tick(size, next)?.let(haptics::performHapticFeedback)
@@ -192,7 +193,6 @@ private fun SizeSlider(
                     contentDescription = name
                     stateDescription = amount.told
                 },
-                valueRange = SPOT_SIZES.run { start.toFloat()..endInclusive.toFloat() },
                 onValueChangeFinished = tool::settleSize,
                 track = { Track(colours = null, it, enabled = true) },
             )

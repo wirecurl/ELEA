@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.NameDialog
+import elea.android.ui.components.rememberFullSheetState
 import elea.android.ui.photos.rememberLabels
 import elea.store.Album
 import elea.store.AlbumChange
@@ -143,7 +143,7 @@ private fun AlbumSheet(
 ) {
     val sought = rememberTextFieldState()
     val matching = albumsMatching(albums, sought.text)
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismiss, sheetState = rememberFullSheetState()) {
         BoxWithConstraints {
             // A phone held sideways has no room for the button beside the keyboard: it scrolls with the rest.
             val cramped = maxHeight < 320.dp

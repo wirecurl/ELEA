@@ -25,7 +25,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import elea.android.R
 import elea.android.ui.components.announced
 import elea.android.ui.components.nameOf
 import elea.android.ui.components.nameProblem
+import elea.android.ui.components.rememberFullSheetState
 import elea.android.ui.photos.rememberLabels
 import elea.store.Face
 import elea.store.PersonSummary
@@ -94,7 +94,7 @@ internal fun PersonSheet(
         if (merges) meant = listOf(chosen.person.id) else onPerson(chosen)
     }
     val stays by rememberUpdatedState(busy)
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !stays })
+    val sheet = rememberFullSheetState { !stays }
     ModalBottomSheet(
         onDismiss,
         sheetState = sheet,

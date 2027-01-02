@@ -32,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.RangeSliderState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +64,8 @@ import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.IconSwitch
+import elea.android.ui.components.moveTo
+import elea.android.ui.components.rememberSliderPlace
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
 import elea.core.BrightnessRange
@@ -451,8 +454,10 @@ private fun BrightnessSlider(
             }
         },
         slider = {
+            val places = remember { RangeSliderState(range.low.toFloat(), range.high.toFloat(), trackRange = 0f..100f) }
+            places.moveTo(range.low.toFloat(), range.high.toFloat())
             RangeSlider(
-                value = range.low.toFloat()..range.high.toFloat(),
+                places,
                 onValueChange = { ends ->
                     val (low, high) = ends.start.roundToInt().toDouble() to ends.endInclusive.roundToInt().toDouble()
                     val next = range.copy(low = low, high = maxOf(low, high))
@@ -466,7 +471,6 @@ private fun BrightnessSlider(
                     contentDescription = name
                     stateDescription = told
                 },
-                valueRange = 0f..100f,
                 onValueChangeFinished = state::end,
                 track = { Track(ends) },
             )
@@ -539,7 +543,10 @@ private fun BrushSlider(
         },
         slider = {
             Slider(
-                value = amount.value.toFloat(),
+                rememberSliderPlace(
+                    amount.value.toFloat(),
+                    amount.range.run { start.toFloat()..endInclusive.toFloat() },
+                ),
                 onValueChange = { place ->
                     val next = amount.stepAt(place)
                     amount.marks.tick(amount.value, next)?.let(haptics::performHapticFeedback)
@@ -550,7 +557,6 @@ private fun BrushSlider(
                     contentDescription = name
                     stateDescription = amount.told
                 },
-                valueRange = amount.range.run { start.toFloat()..endInclusive.toFloat() },
                 onValueChangeFinished = { tool.isSizing = false },
                 track = { Track(colours = null, it, enabled = true) },
             )

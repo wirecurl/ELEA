@@ -161,7 +161,6 @@ private fun LinkRow(
     val edit = stringResource(R.string.link_edit)
     val state = remember(link) { link.stateAt(ZonedDateTime.now()) }
     ListItem(
-        headlineContent = { Text(name, style = MaterialTheme.typography.titleMedium) },
         modifier = Modifier.clickable(enabled, onClickLabel = edit, onClick = onEdit),
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -217,7 +216,9 @@ private fun LinkRow(
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    )
+    ) {
+        Text(name, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 /** What the user should notice about a link. */

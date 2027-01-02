@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.IconSwitch
+import elea.android.ui.components.rememberSliderPlace
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
 import elea.engine.Adjustable
@@ -351,7 +352,7 @@ internal fun AmountSlider(
     }
     val slider: @Composable () -> Unit = {
         Slider(
-            value = value.toFloat(),
+            rememberSliderPlace(value.toFloat(), amount.range.run { start.toFloat()..endInclusive.toFloat() }),
             onValueChange = { place ->
                 val next = amount.stepAt(place)
                 if (finger.isDown) {
@@ -376,7 +377,6 @@ internal fun AmountSlider(
                         )
                 },
             enabled = enabled,
-            valueRange = amount.range.run { start.toFloat()..endInclusive.toFloat() },
             onValueChangeFinished = {
                 state.end()
                 finger.lift()
@@ -541,7 +541,7 @@ internal fun Track(
     if (colours != null) return Track(colours)
     Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
         drawRect(ground)
-        val range = slider.valueRange
+        val range = slider.trackRange
         val (neutral, now) =
             listOf(0f, slider.value).map { (it - range.start) / (range.endInclusive - range.start) * size.width }
         drawRect(filling, Offset(min(neutral, now), 0f), Size(abs(now - neutral), size.height))

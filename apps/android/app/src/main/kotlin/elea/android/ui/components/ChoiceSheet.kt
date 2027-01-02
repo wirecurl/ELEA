@@ -17,7 +17,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -45,7 +44,7 @@ internal fun <T : Any> ChoiceSheet(
     onDismiss: () -> Unit,
     matches: (Choice<T>, String) -> Boolean = { choice, text -> choice.label.contains(text, ignoreCase = true) },
 ) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberFullSheetState()
     val scope = rememberCoroutineScope()
     val typed = rememberTextFieldState()
     val text = typed.text.trim().toString()
@@ -96,8 +95,9 @@ private fun ChoiceRow(
     chosen: Boolean,
     onClick: () -> Unit,
 ) = ListItem(
-    headlineContent = { Text(label) },
     Modifier.selectable(chosen, role = Role.RadioButton, onClick = onClick).padding(horizontal = 8.dp),
     leadingContent = { RadioButton(chosen, onClick = null) },
     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-)
+) {
+    Text(label)
+}
