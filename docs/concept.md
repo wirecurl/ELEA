@@ -2110,8 +2110,9 @@ of the curve or, where nothing has to scroll, the curve itself; a tap sets a poi
 ### Editing on iOS
 
 The editor works as [on Android](#editing-on-android) and has looks, crop, light, colour, detail and masks so far. New
-masks and shapes are gradients, circles and what a brush paints; those of what the server found can be changed like
-these. Retouching and red eyes, versions and the history are still to come. Where it is different:
+masks and shapes are gradients, circles, what a brush paints, the subject, the sky and what is around them; those of
+persons can be changed like these. Masks of persons, retouching and red eyes, versions and the history are still to come.
+Where it is different:
 
 - **The shape** of the sharpness, the vignette and the grain stays open until somebody closes it, also while other
   controls show.
@@ -2126,6 +2127,8 @@ these. Retouching and red eyes, versions and the history are still to come. Wher
 - **Without the map of a subject**, the sky or a person the photo stays closed instead of showing without light and
   colour. It says whether the server cannot be reached, and then offers to try again, or has no such map. Until the map
   is here the grid and the viewer go on with the last picture there is.
+- **What is looked for** in the photo shows in a card at its foot, with a button that gives it up, and so does why nothing
+  came of it. Undo gives it up as well.
 - **Close up** what shows is read from the file with some of what is around it, in no more detail than the screen has.
   It takes at most 32 MB, less on a device with less memory, and is let go of ten seconds after all of the photo shows or
   when iOS wants memory back. While the sharpness or the noise changes only what is in sight is drawn anew.

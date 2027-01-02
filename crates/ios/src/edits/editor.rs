@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elea_editing::SensorLight;
-use elea_library::{Amounts, Base, Darkroom, Editor, Error, ErrorKind, Library, LightBehind, Settings, WideRoom};
+use elea_library::{
+    Amounts, Base, Darkroom, Editor, Error, ErrorKind, FoundSubject, Library, LightBehind, MaskSubject, Settings,
+    WideRoom,
+};
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, Mask, PhotoEdit};
 
 use super::Edited;
@@ -121,6 +124,8 @@ pub struct PhotoEditor {
     /// Held while one negative is made from another, so that none is lost to one that took longer.
     making: Mutex<()>,
     pub(super) seated: Mutex<Option<Arc<Seated>>>,
+    /// What the server found in the photo since it was opened.
+    pub(super) found: Mutex<Vec<MaskSubject>>,
 }
 
 /// A photo that is being edited as it was at some moment, with all its steps.
@@ -180,7 +185,15 @@ impl Engine {
         let negative = Arc::new(Negative { sensor, room: Arc::new(room) });
         let library = Arc::clone(&self.library);
         let (editor, negative) = (Mutex::new(editor), Mutex::new(negative));
-        let editor = PhotoEditor { library, key, editor, negative, making: Mutex::default(), seated: Mutex::default() };
+        let editor = PhotoEditor {
+            library,
+            key,
+            editor,
+            negative,
+            making: Mutex::default(),
+            seated: Mutex::default(),
+            found: Mutex::default(),
+        };
         Ok(Opening::Ready { editor: Arc::new(editor) })
     }
 }
@@ -341,6 +354,16 @@ impl PhotoEditor {
         let negative = held.with(room.lit(held.room.light().cloned()));
         *held = Arc::clone(&negative);
         negative
+    }
+
+    /// Lets masks be of what the server found.
+    pub(super) fn learn(&self, found: &FoundSubject) {
+        // A negative that is being made has what the last one knew.
+        let _making = lock(&self.making);
+        found.teach(&lock(&self.negative).room);
+        let mut all = lock(&self.found);
+        all.retain(|known| known.kind != found.subject.kind);
+        all.push(found.subject.clone());
     }
 
     fn light(&self, light: Option<SensorLight>) {

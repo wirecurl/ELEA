@@ -5143,6 +5143,159 @@
         }
       }
     },
+    "edit_sky_busy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es warten schon zu viele Fotos auf ihren Himmel. Versuche es gleich noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many photos are waiting to have their sky found. Try again in a moment."
+          }
+        }
+      }
+    },
+    "edit_sky_cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Himmelsuche abbrechen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel the search for the sky"
+          }
+        }
+      }
+    },
+    "edit_sky_disabled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Himmelauswahl ist auf diesem Server ausgeschaltet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finding the sky is turned off on this server."
+          }
+        }
+      }
+    },
+    "edit_sky_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Himmel des Fotos konnte nicht gesucht werden. Versuche es noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sky of the photo could not be looked for. Try again."
+          }
+        }
+      }
+    },
+    "edit_sky_no_memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat gerade zu wenig freien Arbeitsspeicher, um den Himmel zu finden. Versuche es später noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has too little free memory to find the sky right now. Try again later."
+          }
+        }
+      }
+    },
+    "edit_sky_no_model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Modelle für den Himmel sind noch nicht auf dem Server. Versuche es später noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The models that find the sky are not on the server yet. Try again later."
+          }
+        }
+      }
+    },
+    "edit_sky_none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesem Foto ist kein Himmel zu erkennen. Falls das nicht stimmt, kannst du ihn stattdessen mit dem Pinsel ausmalen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sky was found in this photo. If that is wrong, you can paint over it with the brush instead."
+          }
+        }
+      }
+    },
+    "edit_sky_off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht eingerichtet. Was fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not set up yet. In the browser, the administration says what is missing under “Subject selection”."
+          }
+        }
+      }
+    },
+    "edit_sky_searching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Himmel wird gesucht …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for the sky …"
+          }
+        }
+      }
+    },
     "edit_straighten" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5156,6 +5309,227 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Straighten"
+          }
+        }
+      }
+    },
+    "edit_subject_busy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es warten schon zu viele Fotos auf ihr Motiv. Versuche es gleich noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many photos are waiting for their subject. Try again in a moment."
+          }
+        }
+      }
+    },
+    "edit_subject_cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Motivsuche abbrechen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel the search for the subject"
+          }
+        }
+      }
+    },
+    "edit_subject_disabled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Motivauswahl ist auf diesem Server ausgeschaltet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finding subjects is turned off on this server."
+          }
+        }
+      }
+    },
+    "edit_subject_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Motiv des Fotos konnte nicht gesucht werden. Versuche es noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The subject of the photo could not be looked for. Try again."
+          }
+        }
+      }
+    },
+    "edit_subject_no_memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat gerade zu wenig freien Arbeitsspeicher, um das Motiv zu finden. Versuche es später noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has too little free memory to find the subject right now. Try again later."
+          }
+        }
+      }
+    },
+    "edit_subject_no_model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Modell für die Motivauswahl wird noch auf den Server geladen. Versuche es später noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model for finding subjects is still being downloaded to the server. Try again later."
+          }
+        }
+      }
+    },
+    "edit_subject_none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesem Foto ist kein klares Motiv zu erkennen. Du kannst es stattdessen mit dem Pinsel ausmalen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No clear subject was found in this photo. You can paint over it with the brush instead."
+          }
+        }
+      }
+    },
+    "edit_subject_off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeschaltet. Im Browser in der Verwaltung unter „Motivauswahl“ einschalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turned off. Turn it on in the browser, in the administration under “Subject selection”."
+          }
+        }
+      }
+    },
+    "edit_subject_offline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dafür braucht es den Server, der gerade nicht erreichbar ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This needs the server, which can’t be reached right now."
+          }
+        }
+      }
+    },
+    "edit_subject_other" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur eines je Maske: Motiv, Himmel oder Person."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only one per mask: subject, sky or person."
+          }
+        }
+      }
+    },
+    "edit_subject_searching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Motiv wird gesucht …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for the subject …"
+          }
+        }
+      }
+    },
+    "edit_subject_searching_about" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das kann einige Sekunden dauern."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This may take some seconds."
+          }
+        }
+      }
+    },
+    "edit_subjects_most" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Masken eines Fotos können höchstens zwei verschiedene Auswahlen von Motiv, Himmel und Personen enthalten. Lösche zuerst eine dieser Masken."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first."
           }
         }
       }
@@ -9467,6 +9841,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This device couldn’t store the sign-in securely. Restart it and try again."
+          }
+        }
+      }
+    },
+    "problem_originals_away" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server kommt gerade nicht an die Originale. Versuche es in ein paar Minuten wieder."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your server doesn’t get to the originals right now. Try again in a few minutes."
           }
         }
       }

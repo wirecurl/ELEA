@@ -86,16 +86,18 @@ final class EditDesk {
     private(set) var isSaving = false {
         didSet {
             looks.isHeld = isSaving
-            takeLight()
+            goOn()
         }
     }
     /// Whether a finger is anywhere on the editor.
     @ObservationIgnored var isTouched = false {
         // What the finger held hears of its end in the same turn.
-        didSet { if !isTouched { Task { takeLight() } } }
+        didSet { if !isTouched { Task { goOn() } } }
     }
     /// What the edit is to start from once nobody holds anything of it.
     @ObservationIgnored private var found: Found?
+    /// What else waits for that.
+    @ObservationIgnored private var waiting: (() -> Void)?
 
     private enum Found {
         case light(Light)
@@ -142,13 +144,27 @@ final class EditDesk {
             case .making: break
             case .unknown: pause = pauses.popFirst()
             }
-            takeLight()
+            goOn()
             guard let pause, (try? await Task.sleep(for: pause * long)) != nil else { return }
         }
     }
 
+    /// Does something as soon as nobody holds anything of the edit, in place of what waits for that.
+    func onceFree(_ act: @escaping () -> Void) {
+        waiting = act
+        goOn()
+    }
+
+    private func goOn() {
+        guard !isTouched, !isReshaping, !isSaving else { return }
+        takeLight()
+        guard let waiting else { return }
+        self.waiting = nil
+        waiting()
+    }
+
     private func takeLight() {
-        guard let found, !isTouched, !isReshaping, !isSaving else { return }
+        guard let found else { return }
         self.found = nil
         // Nobody did anything about that.
         let problem = problem
@@ -299,6 +315,27 @@ final class EditDesk {
         editor.beginStroke(place: place, joining: joining, brush: brush, x: start.x, y: start.y, width: width)
     }
 
+    /// Whether masks can be made of something the server finds.
+    func offer(_ sought: Sought) -> Offer {
+        _ = changes
+        return editor.offer(sought: sought)
+    }
+
+    /// Whether it is found already for a further mask, or for a further shape of one.
+    func knows(_ sought: Sought, for mask: Int?) -> Bool { editor.knows(sought: sought, index: mask.map(UInt32.init)) }
+
+    /// What is in the way of that beside how many there are.
+    func limit(for sought: Sought, in mask: Int?) -> MaskLimit? {
+        _ = changes
+        return editor.limitFor(sought: sought, index: mask.map(UInt32.init))
+    }
+
+    /// Has the server look for it, which may take minutes.
+    func find(_ sought: Sought, _ search: SubjectSearch) async -> Finding {
+        let editor = editor
+        return (try? await blocking { editor.find(sought: sought, search: search) }) ?? .stopped
+    }
+
     /// Where a mask is.
     func area(of mask: Int) async -> MaskArea? {
         let editor = editor
@@ -321,7 +358,7 @@ final class EditDesk {
         readState()
         // What they were fitted to is another now, which takes too long to follow a finger.
         looks.followEdit()
-        takeLight()
+        goOn()
     }
 
     private func readState() {

@@ -13,6 +13,9 @@ struct EditPage: View {
     @State private var chosen: [EditPart: EditChoice] = [:]
     @State private var sections: SectionTables
     @State private var masking: Masking
+    @State private var search: MaskSearch
+    /// Waits with saving for what is to be part of the edit.
+    @State private var isSettling = false
     @State private var zoom: StageZoom
     @State private var isFull = false
     /// How the screen is turned for that, which waits while the photo is cropped.
@@ -22,6 +25,7 @@ struct EditPage: View {
     @AppStorage("photoSwiped") private var hasSwiped = false
     @ScaledMetric(relativeTo: .subheadline) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     private static let low: CGFloat = 480
     private static let panel: CGFloat = 392
@@ -30,7 +34,9 @@ struct EditPage: View {
         (self.desk, self.onClose) = (desk, onClose)
         _table = State(initialValue: CropTable(desk))
         _sections = State(initialValue: SectionTables(desk))
-        _masking = State(initialValue: Masking(desk))
+        let masking = Masking(desk)
+        _masking = State(initialValue: masking)
+        _search = State(initialValue: MaskSearch(desk, for: masking))
         _zoom = State(initialValue: StageZoom(desk))
         _isAcross = State(initialValue: desk.crop.crop.width > desk.crop.crop.height)
     }
@@ -95,13 +101,33 @@ struct EditPage: View {
             followPhoto()
         }
         .onChange(of: lies, followPhoto)
+        .onChange(of: desk.changes) {
+            search.follow()
+            search.hush()
+        }
+        .onChange(of: masking.index, search.follow)
+        .onChange(of: scenePhase) {
+            switch scenePhase {
+            case .active: search.appear()
+            case .background: search.disappear()
+            default: break
+            }
+        }
+        .onDisappear { search.drop() }
         .onChange(of: chosen) { sections.tools.stop() }
         .accessibilityAction(.escape) { if isFull { isFull = false } else { close() } }
     }
 
     private func bar(isNarrow: Bool) -> some View {
-        EditBar(desk: desk, isNarrow: isNarrow, isFull: $isFull, onClose: close) {
-            Task { if await desk.save() { onClose() } }
+        EditBar(desk: desk, search: search, isSettling: isSettling, isNarrow: isNarrow, isFull: $isFull, onClose: close, onSave: save)
+    }
+
+    private func save() {
+        Task {
+            isSettling = true
+            let isWhole = await search.settle()
+            isSettling = false
+            if isWhole, desk.canSave, await desk.save() { onClose() }
         }
     }
 
@@ -142,7 +168,7 @@ struct EditPage: View {
         case .looks: LookControls(desk: desk, isGrid: place.isBeside) { isKeeping = true }
         case .crop: CropControls(desk: desk, table: table, isList: place.isBeside)
         case .light, .colour, .detail: AmountControls(desk: desk, part: part, tables: sections, place: place, chosen: $chosen[part])
-        case .masks: MaskControls(desk: desk, masking: masking, place: place)
+        case .masks: MaskControls(desk: desk, masking: masking, search: search, place: place)
         }
     }
 
@@ -177,7 +203,7 @@ struct EditPage: View {
                     TurnSign(dial: grip.dial, subject: sections.tools.grip == nil ? nil : sections.tools.told).transition(.opacity)
                 }
             }
-            .overlay(alignment: .bottom) { notes.padding(.bottom, 12) }
+            .overlay(alignment: .bottom) { notes.padding(.horizontal, 8).padding(.bottom, 12) }
     }
 
     /// Takes the fingers, which do something else while the photo is cropped.
@@ -239,6 +265,7 @@ struct EditPage: View {
                     .allowsHitTesting(false)
                     .onChange(of: told, initial: true) { AccessibilityNotification.Announcement(told).post() }
             }
+            if !(isFull && isTurning) { SearchNote(search: search) }
             if desk.preview.problem != nil { FloatingNote(text: Text(.editNotDrawn)) { desk.preview.changed() } }
             if let problem = desk.problem { FloatingNote(text: Text(verbatim: problem.message)) }
         }
@@ -246,7 +273,7 @@ struct EditPage: View {
 
     private func close() {
         if desk.isSaving { return }
-        if desk.state.isChanged { asks = true } else { onClose() }
+        if desk.state.isChanged || search.isAwaited { asks = true } else { onClose() }
     }
 }
 
@@ -255,6 +282,8 @@ struct EditBar: View {
     static let margin: CGFloat = 8
 
     let desk: EditDesk
+    let search: MaskSearch
+    let isSettling: Bool
     /// In two rows.
     let isNarrow: Bool
     @Binding var isFull: Bool
@@ -308,7 +337,9 @@ struct EditBar: View {
     private var close: some View { IconAction(icon: .lucideX, name: .editClose, action: onClose) }
 
     @ViewBuilder private var steps: some View {
-        IconAction(icon: .lucideUndo2, name: .undo, action: desk.undo).disabled(!desk.state.canUndo)
+        // What is looked for was the last thing somebody did.
+        IconAction(icon: .lucideUndo2, name: .undo) { if !search.drop() { desk.undo() } }
+            .disabled(!desk.state.canUndo && search.wanted == nil)
         IconAction(icon: .lucideRedo2, name: .editRedo, action: desk.redo).disabled(!desk.state.canRedo)
     }
 
@@ -322,7 +353,9 @@ struct EditBar: View {
         }
     }
 
-    private var save: some View { SaveButton(isBusy: desk.isSaving, action: onSave).disabled(!desk.canSave) }
+    private var save: some View {
+        SaveButton(isBusy: desk.isSaving || isSettling, action: onSave).disabled(!desk.canSave && !search.isAwaited)
+    }
 }
 
 private struct Fading: ViewModifier {

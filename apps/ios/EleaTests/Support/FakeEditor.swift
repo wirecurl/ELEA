@@ -58,6 +58,12 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var drawsTints = true
         /// Where a mask took its colour; what comes of it is that of the white balance.
         var tinted: [CGPoint] = []
+        /// What the server was asked to find, what comes of that one after the other, and what is known since.
+        var sought: [Sought] = []
+        var findings: [Finding] = []
+        var known: [Sought] = []
+        var offer = Offer.ready
+        var searchLimit: MaskLimit?
         var takesStroke = true
         var strokes: [String] = []
         var saves = 0
@@ -324,7 +330,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func addShape(index: UInt32, new: NewMask, joining: MaskJoining) -> UInt32? {
         let count = now.masks[Int(index)].state.shapes.count
         guard count < now.mostShapes else { return nil }
-        change { $0.masks[Int(index)].state.shapes.append(FakeMask.shape(new == .circle ? .circle : .gradient, joining: joining)) }
+        change { $0.masks[Int(index)].state.shapes.append(FakeMask.shape(new.kind, joining: joining)) }
         return UInt32(count)
     }
     override func joinShape(place: MaskPlace, joining: MaskJoining) { change(place) { $0.joining = joining } }
@@ -363,7 +369,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         return true
     }
     override func paintedArea(painting: Painting) -> MaskArea? { MaskArea(width: 2, height: 1, bytes: Data([0, 200])) }
-    override func addMask(new: NewMask) -> UInt32? { add(FakeMask(new == .circle ? .circle : .gradient)) }
+    override func addMask(new: NewMask) -> UInt32? { add(FakeMask(new.kind)) }
     override func copyMask(index: UInt32) -> UInt32? { add(now.masks[Int(index)]) }
     private func add(_ mask: FakeMask) -> UInt32? {
         guard now.masks.count < now.mostMasks else { return nil }
@@ -374,6 +380,18 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func invertMask(index: UInt32) { change { $0.masks[Int(index)].state.isInverted.toggle() } }
     override func setMaskAmount(index: UInt32, amount: Amount, value: Double) {
         change { $0.masks[Int(index)].state.amounts[amount] = value }
+    }
+    override func offer(sought: Sought) -> Offer { now.offer }
+    override func knows(sought: Sought, index: UInt32?) -> Bool { now.known.contains(sought) }
+    override func limitFor(sought: Sought, index: UInt32?) -> MaskLimit? { now.searchLimit }
+    override func find(sought: Sought, search: SubjectSearch) -> Finding {
+        gate?.wait()
+        return answers.withLock {
+            $0.sought.append(sought)
+            let finding = $0.findings.isEmpty ? .found : $0.findings.removeFirst()
+            if finding == .found { $0.known.append(sought) }
+            return finding
+        }
     }
     override func drawsTints() -> Bool { now.drawsTints }
     override func setMaskRange(index: UInt32, low: Double, high: Double) {

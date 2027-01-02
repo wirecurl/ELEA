@@ -1874,3 +1874,138 @@ fn a_photo_turned_offline_before_an_update_keeps_its_masks_after_it() {
     assert_eq!(editor.drawing(false).framing.width, 4, "it lies on its side");
     assert!(editor.drawing(false).development.masks.remove(0).subject.is_some());
 }
+
+/// What the server says of itself while it finds the subject and the sky of photos, or nothing.
+fn finding(finds: bool) -> ResponseTemplate {
+    let info = json!({
+        "version": "0.9.0", "needsSetup": false, "passkeys": true, "editing": elea_protocol::SKY_SINCE,
+        "subjects": finds, "sky": finds,
+    });
+    ResponseTemplate::new(200).set_body_json(info)
+}
+
+fn search_address() -> String {
+    format!("/api/assets/{PHOTO}/subject")
+}
+
+fn refusing(status: u16, code: &str) -> ResponseTemplate {
+    ResponseTemplate::new(status).set_body_json(json!({ "error": code, "message": "" }))
+}
+
+/// The server with a photo of which it finds the left half, and what it says of itself.
+fn with_found(info: ResponseTemplate) -> Server {
+    let server = with_pictures(&json!({}));
+    answers_first(&server, "GET", "/api/server", info);
+    server.answers("POST", &search_address(), ResponseTemplate::new(200).set_body_json(json!({ "map": LEFT })));
+    server.answers("GET", &map_address(), left_half());
+    server
+}
+
+fn answers_first(server: &Server, verb: &str, address: &str, answer: ResponseTemplate) {
+    let first = Mock::given(method(verb)).and(path(address)).respond_with(answer);
+    server.runtime.block_on(first.with_priority(1).mount(&server.mock));
+}
+
+#[test]
+fn what_the_server_finds_is_drawn_and_looked_for_once() {
+    let server = with_found(finding(true));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert_eq!((editor.offer(Sought::Subject), editor.knows(Sought::Subject, None)), (Offer::Ready, false));
+    assert_eq!(editor.add_mask(NewMask::Subject), None, "it is not found yet");
+
+    assert_eq!(editor.find(Sought::Subject, &SubjectSearch::new()), Finding::Found);
+    assert!(editor.knows(Sought::Subject, None) && !editor.knows(Sought::Sky, None));
+    assert!(!editor.state().can_undo, "nothing is made of it yet");
+    assert_eq!((editor.add_mask(NewMask::Subject), editor.add_mask(NewMask::Background)), (Some(0), Some(1)));
+    editor.set_mask_amount(0, Amount::Exposure, 2.0);
+    let kinds: Vec<_> = editor.masks().masks.into_iter().map(|mask| mask.kind).collect();
+    assert_eq!(kinds, [MaskKind::Subject, MaskKind::Background]);
+    let of = |index| {
+        let area = editor.mask_area(index).expect("an area");
+        (area.bytes[0], area.bytes[area.width as usize - 1])
+    };
+    assert_eq!((of(0), of(1)), ((255, 0), (0, 255)));
+    assert!(editor.drawing(true).development.masks.remove(0).subject.is_some());
+
+    editor.save().expect("saved");
+    server.runtime.block_on(server.mock.reset());
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
+    let again = opened(&app);
+    assert!(again.knows(Sought::Subject, None), "a mask is of it");
+    assert_eq!(again.add_mask(NewMask::Subject), Some(2));
+}
+
+#[test]
+fn a_mask_is_of_one_thing_that_was_found_and_a_photo_of_two() {
+    let server = with_found(finding(true));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    for sought in [Sought::Subject, Sought::Sky] {
+        assert_eq!(
+            (editor.limit_for(sought, None), editor.find(sought, &SubjectSearch::new())),
+            (None, Finding::Found)
+        );
+    }
+    assert_eq!(editor.add_mask(NewMask::Sky), Some(0));
+    assert_eq!(editor.limit_for(Sought::Subject, Some(0)), Some(MaskLimit::OtherSubject));
+    assert_eq!(editor.add_shape(0, NewMask::AroundSky, MaskJoining::Add), Some(1));
+    assert_eq!(editor.limit_for(Sought::Sky, Some(0)), None);
+    assert_eq!(editor.add_shape(0, NewMask::Subject, MaskJoining::Add), None);
+    let shapes: Vec<_> = editor.masks().masks.remove(0).shapes.into_iter().map(|shape| shape.kind).collect();
+    assert_eq!(shapes, [MaskKind::Sky, MaskKind::AroundSky]);
+}
+
+#[test]
+fn why_nothing_was_found_is_told_apart() {
+    let refusals = [
+        (refusing(409, "subjects_disabled"), SearchProblem::TurnedOff),
+        (refusing(503, "model_not_ready"), SearchProblem::NoModel),
+        (refusing(429, "too_many_subjects"), SearchProblem::Busy),
+        (refusing(503, "not_enough_memory"), SearchProblem::NoMemory),
+        (refusing(503, "originals_unavailable"), SearchProblem::OriginalsAway),
+        (refusing(500, "subject_failed"), SearchProblem::Failed),
+        (ResponseTemplate::new(503), SearchProblem::Offline),
+    ];
+    let nothing = ResponseTemplate::new(200).set_body_json(json!({ "map": null }));
+    let refusals = refusals.map(|(answer, problem)| (answer, Finding::Failed { problem }));
+    for (answer, finding) in refusals.into_iter().chain([(nothing, Finding::NothingClear)]) {
+        let server = with_found(self::finding(true));
+        answers_first(&server, "POST", &search_address(), answer);
+        let app = refreshed(&server);
+        let editor = opened(&app);
+        assert_eq!(
+            (editor.find(Sought::Sky, &SubjectSearch::new()), editor.knows(Sought::Sky, None)),
+            (finding, false)
+        );
+    }
+}
+
+#[test]
+fn a_search_that_somebody_gave_up_is_over() {
+    let server = with_found(finding(true));
+    let waits = ResponseTemplate::new(200).set_delay(Duration::from_secs(3600));
+    answers_first(&server, "POST", &search_address(), waits);
+    let app = refreshed(&server);
+    let (editor, search) = (opened(&app), SubjectSearch::new());
+    std::thread::scope(|scope| {
+        let found = scope.spawn(|| editor.find(Sought::Subject, &search));
+        search.stop();
+        assert_eq!(found.join().expect("an answer"), Finding::Stopped);
+    });
+}
+
+#[test]
+fn what_cannot_be_looked_for_is_offered_to_nobody_who_could_not_change_that() {
+    for (is_admin, offer) in [(false, Offer::None), (true, Offer::TurnedOff)] {
+        let server = with_found(finding(false));
+        let id = "0197a5f2-7c1b-7000-8000-000000000001";
+        let me = json!({ "id": id, "username": "anna", "name": "Anna", "isAdmin": is_admin, "personalLibraryId": id });
+        answers_first(&server, "GET", "/api/me", ResponseTemplate::new(200).set_body_json(me));
+        let editor = opened(&refreshed(&server));
+        assert_eq!((editor.offer(Sought::Subject), editor.offer(Sought::Sky)), (offer, Offer::None), "{is_admin}");
+    }
+    let server = with_photo();
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
+    assert_eq!(opened(&refreshed(&server)).offer(Sought::Subject), Offer::None, "the server is too old");
+}

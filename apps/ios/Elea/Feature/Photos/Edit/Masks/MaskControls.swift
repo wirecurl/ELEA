@@ -6,6 +6,7 @@ import SwiftUI
 struct MaskControls: View {
     let desk: EditDesk
     let masking: Masking
+    let search: MaskSearch
     let place: ControlPlace
 
     /// Whether the masks are to show where the shapes of the chosen one do.
@@ -311,6 +312,28 @@ struct MaskControls: View {
         MenuAction(icon: .lucideSquareAxisHorizontal, name: .editMaskGradient) { masking.add(.gradient, joining: joining) }
         MenuAction(icon: .lucideCircleDashed, name: .editMaskCircle) { masking.add(.circle, joining: joining) }
         MenuAction(icon: .lucideBrush, name: .editMaskBrush) { masking.beginPainting(joining: joining) }
+        ForEach(Sought.all, id: \.self) { found($0, joining: joining) }
+    }
+
+    /// What the server finds, and all around that.
+    @ViewBuilder
+    private func found(_ sought: Sought, joining: MaskJoining?) -> some View {
+        switch desk.offer(sought) {
+        case .none: EmptyView()
+        case .turnedOff: if joining == nil { Blocked(new: sought.new.itself, reason: sought.off) }
+        case .ready:
+            if let limit = desk.limit(for: sought, in: joining == nil ? nil : masking.index) {
+                Blocked(new: sought.new.itself, reason: limit.told)
+            } else {
+                add(sought.new.itself, sought, joining: joining)
+                // Taking away what is around something is keeping only that, and the other way round.
+                if joining == nil || joining == .add { add(sought.new.around, sought, joining: joining) }
+            }
+        }
+    }
+
+    private func add(_ new: NewMask, _ sought: Sought, joining: MaskJoining?) -> some View {
+        MenuAction(icon: new.kind.icon, name: new.kind.name) { search.add(new, sought, joining: joining) }
     }
 }
 
@@ -318,12 +341,30 @@ private extension MaskTint {
     var colour: Color { Color(.sRGB, red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255) }
 }
 
-private extension MaskLimit {
+/// A mask there cannot be, and why.
+private struct Blocked: View {
+    let new: NewMask
+    let reason: LocalizedStringResource
+
+    var body: some View {
+        Button {
+        } label: {
+            Text(new.kind.name)
+            Text(reason)
+            Image(new.kind.icon)
+        }
+        .disabled(true)
+    }
+}
+
+extension MaskLimit {
     var told: LocalizedStringResource {
         switch self {
         case .masks(let most): .editMasksMost(Int(most))
         case .parts(let most): .editShapesMost(Int(most))
         case .shapes(let most): .editShapesMostAll(Int(most))
+        case .subjects: .editSubjectsMost
+        case .otherSubject: .editSubjectOther
         }
     }
 }

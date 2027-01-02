@@ -9,6 +9,7 @@ use elea_library::masks::{
     self, Full, GradientEnd, Joining, MaskGrip as Held, MaskKind as Kind, MaskMap, Radius, ShapePlace,
 };
 use elea_library::{Editor, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, MaskShape, Rect, Setting};
+use elea_protocol::MAX_SUBJECTS;
 
 use super::amounts::{Amount, Place};
 use super::editor::{PhotoEditor, lock};
@@ -72,16 +73,10 @@ impl From<Kind> for MaskKind {
 pub enum NewMask {
     Gradient,
     Circle,
-}
-
-impl NewMask {
-    fn in_middle(self, editor: &Editor) -> Mask {
-        let (edit, size) = (editor.geometry(), editor.size());
-        match self {
-            Self::Gradient => masks::new_gradient(&edit, size),
-            Self::Circle => masks::new_circle(&edit, size),
-        }
-    }
+    Subject,
+    Background,
+    Sky,
+    AroundSky,
 }
 
 /// What is in the way of a further mask or shape, with how many there can be of it.
@@ -98,6 +93,12 @@ pub enum MaskLimit {
     Shapes {
         most: u32,
     },
+    /// What the server found in the photo.
+    Subjects {
+        most: u32,
+    },
+    /// The mask is of something else that the server found.
+    OtherSubject,
 }
 
 /// What a further shape of a mask does to those before it.
@@ -265,12 +266,13 @@ fn setting_of(amount: Amount) -> Option<Setting> {
     }
 }
 
-fn limit_of(full: Full) -> MaskLimit {
+pub(super) fn limit_of(full: Full) -> MaskLimit {
     match full {
         Full::Masks => MaskLimit::Masks { most: count(MAX_MASKS) },
         Full::Parts => MaskLimit::Parts { most: count(MAX_PARTS + 1) },
-        // The rest is about what is found.
-        Full::Shapes | Full::Subjects | Full::OtherSubject => MaskLimit::Shapes { most: count(MAX_SHAPES) },
+        Full::Shapes => MaskLimit::Shapes { most: count(MAX_SHAPES) },
+        Full::Subjects => MaskLimit::Subjects { most: count(MAX_SUBJECTS) },
+        Full::OtherSubject => MaskLimit::OtherSubject,
     }
 }
 
@@ -399,18 +401,17 @@ impl PhotoEditor {
         }
     }
 
-    /// Adds a mask in the middle of what shows, which changes nothing yet; its place, or `None` when there is no room.
+    /// Adds a mask in the middle of what shows or of what is found in the photo, which changes nothing yet; its place, or
+    /// `None` when there is no room or nothing of the kind is found.
     pub fn add_mask(&self, new: NewMask) -> Option<u32> {
-        let mut editor = lock(&self.editor);
-        let mask = new.in_middle(&editor);
-        editor.add_mask(mask).map(count)
+        let mask = self.made(new, None)?;
+        lock(&self.editor).add_mask(mask).map(count)
     }
 
     /// The same with a further shape of a mask.
     pub fn add_shape(&self, index: u32, new: NewMask, joining: MaskJoining) -> Option<u32> {
-        let mut editor = lock(&self.editor);
-        let shape = new.in_middle(&editor);
-        editor.add_shape(index as usize, shape, joining.into()).map(count)
+        let shape = self.made(new, Some(index))?;
+        lock(&self.editor).add_shape(index as usize, shape, joining.into()).map(count)
     }
 
     /// Has a further shape do something else to those before it.

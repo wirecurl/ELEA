@@ -10,6 +10,7 @@ mod negative;
 mod painting;
 mod pick;
 mod ranges;
+mod search;
 
 use elea_library::EditStatus as Status;
 
@@ -30,6 +31,7 @@ pub use negative::{Corners, Detail, Development, Framing, Negative, Table, Texel
 pub use painting::{MaskBrush, Painting};
 pub use pick::Picking;
 pub use ranges::{MaskRange, MaskTint, usual_tolerance};
+pub use search::{Finding, Offer, SearchProblem, Sought, SubjectSearch};
 
 use crate::{Engine, Problem};
 
