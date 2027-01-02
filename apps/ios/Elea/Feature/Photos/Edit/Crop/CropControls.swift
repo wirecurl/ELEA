@@ -85,8 +85,6 @@ struct CropControls: View {
             IconAction(icon: .lucideCaretsToAxisDashedVertical, name: .editMirror, action: table.mirror)
             IconAction(icon: .lucideWandSparkles, name: .editAutomatic, action: desk.level)
         }
-        // As the system's own bars: they show what is held in large.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     @ViewBuilder private var orientations: some View {

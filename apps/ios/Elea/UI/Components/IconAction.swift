@@ -65,6 +65,8 @@ extension View {
             Image(icon)
             Text(name)
         }
+        // Its place does not grow, so as in the system's own bars what is held shows in large.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     /// Icons as a pill of glass that floats over the content.
