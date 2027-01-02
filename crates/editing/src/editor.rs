@@ -141,7 +141,7 @@ impl CopiedColour {
     }
 
     fn from_colour(colour: &Colour) -> Option<Self> {
-        (!colour.adjustments.is_neutral()).then(|| Self(colour.clone()))
+        (!colour.adjustments.is_neutral() || !colour.is_all_known()).then(|| Self(colour.clone()))
     }
 
     /// The edit of another photo, or none, with this light and colour and their style in the place of its own. It may start
@@ -440,6 +440,12 @@ impl Editor {
     #[must_use]
     pub fn adjustments(&self) -> &Adjustments {
         &self.colour().adjustments
+    }
+
+    /// The same with what only a later version knows of them.
+    #[must_use]
+    pub fn colour(&self) -> &Colour {
+        &self.work().colour
     }
 
     #[must_use]
@@ -919,10 +925,6 @@ impl Editor {
 
     fn work(&self) -> &Work {
         &self.steps[self.at].work
-    }
-
-    fn colour(&self) -> &Colour {
-        &self.work().colour
     }
 
     fn draft(&self) -> Draft {
@@ -1768,6 +1770,43 @@ mod tests {
         assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
         assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
         assert!(laid.is_of_a_later_version(Subjects::Unknown), "what a later version set stays");
+    }
+
+    #[test]
+    fn what_only_a_later_version_knows_of_light_and_colour_is_told_and_copied() {
+        let of = |adjustments: &Value, style: &Value| {
+            let style = (!style.is_null()).then(|| style.clone());
+            let edit = json!({
+                "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
+                "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 }, "adjustments": adjustments,
+            });
+            Editor::new(SIZE, Settings::with_style(edit, style), false)
+        };
+        let warm = json!({ "strength": 100.0, "fitted": { "tint": 4.0 } });
+        let later_style = json!({ "strength": 100.0, "fitted": { "tint": 4.0 }, "grain": 2 });
+        for (adjustments, style, is_known) in [
+            (json!({ "tint": 4.0 }), json!(null), true),
+            (json!({ "tint": 4.0 }), warm, true),
+            (json!({ "tint": 4.0 }), later_style, false),
+            (json!({ "haze": 3 }), json!(null), false),
+            (json!({ "contrast": 9.0, "grain": { "amount": 5.0, "colour": 1 } }), json!(null), false),
+        ] {
+            let mut editor = of(&adjustments, &style);
+            let copied = editor.copy_colour().expect("light and colour");
+            for _ in 0..2 {
+                assert_eq!(editor.colour().is_all_known(), is_known, "{adjustments} {style}");
+                editor.set_amount(Setting::Clarity, 7.0);
+                editor.settle();
+            }
+            let mut other = Editor::new(SIZE, None, false);
+            assert!(other.colour().is_all_known());
+            other.paste_colour(&copied);
+            let colour = other.result(None).0.map(|edit| edit.colour());
+            assert_eq!(colour, Some([adjustments, style]), "all of it");
+            assert_eq!(other.colour().is_all_known(), is_known);
+            other.undo();
+            assert!(other.colour().is_all_known());
+        }
     }
 
     fn raw(editor: &Editor) -> Option<Value> {
