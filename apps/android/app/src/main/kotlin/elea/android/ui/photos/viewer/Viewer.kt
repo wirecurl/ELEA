@@ -152,9 +152,7 @@ internal fun Viewer(
     // What the code says that was tapped.
     var said by rememberSaveable(key) { mutableStateOf<String?>(null) }
     val states = remember(asset) { asset?.let { statesOf(it.edit, it.versions) }.orEmpty() }
-    // Kept without the asset, which is not there at once after the phone was turned.
-    val versionLook = retain(key) { VersionLook() }
-    val versions = asset?.takeUnless { it.isVideo }?.let { versionLook }
+    val versions = asset?.takeUnless { it.isVideo }?.let { retain(key) { VersionLook() } }
     if (versions != null) DrawsVersions(versions, library, asset, states, state.versions)
     if (state.versions) LaunchedEffect(live) { live?.stop() }
     SideEffect {
@@ -400,15 +398,17 @@ private fun rememberSubject(
     library: Library,
     key: Long,
 ): Subject? {
-    val subject by remember(library, key) {
+    // There at once after the phone was turned: what the editor retains would be gone without it.
+    var last by retain(library) { mutableStateOf<Subject?>(null) }
+    LaunchedEffect(library, key) {
         combine(library.asset(key), library.phone.file(key), library.sharedPicture(key)) { asset, file, picture ->
             asset?.let(Subject::OnServer)
                 ?: file?.let { Subject.OnPhone(key, it) }
                 ?: picture?.let(Subject::InAlbum)
-        }.filterNotNull()
-    }.collectAsState(null)
+        }.filterNotNull().collect { last = it }
+    }
     // The one before may still be there for a moment.
-    return subject?.takeIf {
+    return last?.takeIf {
         key ==
             when (it) {
                 is Subject.OnServer -> it.asset.key
