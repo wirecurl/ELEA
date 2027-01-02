@@ -756,6 +756,31 @@ class DatabaseTest {
     }
 
     @Test
+    fun `an edit that waits while a store learns what it replaces is not sent over light of a later app`() {
+        fun hazy(contrast: Int) = settings(more = ""","adjustments":{"contrast":$contrast,"haze":3}""")
+        for ((waiting, isOutdated) in listOf(settings(quarterTurns = 1) to true, hazy(5) to false)) {
+            val old = folder.root.resolve("replaces-$isOutdated.sqlite")
+            Database(old, MIGRATIONS.take(29)).use { store ->
+                store.write {
+                    it.insertAsset(1, PERSONAL)
+                    it.run("INSERT INTO edits (asset_id, settings, state) VALUES (?, ?, 'ready')", id(1), hazy(1))
+                    it.execSQL("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'photo_edit', 1)")
+                    it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+                    it.run("INSERT INTO change_edits VALUES (?, 1, ?, '[]')", id(1), waiting)
+                    it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
+                }
+            }
+            Database(old).use { database ->
+                assertEquals("it need not read all again", "end", Mirror(database).cursor())
+                val changes = Changes(database)
+                val next = checkNotNull(changes.next())
+                assertEquals(waiting to "[]", next.edit?.text to next.steps)
+                assertEquals(isOutdated, changes.isOutdated(next))
+            }
+        }
+    }
+
+    @Test
     fun `a store that was never filled begins with its first sync as before`() {
         Database(file, MIGRATIONS.take(27)).close()
         Database(file).use {

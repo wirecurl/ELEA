@@ -52,6 +52,12 @@ public fun isSameState(
     other: String,
 ): Boolean = Native.isSameState(one, other)
 
+/**
+ * What only a later app knows of a [state] of a photo, which is as [isSameState] takes it, whatever else is in it: JSON
+ * that is the same for two edits as long as nobody changed that. Null for nothing.
+ */
+public fun unknownOf(state: String): String? = Native.unknownOf(state)
+
 /** What a change did, in the few [phrases] that say most of it. */
 @Serializable
 public data class Words(

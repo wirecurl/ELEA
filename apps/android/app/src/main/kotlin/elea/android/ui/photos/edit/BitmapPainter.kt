@@ -57,6 +57,8 @@ internal class BitmapPainter(
         other: String,
     ): Boolean = isAlike(one, other)
 
+    override fun unknownOf(state: String): String? = elea.engine.unknownOf(state)
+
     override fun copied(
         colour: String,
         had: String,

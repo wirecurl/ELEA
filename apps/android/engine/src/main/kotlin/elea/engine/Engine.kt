@@ -739,6 +739,9 @@ internal object Native {
     ): Boolean
 
     @JvmStatic
+    external fun unknownOf(state: String): String?
+
+    @JvmStatic
     external fun stageTile(
         subject: Long,
         stage: String,

@@ -230,7 +230,8 @@ internal class PhotoEdits(
         val (draft, colour, masks, retouch) = shown
         val names = masks.subjects.map { it.map }
         val maps = subjects.filter { it.name in names }.map { it.content.toByteString() }
-        val change = EditChange.Set(draft.edit, colour.text, masks, retouch, steps, keep, maps)
+        val opened = trail.steps.first()
+        val change = EditChange.Set(draft.edit, colour.text, masks, retouch, steps, keep, maps, opened.colour.text)
         change(what, change, longArrayOf(key), keep?.name.orEmpty()).also { store.draw(key) }
     }
 

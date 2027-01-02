@@ -50,6 +50,11 @@ public sealed class EditChange {
         val keep: VersionNames? = null,
         /** The maps of the subjects in [masks], for the phone to keep with the edit. */
         val maps: List<ByteString> = emptyList(),
+        /**
+         * The colour the photo had when somebody began to edit it, as what a later app did to that since must not get lost.
+         * Null for what takes the place of whatever the photo shows.
+         */
+        val from: String? = null,
     ) : EditChange()
 
     /** Turns photos as they are shown clockwise by so many [quarters], on top of the edits they have. */
@@ -176,6 +181,12 @@ public interface EditRules {
         one: String,
         other: String,
     ): Boolean
+
+    /**
+     * What only a later app knows of a [state], which is as [PhotoState.text], whatever else is in it: JSON that is the
+     * same for two of them as long as nobody changed that. Null for nothing.
+     */
+    public fun unknownOf(state: String): String?
 
     /**
      * A [colour] as it is copied to a photo that [had] another one and keeps its [masks], both as [AssetEdit.colour]. It
@@ -770,12 +781,36 @@ internal fun enqueue(
             assetIds = photos.map { it.asset },
             quarterTurns = (change as? EditChange.Turn)?.quarters?.mod(4),
             edits = photos.map { it.asset to (it.after ?: none) },
+            replaces = if (field == Field.PHOTO_EDIT) replacedBy(connection, photos, rules) else emptyMap(),
             steps = (change as? EditChange.Set)?.steps,
             style = (change as? EditChange.Paste)?.let { replacing(it.colour) },
             namings = photos.singleOrNull()?.let { named[it.asset] }.orEmpty(),
         )
     }
 }
+
+/**
+ * What only a later app knows of the edits the server has of each of [photos] and of those on their way to it, as a list.
+ * Each of them can be the last one by the time another change is sent.
+ */
+private fun replacedBy(
+    connection: SQLiteConnection,
+    photos: List<EditUndo.Replaced>,
+    rules: EditRules,
+): Map<String, String> =
+    photos
+        .associate { photo ->
+            val states =
+                connection.query(
+                    """
+                    SELECT settings FROM edits WHERE asset_id = ?1
+                    UNION SELECT settings FROM change_edits WHERE asset_id = ?1 AND settings IS NOT NULL
+                    """,
+                    photo.asset,
+                ) { it.getText(0) }
+            photo.asset to states.mapNotNull(rules::unknownOf).distinct()
+        }.filterValues { it.isNotEmpty() }
+        .mapValues { (_, unknown) -> JsonArray(unknown.map(Json::parseToJsonElement)).toString() }
 
 /** Shows [photos] as they are after a change that [insert] queues, for so many at once; null for none. */
 private fun queue(
@@ -921,7 +956,7 @@ private fun EditChange.of(
 ): EditSettings? =
     when (this) {
         is EditChange.Set -> {
-            if (before?.isKnown == false) throw Impossible("unknown_edit")
+            if (before?.isKnown == false || overlooks(before, rules)) throw Impossible("unknown_edit")
             before
                 .orNone()
                 .with(edit)
@@ -944,6 +979,18 @@ private fun EditChange.of(
             null
         }
     }
+
+/** Whether it would lose what a later app did to the light and colour [now] there since it was begun. */
+private fun EditChange.Set.overlooks(
+    now: EditSettings?,
+    rules: EditRules,
+): Boolean {
+    if (from == null || now == null) return false
+
+    fun unknownOf(settings: EditSettings) = rules.unknownOf(settings.text)?.let(Json::parseToJsonElement)
+    val unknown = unknownOf(now) ?: return false
+    return listOf(from, colour).none { unknownOf(EditSettings.of(PhotoEdit.NONE).with(it)) == unknown }
+}
 
 private fun EditChange.field(photos: List<EditUndo.Replaced>) =
     when {
@@ -987,22 +1034,43 @@ internal fun undo(
     apply(connection, still.map { it.asset })
 }
 
-/** Whether the queued [change] would overwrite an edit that came since and that this app does not know. */
+/** Whether the queued [change] would overwrite what only a later app knows of an edit that came since. */
 internal fun isOutdated(
     connection: SQLiteConnection,
     change: QueuedChange,
-): Boolean {
-    fun isAnyEdit(holds: (EditSettings) -> Boolean) =
+    rules: EditRules,
+): Boolean =
+    change.field in listOf(Field.PHOTO_EDIT, Field.PHOTO_STYLE) &&
         change.assetIds.any { id ->
-            connection
-                .query("SELECT settings FROM edits WHERE asset_id = ?", id) { EditSettings.of(it.getText(0)) }
-                .any(holds)
+            val now =
+                connection.query("SELECT settings FROM edits WHERE asset_id = ?", id) { it.getText(0) }.firstOrNull()
+            when {
+                now == null -> false
+                change.field == Field.PHOTO_STYLE -> !EditSettings.of(now).hasReadableLight
+                else -> isOverwritten(connection, change.id, id, now, rules)
+            }
         }
-    return when (change.field) {
-        Field.PHOTO_EDIT -> isAnyEdit { !it.isKnown }
-        Field.PHOTO_STYLE -> isAnyEdit { !it.hasReadableLight }
-        else -> false
-    }
+
+private fun isOverwritten(
+    connection: SQLiteConnection,
+    change: Long,
+    asset: String,
+    now: String,
+    rules: EditRules,
+): Boolean {
+    val unknown = rules.unknownOf(now)?.let(Json::parseToJsonElement) ?: return false
+    val spared =
+        connection.query(
+            "SELECT settings, replaces FROM change_edits WHERE change_id = ? AND asset_id = ?",
+            change,
+            asset,
+        ) { row ->
+            // The edit itself may have arrived without an answer.
+            val own = row.textOrNull(0)?.let(rules::unknownOf)
+            listOfNotNull(own?.let(Json::parseToJsonElement)) +
+                row.textOrNull(1)?.let { Json.parseToJsonElement(it).jsonArray }.orEmpty()
+        }
+    return unknown !in spared.flatten()
 }
 
 /** The settings the queued [change] of one photo gives it; null for one that is not about that. */

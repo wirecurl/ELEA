@@ -681,7 +681,7 @@ internal class Changes(
         }
 
     /** As [elea.store.isOutdated]. */
-    fun isOutdated(change: QueuedChange): Boolean = database.look { isOutdated(it, change) }
+    fun isOutdated(change: QueuedChange): Boolean = database.look { isOutdated(it, change, rules) }
 
     /** How many changes the server does not have yet. */
     fun waiting(): Int = database.look(::countWaiting)
@@ -898,6 +898,7 @@ internal fun insert(
     places: List<QueuedPlace> = emptyList(),
     quarterTurns: Int? = null,
     edits: List<Pair<String, EditSettings?>> = emptyList(),
+    replaces: Map<String, String> = emptyMap(),
     steps: String? = null,
     style: String? = null,
     trims: List<Pair<String, VideoTrim?>> = emptyList(),
@@ -930,8 +931,8 @@ internal fun insert(
     connection.prepare("INSERT INTO change_faces (face_id, change_id, person_id) VALUES (?, ?, ?)").use { insert ->
         faces.forEach { (face, whose) -> insert.again(face, queued, whose) }
     }
-    connection.prepare("INSERT INTO change_edits VALUES (?, ?, ?, ?)").use { insert ->
-        edits.forEach { (asset, settings) -> insert.again(asset, queued, settings?.text, steps) }
+    connection.prepare("INSERT INTO change_edits VALUES (?, ?, ?, ?, ?)").use { insert ->
+        edits.forEach { (asset, settings) -> insert.again(asset, queued, settings?.text, steps, replaces[asset]) }
     }
     trims.forEach { (asset, part) ->
         connection.run("INSERT INTO change_trims VALUES (?, ?, ?, ?)", asset, queued, part?.startMs, part?.endMs)

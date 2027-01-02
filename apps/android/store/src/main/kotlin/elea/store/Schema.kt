@@ -550,4 +550,6 @@ internal val MIGRATIONS =
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
         "CREATE TABLE subject_maps (sha256 TEXT PRIMARY KEY, content BLOB NOT NULL) STRICT",
+        // What only a later app knows of the edits that one takes the place of on purpose.
+        "ALTER TABLE change_edits ADD COLUMN replaces TEXT",
     )

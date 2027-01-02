@@ -206,7 +206,7 @@ class PhotoEditsTest {
             runCurrent()
             assertEquals(
                 "a second tap is not another edit",
-                listOf("${EditChange.Set(turned, "{}", steps = trail(turned).toSend())} of [1]"),
+                listOf("${EditChange.Set(turned, "{}", steps = trail(turned).toSend(), from = "{}")} of [1]"),
                 store.done,
             )
             assertEquals(emptyList<EditMade>(), told)
@@ -242,7 +242,8 @@ class PhotoEditsTest {
             edits.save(1, trail(turned), VersionNames("Upright", "Version 1"))
             runCurrent()
             val steps = trail(turned).toSend()
-            val change = EditChange.Set(turned, "{}", steps = steps, keep = VersionNames("Upright", "Version 1"))
+            val names = VersionNames("Upright", "Version 1")
+            val change = EditChange.Set(turned, "{}", steps = steps, keep = names, from = "{}")
             assertEquals(listOf("$change of [1]", "draw 1"), store.done)
             assertEquals(listOf(Edited.SAVED_AS to "Upright"), told.map { it.what to it.name })
             assertNotNull(told.single().undo)
@@ -260,8 +261,21 @@ class PhotoEditsTest {
             edits.save(1, trail, subjects = found)
             runCurrent()
             val maps = found.take(2).map { it.content.toByteString() }
-            val change = EditChange.Set(PhotoEdit.NONE, "{}", masks, steps = trail.toSend(), maps = maps)
+            val change = EditChange.Set(PhotoEdit.NONE, "{}", masks, steps = trail.toSend(), maps = maps, from = "{}")
             assertEquals("but not one that was looked at only", listOf("$change of [1]", "draw 1"), store.done)
+        }
+
+    @Test
+    fun `saving tells with which light and colour the photo was opened`() =
+        runTest {
+            val hazy = Colour.of("""{"adjustments":{"haze":3}}""")
+            val trail =
+                Trail(Step(PhotoDraft(PhotoSize(400, 300)), hazy)).let { it.with(it.shown.copy(colour = brighter)) }
+            edits().save(1, trail)
+            runCurrent()
+            val change = EditChange.Set(PhotoEdit.NONE, brighter.text, steps = trail.toSend(), from = hazy.text)
+            assertEquals("$change of [1]", store.done.first())
+            assertTrue(hazy.text, "haze" in hazy.text)
         }
 
     @Test

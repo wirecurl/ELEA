@@ -186,6 +186,12 @@ internal object WritingPainter : EditPainter {
         other: String,
     ) = plain(one) == plain(other)
 
+    /** Takes haze for light of a later app. */
+    override fun unknownOf(state: String): String? =
+        EditSettings.of(state).run {
+            if (isKnown) Json.parseToJsonElement(adjustmentsIn(text)).jsonObject["haze"]?.toString() else text
+        }
+
     /** Says whether the light behind the photo could be had, for what would start from it. */
     override fun copied(
         colour: String,

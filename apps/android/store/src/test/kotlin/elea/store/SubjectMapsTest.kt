@@ -292,7 +292,7 @@ class SubjectMapsTest {
             store.write {
                 hashes.forEach { (name, hash) -> keepMap(it, hash, name.toByteArray()) }
                 it.run("INSERT INTO changes (id, command_id, field, value) VALUES (7, 'c7', 'photo_edit', 1)")
-                it.run("INSERT INTO change_edits VALUES (?, 7, ?, NULL)", id(2), of("change"))
+                it.run("INSERT INTO change_edits (asset_id, change_id, settings) VALUES (?, 7, ?)", id(2), of("change"))
                 val keep = """{"type":"keep","name":"c","settings":${JsonPrimitive(of("naming"))}}"""
                 val namings = """[{"type":"drop","name":"b"},$keep]"""
                 it.run("INSERT INTO change_versions VALUES (7, ?, ?)", id(2), namings)

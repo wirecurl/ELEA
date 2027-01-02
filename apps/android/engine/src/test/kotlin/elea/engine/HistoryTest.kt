@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -51,6 +52,32 @@ class HistoryTest {
         val named = style.dropLast(1) + ""","name":"Mine"}"""
         assertFalse(isSameState(edit(look), edit(look, more = ""","style":$named""")))
         assertThrows(RuntimeException::class.java) { isSameState(edit(), "{}") }
+    }
+
+    @Test
+    fun `what only a later app knows is told from what this one changes`() {
+        fun unknown(state: String) = unknownOf(state)?.let(Json::parseToJsonElement)
+        val bright = """{"contrast":5,"sharpness":{"amount":3}}"""
+        val none = ""","masks":[],"retouch":[],"eyes":[],"raw":0"""
+        listOf(edit(), edit(bright), edit(more = none)).forEach { assertNull(it, unknown(it)) }
+        val beside =
+            listOf(
+                ""","lens":null""",
+                ""","masks":[{"fog":1}]""",
+                ""","raw":9""",
+                ""","style":{"strength":50,"grain":2}""",
+            )
+        for ((later, changed) in beside.map { edit(more = it) to edit(bright, more = it) } +
+            listOf(
+                edit("""{"haze":3}""") to edit("""{"haze":3,"contrast":5}"""),
+                edit("""{"sharpness":{"mode":1}}""") to edit("""{"sharpness":{"mode":1,"amount":3}}"""),
+            )) {
+            assertNotNull(later, unknown(later))
+            assertEquals(unknown(later), unknown(changed))
+        }
+        val odd = edit("""{"contrast":{"low":5}}""")
+        assertEquals("all of what nobody reads", Json.parseToJsonElement(odd), unknown(odd))
+        assertThrows(RuntimeException::class.java) { unknownOf("[]") }
     }
 
     private fun entry(

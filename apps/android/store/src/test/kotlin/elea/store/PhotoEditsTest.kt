@@ -513,7 +513,6 @@ class PhotoEditsTest {
 
     @Test
     fun `what was queued before an edit came that the app cannot read does not overwrite it`() {
-        fun isOutdated() = changes.isOutdated(checkNotNull(changes.next())).also { sent() }
         for ((settings, isPasted) in unreadable.map { it to false } + (unknown to true)) {
             val queued =
                 listOf<() -> Unit>(
@@ -527,10 +526,89 @@ class PhotoEditsTest {
                     sync(1, settings(quarterTurns = 1))
                     queue()
                     sync(1, settings)
-                    isOutdated()
+                    isOutdated().also { sent() }
                 }
             assertEquals(settings, listOf(true, !isPasted, false, false), outdated)
         }
+    }
+
+    private fun hazy(
+        haze: Int,
+        contrast: Double = 1.0,
+    ) = ""","adjustments":{"contrast":$contrast,"haze":$haze}"""
+
+    private fun isOutdated() = changes.isOutdated(next())
+
+    /** Shows the photo as [settings] are, as its versions do. */
+    private fun show(settings: String) =
+        EditSettings.of(settings).run { changes.enqueue(EditChange.Set(edit, colour, masks, retouch), keys(1)) }
+
+    @Test
+    fun `what was saved before a later app changed the light in its own way does not overwrite that`() {
+        changes.enqueue(set(half), keys(1))
+        assertFalse(isOutdated())
+        sync(1, settings(more = ""","adjustments":{"contrast":9.0}"""))
+        assertFalse("the last one wins where all of both is known", isOutdated())
+        sync(1, settings(more = hazy(3)))
+        assertTrue(isOutdated())
+        sync(page(assets = listOf(photo(1))))
+        assertFalse("it was taken back", isOutdated())
+        sent()
+
+        for (change in listOf(EditChange.Paste(PLAIN), EditChange.Turn(1), EditChange.Reset)) {
+            sync(1, settings(more = light))
+            changes.enqueue(change, keys(1))
+            sync(1, settings(more = hazy(3)))
+            assertFalse("$change", isOutdated())
+            sent()
+        }
+    }
+
+    @Test
+    fun `what is shown in place of such light on purpose goes through`() {
+        sync(1, settings(more = hazy(3, contrast = 5.0)))
+        show(settings(quarterTurns = 1))
+        assertFalse(isOutdated())
+        sync(1, settings(more = hazy(3, contrast = 8.0)))
+        assertFalse("nothing came that the user did not want to be gone", isOutdated())
+        sync(1, settings(more = hazy(4)))
+        assertTrue(isOutdated())
+    }
+
+    @Test
+    fun `saves in a row are not in the way of each other`() {
+        // The light of another photo, more contrast with it and then an older version.
+        val edits =
+            listOf(settings(more = hazy(3)), settings(more = hazy(3, contrast = 2.0)), settings(quarterTurns = 1))
+        edits.forEach(::show)
+        edits.forEachIndexed { at, edit ->
+            assertFalse("$at before the sync", isOutdated())
+            sync(1, edit)
+            assertFalse("$at sent once more, as nobody heard the answer", isOutdated())
+            if (at < edits.lastIndex) sent()
+        }
+        sync(1, settings(more = hazy(4)))
+        assertTrue("that is of somebody else", isOutdated())
+    }
+
+    @Test
+    fun `an open editor does not save over what a later app did to the light meanwhile`() {
+        fun save(
+            from: String,
+            colour: String = PLAIN,
+        ) = changes.enqueue(EditChange.Set(half, colour, from = from), keys(1)).also { sent() }
+
+        fun colour(more: String) = EditSettings.of(settings(more = more)).colour
+        sync(1, settings(more = hazy(3)))
+        assertUnknown { save(from = PLAIN) }
+        assertUnknown { save(from = colour(hazy(2)), colour = colour(hazy(2, contrast = 7.0))) }
+        assertNotNull("it was there when the photo was opened", save(from = colour(hazy(3, contrast = 7.0))))
+        sync(1, settings(more = hazy(3)))
+        assertNotNull("it is in there as well", save(from = PLAIN, colour = colour(hazy(3, contrast = 7.0))))
+        sync(1, settings(more = ""","adjustments":{"contrast":9.0}"""))
+        assertNotNull("all of it is known", save(from = PLAIN))
+        sync(page(assets = listOf(photo(1))))
+        assertNotNull("there is no edit any more", save(from = colour(hazy(2))))
     }
 
     @Test

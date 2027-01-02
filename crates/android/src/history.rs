@@ -260,6 +260,15 @@ exported! { "elea.engine.Native"
         Ok(one.edit.is_same_state(one.style.as_ref(), &other.edit, other.style.as_ref()))
     }
 
+    /// What only a later version knows of a state of a photo, whatever else is in it; null for nothing.
+    fn unknown_of<'local>(env, state: JString<'local>) -> JString<'local> {
+        let state: Settings = serde_json::from_str(&text(env, &state)?).map_err(|_| Error::Edit)?;
+        match state.unknown(Subjects::All) {
+            Some(unknown) => Ok(env.new_string(unknown.to_string())?),
+            None => Ok(JString::null()),
+        }
+    }
+
     /// The middle of the photo in a state it was in, as a square.
     fn stage_tile<'local>(env, subject: jlong, stage: JString<'local>, side: jint, table: jlong) -> JByteArray<'local> {
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
