@@ -110,14 +110,17 @@ struct EditPage: View {
     /// Takes the fingers, which do something else while the photo is cropped.
     @ViewBuilder private var touched: some View {
         if part == .crop {
-            CropSurface(hands: table).accessibilityHidden(true)
+            TouchSurface { CropRecognizer(table) }.accessibilityHidden(true)
         } else {
-            Color.clear
-                .contentShape(.rect)
-                .gesture(StageGesture(touches: EditTouches(desk: desk, grip: turned, width: stageWidth)))
-                .accessibilityElement()
-                .accessibilityLabel(Text(.editPhoto))
-                .accessibilityAddTraits(.isImage)
+            let touches = EditTouches(desk: desk, grip: turned, width: stageWidth)
+            TouchSurface {
+                StageRecognizer(touches)
+            } update: {
+                $0.touches = touches
+            }
+            .accessibilityElement()
+            .accessibilityLabel(Text(.editPhoto))
+            .accessibilityAddTraits(.isImage)
         }
     }
 

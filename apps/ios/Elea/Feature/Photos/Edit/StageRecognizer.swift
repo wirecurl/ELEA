@@ -1,14 +1,6 @@
-import SwiftUI
+import UIKit
 
-/// Tells what fingers do on the view it is on.
-struct StageGesture: UIGestureRecognizerRepresentable {
-    let touches: StageTouches
-
-    func makeUIGestureRecognizer(context: Context) -> StageRecognizer { StageRecognizer(touches) }
-
-    func updateUIGestureRecognizer(_ recognizer: StageRecognizer, context: Context) { recognizer.touches = touches }
-}
-
+/// Tells what fingers do on the photo.
 final class StageRecognizer: UIGestureRecognizer {
     /// For the next finger that lands.
     var touches: StageTouches

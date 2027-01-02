@@ -1,20 +1,6 @@
-import SwiftUI
+import UIKit
 
-/// A clear surface that tells what fingers do to the crop below it. A view of its own, for a recognizer that SwiftUI puts
-/// into the page tells where fingers are on that.
-struct CropSurface: UIViewRepresentable {
-    let hands: CropHands
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isMultipleTouchEnabled = true
-        view.addGestureRecognizer(CropRecognizer(hands))
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {}
-}
-
+/// Follows all fingers on the crop.
 final class CropRecognizer: UIGestureRecognizer {
     private let hands: CropHands
     private var fingers: CropFingers<UITouch>?
