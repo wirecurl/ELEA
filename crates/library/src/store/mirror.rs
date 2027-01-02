@@ -650,6 +650,14 @@ pub(super) mod tests {
             household
         }
 
+        /// The same after an update to an app that does this with them.
+        pub fn reopened(self, subjects: Subjects) -> Self {
+            let Self { store, _directory: directory, anna, ben, personal, shared } = self;
+            drop(store);
+            let store = Store::open_for(&directory.path().join("library.sqlite3"), subjects).expect("store");
+            Self { store, _directory: directory, anna, ben, personal, shared }
+        }
+
         /// Syncs one page holding `rows` and nothing else.
         pub fn sync(&self, rows: &Value) {
             let epoch = self.store.begin_refresh();

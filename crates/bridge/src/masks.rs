@@ -43,11 +43,12 @@ impl From<MaskKind> for ffi::MaskKind {
             MaskKind::Gradient => Self::Gradient,
             MaskKind::Circle => Self::Circle,
             MaskKind::Brush => Self::Brush,
-            // Edits with a person are left to the server, so none is ever named.
-            MaskKind::Subject | MaskKind::Person => Self::Subject,
-            MaskKind::Background | MaskKind::AroundPerson => Self::Background,
+            MaskKind::Subject => Self::Subject,
+            MaskKind::Background => Self::Background,
             MaskKind::Sky => Self::Sky,
             MaskKind::AroundSky => Self::AroundSky,
+            MaskKind::Person => Self::Person,
+            MaskKind::AroundPerson => Self::AroundPerson,
         }
     }
 }

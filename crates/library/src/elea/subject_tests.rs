@@ -14,7 +14,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{ASSET, DEVICE, drawn, key_of, one_user, quarters, quit, sent, signed_in, stand_in};
 use super::testing::{
-    MemorySecrets, PASSWORD, TestServer, User, left_half, named, open_for, paths, upper_half, wait_for, wait_until,
+    MemorySecrets, PASSWORD, TestServer, User, left_half, named, open, open_for, paths, upper_half, wait_for,
+    wait_until,
 };
 use crate::media::{MediaCache, MediaKind};
 use crate::{
@@ -168,21 +169,54 @@ fn a_photo_is_never_shown_without_a_mask_whose_map_is_missing() {
 }
 
 #[test]
-fn a_mask_of_one_person_is_left_to_the_server() {
-    let server = TestServer::start();
-    let anna = server.admin().clone();
-    let asset = server.upload_quarters(&anna);
-    edit_there(&server, &anna, asset, dark_around(vec![server.find_subject(asset, SubjectKind::Person)]));
-    let directory = tempfile::tempdir().expect("temp dir");
-    let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::NoPersons);
-    library.sign_in_elea(&server.url, &anna.username, PASSWORD, DEVICE).expect("sign in");
-    wait_until(&events, || library.timeline(&Scope::Library).expect("timeline").len() == 1);
-    let key = key_of(&library, &Scope::Library, asset);
-    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
-
-    let (shown, _) = quarters(&library, key);
-    assert_eq!(shown.map(|quarter| quarter.into_iter().all(|channel| channel < 60)), [false, true, false, true]);
+fn a_mask_of_one_person_from_elsewhere_opens_whole_before_the_server_has_drawn_it_and_stays() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let map = named(&left_half());
+    let masks =
+        json!([{ "subject": { "map": map, "kind": "person" }, "inverted": true, "adjustments": { "exposure": -5.0 } }]);
+    let server = runtime.block_on(async {
+        let server = one_user().await;
+        let page = reqwest::get(format!("{}/api/sync", server.uri())).await.expect("a page");
+        let mut page = page.json::<serde_json::Value>().await.expect("JSON");
+        let mut settings = json!(PhotoEdit::none());
+        settings["masks"] = masks.clone();
+        page["assets"][0]["edit"] = json!({ "settings": settings, "state": "pending", "rendering": null });
+        let picture = ResponseTemplate::new(200).set_body_raw(super::testing::jpeg(1), "image/jpeg");
+        for (address, answer) in [
+            ("server".to_owned(), finding(true)),
+            ("sync".to_owned(), ResponseTemplate::new(200).set_body_json(page)),
+            ("commands".to_owned(), ResponseTemplate::new(200).set_body_json(json!({}))),
+            (format!("assets/{ASSET}/preview"), picture),
+            (format!("assets/{ASSET}/subject/{map}"), png(left_half())),
+        ] {
+            let given = Mock::given(path(format!("/api/{address}"))).respond_with(answer).with_priority(1);
+            given.mount(&server).await;
+        }
+        server
+    });
+    let (directory, secrets) = (tempfile::tempdir().expect("temp dir"), MemorySecrets::default());
+    // First with an app that draws none, as before an update.
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    let key = key_of(&library, &Scope::Library, ASSET.parse().expect("an id"));
     assert_eq!(library.editor(key).map(drop).expect_err("no editor").kind(), ErrorKind::LaterEdit);
+    quit(library, &events);
+
+    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
+    let mut editor = library.editor(key).expect("the editor opens");
+    assert_eq!(json!(editor.masks()), json!(serde_json::from_value::<Vec<Mask>>(masks).expect("masks")));
+    assert!(library.darkroom(key).expect("the photo").knows_subject(&map), "where the person is");
+    let before = editor.masks().to_vec();
+    editor.set_amount(crate::Setting::Exposure, 0.4);
+    library.save_edit(key, &editor, None).expect("saved");
+    assert_eq!(library.editor(key).expect("the editor").masks(), before);
+    sent(&library, &events);
+    let asked = runtime.block_on(server.received_requests()).expect("recorded");
+    let command = asked.iter().rfind(|request| request.url.path() == "/api/commands").expect("a command");
+    let command = command.body_json::<serde_json::Value>().expect("JSON");
+    let told: Vec<Mask> = serde_json::from_value(command["command"]["edit"]["masks"].clone()).expect("masks");
+    assert_eq!(told, before, "{command}");
     quit(library, &events);
 }
 

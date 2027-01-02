@@ -22,22 +22,14 @@ pub(super) fn read_edits(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Res
     Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file, subjects })
 }
 
-fn subjects(number: i64) -> Subjects {
-    [Subjects::NoPersons, Subjects::All].into_iter().find(|subjects| number_of(*subjects) == number).unwrap_or_default()
-}
-
-const fn number_of(subjects: Subjects) -> i64 {
-    match subjects {
-        Subjects::Unknown => 0,
-        Subjects::NoPersons => 1,
-        Subjects::All => 2,
-    }
+fn subjects(all: bool) -> Subjects {
+    if all { Subjects::All } else { Subjects::Unknown }
 }
 
 /// Lets SQL on this connection ask which masks of what the server finds the app draws.
 pub(super) fn tell_of_subjects(connection: &Connection, subjects: Subjects) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
-    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(number_of(subjects)))
+    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(subjects == Subjects::All))
 }
 
 pub(super) fn subjects_of_app(connection: &Connection) -> rusqlite::Result<Subjects> {
@@ -853,17 +845,30 @@ mod tests {
         assert_eq!(store.stylable(&[album.key]).expect("which").photos, [album.key]);
     }
 
+    /// What is stored of a photo goes by what the app could draw when the server told of it.
     #[test]
-    fn a_mask_of_a_person_is_drawn_only_by_an_app_with_words_for_persons() {
-        for (subjects, is_drawn) in [(Subjects::NoPersons, false), (Subjects::All, true)] {
-            let album = Album::of(subjects);
-            let mut edit = json!(cropped());
-            edit["masks"] = json!([{ "subject": { "map": "5b".repeat(32), "kind": "person" }, "inverted": true }]);
-            album.sync("pending", &edit, None);
-            assert_eq!(matches!(album.picture(), Picture::Made(_)), is_drawn, "{subjects:?}");
-            let summary = album.home.store.edit_summary(album.key).expect("summary").expect("the photo");
-            assert_eq!(summary.later, !is_drawn, "{subjects:?}");
-        }
+    fn a_photo_told_of_before_the_app_drew_its_masks_is_right_once_the_server_has_drawn_it() {
+        let album = Album::new();
+        let mut edit = json!(cropped());
+        edit["masks"] = json!([{ "subject": { "map": "5b".repeat(32), "kind": "person" }, "inverted": true }]);
+        album.sync("pending", &edit, None);
+        assert_eq!(album.picture(), Picture::Drawn);
+
+        let Album { home, asset, key } = album;
+        let album = Album { home: home.reopened(Subjects::All), asset, key };
+        assert!(matches!(album.picture(), Picture::Made(_)), "it can be drawn by now");
+        let summary = album.home.store.edit_summary(key).expect("summary").expect("the photo");
+        assert_eq!((summary.status, summary.later), (EditStatus::Pending, false));
+        let half = 200.0 / 300.0;
+        let drawn = Uuid::now_v7();
+        album.sync("ready", &edit, Some((drawn, 200, 300)));
+        assert_eq!((album.picture(), album.status()), (Picture::Drawn, EditStatus::Ready));
+        assert!((album.ratio() - half).abs() < 1e-6, "{}", album.ratio());
+        assert_eq!(album.row().version, rendition_version(Some(&drawn.to_string())), "the picture of the server");
+
+        // Or told of again meanwhile.
+        album.sync("pending", &edit, None);
+        assert!((album.ratio() - half).abs() < 1e-6 && matches!(album.picture(), Picture::Made(_)));
     }
 
     #[test]

@@ -131,12 +131,19 @@ QString kindOf(MaskKind kind)
         return EditHistory::tr("Sky");
     if (kind == MaskKind::AroundSky)
         return EditHistory::tr("Everything but the sky");
+    if (kind == MaskKind::Person)
+        return EditHistory::tr("Person");
+    if (kind == MaskKind::AroundPerson)
+        return EditHistory::tr("Everything but one person");
     return kind == MaskKind::Circle ? EditHistory::tr("Circle") : EditHistory::tr("Brush");
 }
 
 QString maskOf(const Phrase &phrase)
 {
-    return kindOf(phrase.mask) + u' ' + QLocale().toString(phrase.number);
+    const QString number = QLocale().toString(phrase.number);
+    if (phrase.mask == MaskKind::AroundPerson)
+        return EditHistory::tr("Everything but person %1").arg(number);
+    return kindOf(phrase.mask) + u' ' + number;
 }
 
 QString shapeAdded(const Phrase &phrase)

@@ -1119,6 +1119,10 @@ mod ffi {
         Sky,
         /// Everything but the sky.
         AroundSky,
+        /// One of the persons in the photo.
+        Person,
+        /// Everything but one of them.
+        AroundPerson,
     }
 
     /// What the server finds in a photo for masks.
@@ -3381,8 +3385,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
         let count = if let elea_library::Event::LeftOut(count) = &event { *count } else { 0 };
         sink.deliver(kind, error, message, u32::try_from(count).unwrap_or(u32::MAX), read);
     });
-    let library =
-        elea_library::Library::open_for(paths, Box::new(elea_library::SystemSecrets), events, Subjects::NoPersons)?;
+    let library = elea_library::Library::open_for(paths, Box::new(elea_library::SystemSecrets), events, Subjects::All)?;
     Ok(Box::new(Library(library)))
 }
 
@@ -5278,7 +5281,7 @@ impl Stage {
 }
 
 fn history_of(entries: &str, width: u32, height: u32) -> Box<History> {
-    Box::new(History(elea_library::history_of(entries, (width, height), Subjects::NoPersons)))
+    Box::new(History(elea_library::history_of(entries, (width, height), Subjects::All)))
 }
 
 fn original_stage() -> Box<Stage> {

@@ -2310,6 +2310,18 @@
         <translation>Alles außer Himmel</translation>
     </message>
     <message>
+        <source>Person</source>
+        <translation>Person</translation>
+    </message>
+    <message>
+        <source>Everything but one person</source>
+        <translation>Alles außer Person</translation>
+    </message>
+    <message>
+        <source>Everything but person %1</source>
+        <translation>Alles außer Person %1</translation>
+    </message>
+    <message>
         <source>Brush</source>
         <translation>Pinsel</translation>
     </message>
@@ -4324,6 +4336,18 @@
     <message>
         <source>Everything but the sky</source>
         <translation>Alles außer Himmel</translation>
+    </message>
+    <message>
+        <source>Person</source>
+        <translation>Person</translation>
+    </message>
+    <message>
+        <source>Everything but one person</source>
+        <translation>Alles außer Person</translation>
+    </message>
+    <message>
+        <source>Everything but person %1</source>
+        <translation>Alles außer Person %1</translation>
     </message>
     <message>
         <source>The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first.</source>

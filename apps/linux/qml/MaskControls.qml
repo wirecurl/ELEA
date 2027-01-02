@@ -34,7 +34,9 @@ ColumnLayout {
         { value: MaskTool.Kind.Subject, name: "Subject", label: root.kindName(MaskTool.Kind.Subject), icon: "focus" },
         { value: MaskTool.Kind.Background, name: "Background", label: root.kindName(MaskTool.Kind.Background), icon: "wallpaper" },
         { value: MaskTool.Kind.Sky, name: "Sky", label: root.kindName(MaskTool.Kind.Sky), icon: "cloud" },
-        { value: MaskTool.Kind.AroundSky, name: "AroundSky", label: root.kindName(MaskTool.Kind.AroundSky), icon: "mountain" }
+        { value: MaskTool.Kind.AroundSky, name: "AroundSky", label: root.kindName(MaskTool.Kind.AroundSky), icon: "mountain" },
+        { value: MaskTool.Kind.Person, name: "Person", label: root.kindName(MaskTool.Kind.Person), icon: "person" },
+        { value: MaskTool.Kind.AroundPerson, name: "AroundPerson", label: root.kindName(MaskTool.Kind.AroundPerson), icon: "person-off" }
     ]
     readonly property var joinings: [
         { value: MaskTool.Joining.Add, name: "joinAdd", label: qsTr("Add"), icon: "squares-unite" },
@@ -77,6 +79,10 @@ ColumnLayout {
             return qsTr("Sky")
         case MaskTool.Kind.AroundSky:
             return qsTr("Everything but the sky")
+        case MaskTool.Kind.Person:
+            return qsTr("Person")
+        case MaskTool.Kind.AroundPerson:
+            return qsTr("Everything but one person")
         default:
             return qsTr("Brush")
         }
@@ -84,12 +90,15 @@ ColumnLayout {
 
     // Whether the name already says that it is everything around something.
     function isNamedAround(kind: int): bool {
-        return kind === MaskTool.Kind.Background || kind === MaskTool.Kind.AroundSky
+        return kind === MaskTool.Kind.Background || kind === MaskTool.Kind.AroundSky || kind === MaskTool.Kind.AroundPerson
     }
 
     function maskName(index: int): string {
         const name = root.tool.names[index]
-        return name === undefined ? "" : root.kindName(name.kind) + " " + name.number
+        if (name === undefined)
+            return ""
+        return name.kind === MaskTool.Kind.AroundPerson ? qsTr("Everything but person %1").arg(name.number)
+                                                        : root.kindName(name.kind) + " " + name.number
     }
 
     // What the shape does to those before it and its kind, with a number where that alone does not tell.

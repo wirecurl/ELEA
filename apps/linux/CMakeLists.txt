@@ -324,7 +324,7 @@ qt_add_qml_module(eleaui
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/scissors.svg icons/start-here.svg icons/end-here.svg icons/upright.svg icons/warning.svg
         icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/move-vertical.svg icons/pipette.svg icons/square-axis-horizontal.svg
         icons/squares-intersect.svg icons/squares-subtract.svg icons/squares-unite.svg
-        icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
+        icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/person-off.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
         icons/star.svg icons/star-filled.svg icons/luggage.svg icons/image-down.svg icons/inbox.svg icons/ban.svg
         icons/cloud.svg icons/focus.svg icons/mountain.svg icons/wallpaper.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf

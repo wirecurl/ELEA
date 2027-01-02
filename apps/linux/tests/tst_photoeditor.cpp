@@ -1138,6 +1138,39 @@ private slots:
         QCOMPARE(chips(), (QStringList{u"Circle 1"_s, u"Sky 1"_s}));
     }
 
+    // From another device, say.
+    void masksOfPersonsAreNamedByWhomTheyLeaveOut()
+    {
+        show(photo(300, 200));
+        openStates(R"([{"subject":{"map":"A","kind":"person"},"adjustments":{"exposure":1}},)"
+                   R"({"subject":{"map":"C","kind":"person"},"inverted":true,"adjustments":{"exposure":1}},)"
+                   R"({"circle":{"centre":[0.5,0.3],"radii":[0.2,0.2],"feather":50},"adjustments":{"exposure":1},)"
+                   R"("parts":[{"subject":{"map":"A","kind":"person"},"inverted":true}]}])",
+                   {u"Person 1 added, Everything but person 2 added and 1 more"_s});
+        editor()->darkroom()->learnSubject(*foundSubject('a'));
+        editor()->darkroom()->learnSubject(*foundSubject('c'));
+        settleLayout();
+        click("state1");
+        QTRY_COMPARE(tool()->names().size(), 3);
+        choose("showHistory");
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        QCOMPARE(chips(), (QStringList{u"Person 1"_s, u"Everything but person 2"_s, u"Circle 1"_s}));
+        tool()->choose(1);
+        QVERIFY2(tool()->isInverted() && !part("invert")->property("on").toBool(), "its name says so");
+        tool()->choose(2);
+        QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Add: Everything but one person"_s}));
+        settleLayout();
+        QCOMPARE(part("shape1")->property("note").toString(), QString());
+        tool()->choose(1);
+        tool()->remove();
+        tool()->choose(0);
+        tool()->invert();
+        QCOMPARE(chips(), (QStringList{u"Everything but person 1"_s, u"Circle 1"_s}));
+        choose("showHistory");
+        QCOMPARE(titles().mid(0, 2), (QStringList{u"Everything but person 1 changed"_s, u"Everything but person 2 removed"_s}));
+    }
+
     void masksAreOfTwoMapsAtMost()
     {
         show(photo(300, 200));
