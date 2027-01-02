@@ -335,6 +335,31 @@ fn an_edit_is_changed_and_saved_offline() {
 }
 
 #[test]
+fn what_a_later_version_made_of_a_photo_is_not_lost() {
+    let server = with_pictures(&json!({ "adjustments": { "exposure": 1 } }));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    is_away(&server);
+    editor.set_amount(Amount::Contrast, 20.0);
+    editor.let_go();
+    editor.save().expect("queued");
+    app.wait_for(|_| app.engine.library.queue().expect("the queue").held_up.is_some());
+    assert_eq!(app.engine.unsent_changes(), Ok(1));
+
+    let later = edit(&json!({ "adjustments": { "contrast": { "low": 5 } } }), "pending");
+    is_back(&server, &later);
+    app.engine.refresh();
+    let refused = app.wait_for(|event| matches!(event, Event::ChangeRefused { .. }));
+    assert_eq!(refused, Event::ChangeRefused { problem: Problem::LaterEdit }, "the change that waited");
+    assert_eq!(app.engine.unsent_changes(), Ok(0));
+
+    editor.set_amount(Amount::Contrast, 30.0);
+    assert_eq!(editor.save(), Err(Problem::LaterEdit), "a change from now on");
+    let shown = app.engine.library.shown_state(only_photo(&app)).expect("the edit");
+    assert_eq!(shown, elea_library::Settings::of(later["settings"].clone()));
+}
+
+#[test]
 fn what_the_server_could_not_draw_can_be_saved_again() {
     let server = with_edited(&edit(&json!({ "adjustments": { "exposure": 1 } }), "failed"));
     server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));

@@ -60,6 +60,9 @@ pub enum Problem {
     /// Someone moved the photo there, which wins over edits.
     #[error("the photo is in the trash")]
     InTrash,
+    /// A newer app edited the photo, and what it knows more would be lost.
+    #[error("a later version edited the photo")]
+    LaterEdit,
     #[error("there are as many presets as there may be")]
     TooManyPresets,
     #[error("{details}")]
@@ -108,6 +111,7 @@ impl Problem {
             ErrorKind::PlaceTaken => Self::PlaceTaken,
             ErrorKind::TooManyFaces => Self::TooManyFaces,
             ErrorKind::AssetTrashed => Self::InTrash,
+            ErrorKind::LaterEdit => Self::LaterEdit,
             ErrorKind::TooManyPresets => Self::TooManyPresets,
             _ => Self::Failed { details },
         }

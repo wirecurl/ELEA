@@ -300,6 +300,36 @@ fn with_edited(edit: &Value) -> Server {
     with_faces_in(edit, &[], &[], &[])
 }
 
+/// The only photo, with such an edit, as the sync has it.
+fn photo_with(edit: &Value) -> Value {
+    let id = "0197a5f2-7c1b-7000-8000-000000000001";
+    let place = json!({
+        "id": 1, "city": "Munich", "region": "Bavaria", "countryCode": "DE", "latitude": 48.1, "longitude": 11.6, "de": { "city": "München", "region": "Bayern" },
+    });
+    json!({
+        "id": PHOTO, "libraryId": id, "contributorId": id, "kind": "image", "place": place,
+        "capture": { "local": "2026-12-24T18:30:00.000000000", "offsetSeconds": 3600, "source": "offset" },
+        "width": 400, "height": 200, "durationMs": null, "livePhoto": true, "cameraPhoto": true, "favourite": false,
+        "archived": false, "caption": null, "trashedAt": null, "trashedBy": null, "display": "processed",
+        "primaryResourceId": id, "stackId": null, "edit": edit, "thumbhash": null, "createdAt": "2026-12-24T20:00:00Z",
+        "resources": [{
+            "id": id, "role": "photo", "sha256": "00", "size": 1234, "originalFilename": "IMG_1.HEIC",
+            "mimeType": "image/heic", "width": 400, "height": 200, "durationMs": null, "cameraRaw": false,
+            "createdAt": "2026-12-24T20:00:00Z",
+        }],
+    })
+}
+
+/// What the sync has beside the photo.
+fn synced(photo: &Value, people: &[Value], faces: &[Value]) -> Value {
+    let id = "0197a5f2-7c1b-7000-8000-000000000001";
+    json!({
+        "users": [], "libraries": [{ "id": id, "kind": "personal", "name": null, "members": [] }], "stacks": [],
+        "assets": [photo], "albums": [], "albumAssets": [], "people": people, "faces": faces, "tombstones": [], "cursor": "1", "hasMore": false,
+        "trashDays": 30,
+    })
+}
+
 /// The same with these people in the library, the faces the sync has of them and what the server knows of each face.
 fn with_faces_in(edit: &Value, people: &[Value], faces: &[Value], known: &[Value]) -> Server {
     let server = Server::of_anna();
@@ -312,26 +342,8 @@ fn with_faces_in(edit: &Value, people: &[Value], faces: &[Value], known: &[Value
 /// Has the server tell all that.
 fn tell(server: &Server, edit: &Value, people: &[Value], faces: &[Value], known: &[Value]) {
     let id = "0197a5f2-7c1b-7000-8000-000000000001";
-    let place = json!({
-        "id": 1, "city": "Munich", "region": "Bavaria", "countryCode": "DE", "latitude": 48.1, "longitude": 11.6, "de": { "city": "München", "region": "Bayern" },
-    });
-    let mut photo = json!({
-        "id": PHOTO, "libraryId": id, "contributorId": id, "kind": "image", "place": place,
-        "capture": { "local": "2026-12-24T18:30:00.000000000", "offsetSeconds": 3600, "source": "offset" },
-        "width": 400, "height": 200, "durationMs": null, "livePhoto": true, "cameraPhoto": true, "favourite": false,
-        "archived": false, "caption": null, "trashedAt": null, "trashedBy": null, "display": "processed",
-        "primaryResourceId": id, "stackId": null, "edit": edit, "thumbhash": null, "createdAt": "2026-12-24T20:00:00Z",
-        "resources": [{
-            "id": id, "role": "photo", "sha256": "00", "size": 1234, "originalFilename": "IMG_1.HEIC",
-            "mimeType": "image/heic", "width": 400, "height": 200, "durationMs": null, "cameraRaw": false,
-            "createdAt": "2026-12-24T20:00:00Z",
-        }],
-    });
-    let sync = json!({
-        "users": [], "libraries": [{ "id": id, "kind": "personal", "name": null, "members": [] }], "stacks": [],
-        "assets": [photo], "albums": [], "albumAssets": [], "people": people, "faces": faces, "tombstones": [], "cursor": "1", "hasMore": false,
-        "trashDays": 30,
-    });
+    let mut photo = photo_with(edit);
+    let sync = synced(&photo, people, faces);
     photo["contributor"] = json!({ "id": id, "name": "Anna" });
     photo["camera"] = json!({ "make": "Apple", "model": "iPhone 18 Pro", "lens": null });
     photo["keys"] = json!([]);

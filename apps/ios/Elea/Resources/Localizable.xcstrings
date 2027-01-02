@@ -8468,6 +8468,23 @@
         }
       }
     },
+    "refused_later_edit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht geändert: Dieses Foto wurde mit einer neueren Version bearbeitet, deren Einstellungen verloren gingen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not changed: this photo was edited with a newer version, whose settings would be lost."
+          }
+        }
+      }
+    },
     "refused_person_gone" : {
       "extractionState" : "manual",
       "localizations" : {

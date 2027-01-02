@@ -30,6 +30,7 @@ extension Problem {
         case .PlaceTaken: String(localized: .refusedPlaceTaken)
         case .TooManyFaces: String(localized: .refusedTooManyFaces)
         case .InTrash: String(localized: .refusedTrashed)
+        case .LaterEdit: String(localized: .refusedLaterEdit)
         case .TooManyPresets: String(localized: .refusedTooManyPresets)
         case .Failed: String(localized: .problemOther)
         }
