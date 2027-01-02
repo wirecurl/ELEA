@@ -43,6 +43,9 @@ struct Numbers {
     float4 corners;
     float2 edge;
     float2 grainSize;
+    // From the place in the photo to the one in its close-up: what to take off, and then how many times as much. 0 if none.
+    float2 closeUpOrigin;
+    float2 closeUpTimes;
     float evenLight;
     float grain;
     // Of the table.
@@ -184,6 +187,18 @@ static float3 grained(float3 color, float2 place, texture2d<float> pattern, cons
     return color + clamp(float3(4.0 * light * (1.0 - light) * move), -room, room);
 }
 
+// The photo at a place, in more pixels where there are some.
+static float3 photographed(float2 at, texture2d<float> photo, texture2d<float> closeUp, constant Numbers &numbers)
+{
+    float2 across = dfdx(at);
+    float2 down = dfdy(at);
+    float2 times = numbers.closeUpTimes;
+    float2 near = (at - numbers.closeUpOrigin) * times;
+    if (times.x > 0.0 && all(near >= 0.0) && all(near <= 1.0))
+        return closeUp.sample(shrunk, near, gradient2d(across * times, down * times)).rgb;
+    return photo.sample(shrunk, at, gradient2d(across, down)).rgb;
+}
+
 struct Corner {
     float4 position [[position]];
 };
@@ -198,13 +213,13 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
                                 constant float *shaper [[buffer(1)]], texture2d<float> photo [[texture(0)]],
                                 texture3d<float> table [[texture(1)]], texture2d<float> lightMap [[texture(2)]],
                                 texture2d<float> areas [[texture(3)]], texture2d<float> fine [[texture(4)]],
-                                texture2d<float> pattern [[texture(5)]])
+                                texture2d<float> pattern [[texture(5)]], texture2d<float> closeUp [[texture(6)]])
 {
     float3 spot = float3(in.position.xy, 1.0);
     float2 place = (numbers.placing * spot).xy;
     float3 there = numbers.framing * spot;
     float2 at = there.xy / there.z;
-    float3 pixel = photo.sample(shrunk, at).rgb;
+    float3 pixel = photographed(at, photo, closeUp, numbers);
     float3 detail = numbers.amounts.xyz;
     bool hasDetail = any(detail != 0.0);
     if (hasDetail || numbers.evenLight > 0.0) {

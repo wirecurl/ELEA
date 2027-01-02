@@ -68,8 +68,9 @@ nonisolated final class Developer: Sendable {
         encoder.setFragmentTextures(
             [
                 scene.photo.picture, scene.look.table, scene.photo.light, scene.photo.areas, scene.photo.fine, scene.grain,
+                scene.closeUp?.picture,
             ].map { $0?.texture },
-            range: 0..<6
+            range: 0..<7
         )
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
@@ -98,6 +99,15 @@ nonisolated struct DevelopPhoto: Sendable {
     var haze = SIMD4<Float>()
 }
 
+/// A part of a photo in more pixels than its picture has.
+nonisolated struct DevelopCloseUp: Sendable {
+    let picture: FilledTexture
+    /// Where that lies, 0 to 1 across and down the photo.
+    let place: CGRect
+    /// What it was made for.
+    let cut: CGRect
+}
+
 /// Light and colour, where the graphics chip finds them.
 nonisolated struct DevelopLook: Sendable {
     let table: FilledTexture
@@ -107,6 +117,7 @@ nonisolated struct DevelopLook: Sendable {
 /// All there is to draw of an edit.
 nonisolated struct DevelopScene: Sendable {
     var photo: DevelopPhoto
+    var closeUp: DevelopCloseUp?
     var look: DevelopLook
     var framing: Framing
     var corners: Corners?
@@ -135,6 +146,10 @@ nonisolated struct DevelopScene: Sendable {
             numbers.grain = grainAmount
             numbers.grainSize = SIMD2(Float(grain.texture.width), Float(grain.texture.height))
         }
+        if let closeUp {
+            numbers.closeUpOrigin = SIMD2(Float(closeUp.place.minX), Float(closeUp.place.minY))
+            numbers.closeUpTimes = SIMD2(Float(1 / closeUp.place.width), Float(1 / closeUp.place.height))
+        }
         numbers.samples = development.size
         numbers.shapes = UInt32(development.shaper.count / MemoryLayout<Float>.stride - 1)
         return numbers
@@ -146,11 +161,28 @@ nonisolated extension Developer {
     func photo(_ picture: Picture, isWide: Bool) throws(DrawingProblem) -> DevelopPhoto {
         let texture = try texture(.rgba8Unorm, Int(picture.width), Int(picture.height), isMipmapped: true)
         texture.fill(with: picture.pixels, rowBytes: Int(picture.width) * 4)
+        try makeSmallerCopies(of: texture)
+        return DevelopPhoto(picture: FilledTexture(texture), space: isWide ? .displayP3 : .srgb)
+    }
+
+    /// Of bands of rows, each made when it is its turn. Nil if one is not to be had, or nobody waits any more.
+    func picture(_ size: PixelSize, band: Int, _ pixels: (Range<Int>) -> Data?) throws(DrawingProblem) -> FilledTexture? {
+        let texture = try texture(.rgba8Unorm, size.width, size.height, isMipmapped: true)
+        for top in stride(from: 0, to: size.height, by: band) {
+            let rows = top..<min(top + band, size.height)
+            guard !Task.isCancelled, let some = pixels(rows) else { return nil }
+            texture.fill(rows, with: some, rowBytes: size.width * 4)
+        }
+        try makeSmallerCopies(of: texture)
+        return FilledTexture(texture)
+    }
+
+    private func makeSmallerCopies(of texture: any MTLTexture) throws(DrawingProblem) {
+        guard texture.mipmapLevelCount > 1 else { return }
         guard let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { throw .noChip }
-        if texture.mipmapLevelCount > 1 { blit.generateMipmaps(for: texture) }
+        blit.generateMipmaps(for: texture)
         blit.endEncoding()
         commands.commit()
-        return DevelopPhoto(picture: FilledTexture(texture), space: isWide ? .displayP3 : .srgb)
     }
 
     func map(_ texels: Texels) throws(DrawingProblem) -> FilledTexture {
@@ -203,20 +235,22 @@ nonisolated extension Developer {
 }
 
 nonisolated extension MTLTexture {
-    fileprivate func fill(with bytes: Data, rowBytes: Int) {
+    fileprivate func fill(with bytes: Data, rowBytes: Int) { fill(0..<height, with: bytes, rowBytes: rowBytes) }
+
+    fileprivate func fill(_ rows: Range<Int>, with bytes: Data, rowBytes: Int) {
         let region = MTLRegion(
-            origin: MTLOrigin(),
-            size: MTLSize(width: width, height: height, depth: depth)
+            origin: MTLOrigin(x: 0, y: rows.lowerBound, z: 0),
+            size: MTLSize(width: width, height: rows.count, depth: depth)
         )
         bytes.withUnsafeBytes { bytes in
-            guard let start = bytes.baseAddress, bytes.count == rowBytes * height * depth else { return }
+            guard let start = bytes.baseAddress, bytes.count == rowBytes * rows.count * depth else { return }
             replace(
                 region: region,
                 mipmapLevel: 0,
                 slice: 0,
                 withBytes: start,
                 bytesPerRow: rowBytes,
-                bytesPerImage: rowBytes * height
+                bytesPerImage: rowBytes * rows.count
             )
         }
     }

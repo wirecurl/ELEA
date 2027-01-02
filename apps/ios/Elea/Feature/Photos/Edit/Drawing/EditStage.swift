@@ -93,10 +93,14 @@ final class EditStageView: UIView {
         beat.isPaused = true
         if let spread {
             let place = spread.place(on: bounds.size, density: traitCollection.displayScale)
+            preview.look(at: nil)
             preview.developer.draw(spread.scene(of: scene), at: place, of: drawable.texture, with: commands)
         } else {
             let density = traitCollection.displayScale
-            let rectangle = enlarged?.applying(CGAffineTransform(scaleX: density, y: density)) ?? scene.place(on: preview.stage).rectangle
+            var rectangle = enlarged?.applying(CGAffineTransform(scaleX: density, y: density)) ?? scene.place(on: preview.stage).rectangle
+            // So that a pixel of the photo that is as large as one of the screen is not spread over four.
+            rectangle.origin = CGPoint(x: rectangle.minX.rounded(), y: rectangle.minY.rounded())
+            preview.look(at: rectangle)
             preview.developer.draw(scene, at: scene.filling(rectangle), of: drawable.texture, with: commands)
         }
         commands.addCompletedHandler { [weak self] _ in

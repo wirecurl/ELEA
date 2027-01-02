@@ -4,6 +4,7 @@ use elea_library::{Amounts, Base, Darkroom, Editor, Library, Settings, Subjects,
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT};
 
 use super::Edited;
+use super::close_up::Refinement;
 use super::looks::Seated;
 use super::negative::{Corners, Development, Framing, Negative, corners, grain};
 use crate::{Engine, Problem};
@@ -61,6 +62,8 @@ pub struct Drawing {
     pub grain_amount: f32,
     /// Whether the edit asks for another sharpness or noise reduction than the negative last given has.
     pub needs_negative: bool,
+    /// The sharpness and the noise reduction it asks for; `None` without any.
+    pub refinement: Option<Refinement>,
 }
 
 /// What comes of asking for a photo in all its colours.
@@ -251,6 +254,7 @@ impl PhotoEditor {
             grain: (amount > 0.0).then_some(GrainShape { size, roughness }),
             grain_amount: (amount / MAX_AMOUNT) as f32,
             needs_negative: room.amounts() != self.amounts(),
+            refinement: Refinement::of(self.amounts()),
         }
     }
 }

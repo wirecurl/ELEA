@@ -63,6 +63,16 @@ fn with_pictures(further: &Value) -> Server {
     server
 }
 
+fn answers_once(server: &Server, address: &str, answer: ResponseTemplate) {
+    let once = Mock::given(method("GET")).and(path(address)).respond_with(answer);
+    server.runtime.block_on(once.up_to_n_times(1).mount(&server.mock));
+}
+
+/// What the server says while it makes a picture.
+fn making() -> ResponseTemplate {
+    ResponseTemplate::new(409).set_body_json(json!({ "error": "not_ready", "message": "" }))
+}
+
 fn opened(app: &App) -> Arc<PhotoEditor> {
     match app.engine.open_editor(only_photo(app)).expect("an answer") {
         Opening::Ready { editor } => editor,
@@ -799,10 +809,7 @@ fn a_photo_gets_all_its_colours_when_the_server_has_them() {
     let app = refreshed(&server);
     let editor = opened(&app);
     let wide = format!("/api/assets/{PHOTO}/unedited/preview");
-    let making = json!({ "error": "not_ready", "message": "" });
-    let once =
-        Mock::given(method("GET")).and(path(&wide)).respond_with(ResponseTemplate::new(409).set_body_json(making));
-    server.runtime.block_on(once.up_to_n_times(1).mount(&server.mock));
+    answers_once(&server, &wide, making());
     server.answers("GET", &wide, drawn([90; 3]));
     assert_eq!((editor.widen(), editor.negative().is_wide()), (Widening::Making, false));
     assert_eq!((editor.widen(), editor.negative().is_wide()), (Widening::Widened, true));
@@ -1047,4 +1054,67 @@ fn a_colour_in_the_photo_is_changed_by_its_ranges() {
     assert_eq!(editor.aim(ColourPart::Hue, 0.5, 0.5), []);
     editor.move_aimed(20.0);
     assert!(!editor.state().is_changed, "there is nothing to hold");
+}
+
+#[test]
+fn the_file_of_a_photo_comes_as_it_is_if_the_phone_reads_that() {
+    let server = with_pictures(&json!(null));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let unedited = || editor.unedited(vec!["image/heic".into()]);
+    assert!(unedited().is_err(), "nobody has it yet");
+    let path = format!("/api/assets/{PHOTO}/resources/0197a5f2-7c1b-7000-8000-000000000001/original");
+    answers_once(&server, &path, ResponseTemplate::new(200).set_body_bytes(*b"heic"));
+    for asked in ["first", "again"] {
+        assert_eq!(unedited(), Ok(Unedited::File { bytes: b"heic".to_vec() }), "{asked}");
+    }
+}
+
+#[test]
+fn another_file_comes_as_the_server_makes_it_which_may_take_a_moment() {
+    let server = with_pictures(&json!(null));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let unedited = || editor.unedited(vec!["image/jpeg".into()]);
+    let path = format!("/api/assets/{PHOTO}/unedited");
+    answers_once(&server, &path, making());
+    server.answers("GET", &path, ResponseTemplate::new(200).set_body_bytes(*b"jpeg"));
+    assert_eq!(unedited(), Ok(Unedited::Making));
+    assert_eq!(unedited(), Ok(Unedited::File { bytes: b"jpeg".to_vec() }));
+}
+
+#[test]
+fn a_part_is_refined_as_in_the_whole_picture() {
+    let (width, height) = (300_u32, 200_u32);
+    let pixels: Vec<u8> = (0..width * height * 4).map(|at| (at.wrapping_mul(2_654_435_761) >> 25) as u8).collect();
+    let cut = |area: PixelArea| -> Vec<u8> {
+        let row = |row: u32| (row * width + area.left) as usize * 4..(row * width + area.right) as usize * 4;
+        (area.top..area.bottom).flat_map(|at| pixels[row(at)].to_vec()).collect()
+    };
+    let whole = PixelArea { left: 0, top: 0, right: width, bottom: height };
+    let part = PixelArea { left: 130, top: 90, right: 180, bottom: 120 };
+    let refinement = Refinement { sharpness: 70.0, radius: 2.0, protection: 20.0, noise: 60.0, colour_noise: 60.0 };
+    for scale in [1.0, 0.5] {
+        let refine = |pixels, told, part| refine_part(refinement, pixels, told, part, width, height, scale);
+        let needed = needed_to_refine(part, width, height, scale).expect("a part of it");
+        assert!(needed != whole && needed.left.is_multiple_of(16) && needed.top.is_multiple_of(16));
+        let all = refine(pixels.clone(), whole, whole).expect("all of it");
+        assert_ne!(all, pixels);
+        let drawn = refine(cut(needed), needed, part).expect("the part");
+        let row = |row: u32| (row * width + part.left) as usize * 4..(row * width + part.right) as usize * 4;
+        assert_eq!(drawn, (part.top..part.bottom).flat_map(|at| all[row(at)].to_vec()).collect::<Vec<u8>>());
+        assert_eq!(refine(cut(part), part, part), None, "there is not enough around it");
+    }
+    assert_eq!(needed_to_refine(PixelArea { right: width + 1, ..part }, width, height, 1.0), None);
+}
+
+#[test]
+fn a_drawing_tells_how_sharp_it_is_to_be() {
+    let server = with_pictures(&json!({ "adjustments": { "sharpness": { "amount": 40 } } }));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let sharp = editor.drawing(false).refinement.expect("it is sharper");
+    assert_eq!((sharp.sharpness, sharp.noise, sharp.colour_noise), (40.0, 0.0, 0.0));
+    editor.set_amount(Amount::Sharpness, 0.0);
+    assert_eq!(editor.drawing(false).refinement, None);
 }

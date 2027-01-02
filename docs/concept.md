@@ -2100,14 +2100,17 @@ of the curve or, where nothing has to scroll, the curve itself; a tap sets a poi
 ### Editing on iOS
 
 The editor works as [on Android](#editing-on-android) and has looks, crop, light, colour and detail so far. Masks,
-retouching and red eyes, the light of a RAW, full screen, versions and the history are still to come. An enlarged photo
-shows no more than its preview has. Where it is different:
+retouching and red eyes, the light of a RAW, full screen, versions and the history are still to come. Where it is
+different:
 
 - **The shape** of the sharpness, the vignette and the grain stays open until somebody closes it, also while other
   controls show.
 - **In a list** of settings a finger that lands on the knob of a slider moves that, as everywhere on iOS; beside the knob
   it scrolls.
 - **VoiceOver** enlarges the photo and moves it with actions, as two fingers are its own.
+- **Close up** what shows is read from the file with some of what is around it, in no more detail than the screen has.
+  It takes at most 32 MB, less on a device with less memory, and is let go of ten seconds after all of the photo shows or
+  when iOS wants memory back. While the sharpness or the noise changes only what is in sight is drawn anew.
 
 ## Implementation
 

@@ -19,11 +19,12 @@ required-features = ["bindings"]
 # The program that writes the Swift side, which the app has no use for.
 bindings = ["uniffi/cli"]
 # What the tests of the app compare its drawing with.
-comparison = ["dep:elea-editing", "dep:serde_json"]
+comparison = ["dep:serde_json"]
 
 [dependencies]
 elea-color.workspace = true
-elea-editing = { workspace = true, optional = true }
+elea-detail.workspace = true
+elea-editing.workspace = true
 elea-immich.workspace = true
 elea-library.workspace = true
 elea-protocol.workspace = true
@@ -35,7 +36,6 @@ uniffi.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-elea-editing.workspace = true
 image = { workspace = true, features = ["jpeg"] }
 serde_json.workspace = true
 tempfile.workspace = true

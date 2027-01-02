@@ -12,6 +12,8 @@ nonisolated struct DevelopNumbers {
     var corners = SIMD4<Float>()
     var edge = SIMD2<Float>()
     var grainSize = SIMD2<Float>()
+    var closeUpOrigin = SIMD2<Float>()
+    var closeUpTimes = SIMD2<Float>()
     var evenLight: Float = 0
     var grain: Float = 0
     var samples: UInt32 = 0

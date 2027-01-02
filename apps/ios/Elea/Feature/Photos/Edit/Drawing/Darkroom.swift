@@ -8,6 +8,11 @@ actor Darkroom {
     private var negative: Negative?
     private var photo: DevelopPhoto?
     private var grain: Grained?
+    private var pixels: CloseUpPixels?
+    private var closeUp: Refined?
+
+    /// Rows of a close-up that are refined before it is asked whether anybody still waits for it.
+    private static let band = 512
 
     private struct Grained {
         let shape: GrainShape
@@ -16,16 +21,30 @@ actor Darkroom {
         let texture: FilledTexture
     }
 
+    private struct Refined {
+        let refinement: Refinement?
+        let part: PixelArea
+        let drawn: DevelopCloseUp
+    }
+
     init(editor: PhotoEditor, developer: Developer) {
         self.editor = editor
         self.developer = developer
     }
 
     /// The edit as it is now, or how the photo lies `plain`, without light and colour, for a stage of this `size` on which it
-    /// is so many times larger than fitting.
-    func scene(_ detail: Detailing, plain: Bool, on size: PixelSize, enlarged: Double = 1) throws(DrawingProblem) -> DevelopScene {
+    /// is so many times larger than fitting. While that shows more than the picture has, it has `sight` of a part.
+    func scene(
+        _ detail: Detailing,
+        plain: Bool,
+        on size: PixelSize,
+        enlarged: Double = 1,
+        sight: Sight? = nil
+    ) throws(DrawingProblem) -> DevelopScene {
         let drawing = plain ? editor.plainDrawing() : editor.drawing(isFine: detail == .fine)
-        var photo = try ready(anew: drawing.needsNegative)
+        // Nobody sees the picture below a close-up, and both take too long for a slider that moves.
+        let isCovered = detail == .coarse && sight.map(covers) ?? false
+        var photo = try ready(anew: drawing.needsNegative && !isCovered)
         let development = drawing.development
         if let negative {
             if development.evenLight > 0, photo.light == nil { photo.light = try developer.map(negative.light()) }
@@ -34,6 +53,7 @@ actor Darkroom {
         self.photo = photo
         var scene = DevelopScene(photo: photo, look: try developer.look(development), framing: drawing.framing)
         scene.corners = drawing.corners
+        scene.closeUp = try closeUp(of: sight, in: photo.space, drawing.refinement, isWhole: detail == .fine)
         if let shape = drawing.grain {
             let size = scene.place(on: size).size
             scene.grain = try pattern(shape, size, size.timesForGrain(enlarged: enlarged), isFine: detail == .fine)
@@ -45,6 +65,36 @@ actor Darkroom {
     /// Takes the photo from the editor anew with the next picture.
     func forgetPhoto() {
         (negative, photo) = (nil, nil)
+    }
+
+    /// Nil gives back the memory of the last one.
+    func take(_ pixels: CloseUpPixels?) { (self.pixels, closeUp) = (pixels, nil) }
+
+    private func covers(_ sight: Sight) -> Bool {
+        pixels.map { $0.space == photo?.space && $0.cut.area.contains(sight.area) } ?? false
+    }
+
+    /// What there is of the photo in more pixels, refined where it is in sight or as a `whole`.
+    private func closeUp(
+        of sight: Sight?,
+        in space: ColourSpace,
+        _ refinement: Refinement?,
+        isWhole: Bool
+    ) throws(DrawingProblem) -> DevelopCloseUp? {
+        guard let pixels, pixels.space == space else { return nil }
+        // To copy them is quick.
+        let isWhole = isWhole || refinement == nil
+        let wanted = sight.flatMap { isWhole ? pixels.part : pixels.part(in: $0.area) }
+        if let closeUp, closeUp.refinement == refinement, wanted.map(closeUp.part.contains) ?? true { return closeUp.drawn }
+        guard let sight, let wanted else { return nil }
+        let picture = try developer.picture(PixelSize(width: wanted.width, height: wanted.height), band: Self.band) { rows in
+            let (top, bottom) = (wanted.top + UInt32(rows.lowerBound), wanted.top + UInt32(rows.upperBound))
+            return pixels.refined(refinement, PixelArea(left: wanted.left, top: top, right: wanted.right, bottom: bottom))
+        }
+        guard let picture else { return nil }
+        let drawn = DevelopCloseUp(picture: picture, place: pixels.place(of: wanted), cut: isWhole ? pixels.cut.area : sight.area)
+        closeUp = Refined(refinement: refinement, part: wanted, drawn: drawn)
+        return drawn
     }
 
     private func ready(anew: Bool) throws(DrawingProblem) -> DevelopPhoto {

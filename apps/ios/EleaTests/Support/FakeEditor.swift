@@ -12,6 +12,10 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var negative: Negative
         var needsNegative = false
         var widenings: [Widening] = []
+        /// What comes of asking for the file, the last of it again and again; none is without the server.
+        var files: [Unedited] = []
+        var fileRequests = 0
+        var refinement: Refinement?
         /// The details of the drawings there were, `nil` for those without light and colour.
         var drawn: [Detailing?] = []
         var negatives = 0
@@ -90,6 +94,15 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
 
     override func widen() -> Widening {
         answers.withLock { $0.widenings.isEmpty ? .done : $0.widenings.removeFirst() }
+    }
+
+    override func unedited(types: [String]) throws -> Unedited {
+        try answers.withLock {
+            $0.fileRequests += 1
+            guard let first = $0.files.first else { throw Problem.Unreachable }
+            if $0.files.count > 1 { $0.files.removeFirst() }
+            return first
+        }
     }
 
     override func state() -> EditState { now.state }
@@ -249,7 +262,8 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
             corners: edit.corners(width: framing.width, height: framing.height),
             grain: edit.grainShape(),
             grainAmount: edit.grainAmount(),
-            needsNegative: needsNegative
+            needsNegative: needsNegative,
+            refinement: now.refinement
         )
     }
 }

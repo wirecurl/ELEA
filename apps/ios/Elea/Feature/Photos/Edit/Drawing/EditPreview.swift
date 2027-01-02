@@ -23,6 +23,12 @@ final class EditPreview {
         didSet { if enlargement != oldValue, scene?.grain != nil, following == nil { rest() } }
     }
 
+    /// What shows of it in more pixels than it has.
+    @ObservationIgnored private var sight: Sight?
+    @ObservationIgnored private var closeUp: CloseUp?
+    /// Whether the photo has more.
+    @ObservationIgnored private var hasMore: Bool?
+
     @ObservationIgnored let developer: Developer
     @ObservationIgnored private let editor: PhotoEditor
     @ObservationIgnored private let darkroom: Darkroom
@@ -39,6 +45,32 @@ final class EditPreview {
         self.editor = editor
         self.developer = developer
         darkroom = Darkroom(editor: editor, developer: developer)
+        closeUp = CloseUp(of: editor) { [weak self] pixels in await self?.take(pixels) }
+    }
+
+    /// To be told where on its stage the picture shows, in pixels. Nil while that is not for long.
+    func look(at place: CGRect?) {
+        guard !isClosed, let scene else { return }
+        let sight = place.flatMap { scene.sight(at: $0, on: stage) }.flatMap { isLarger(than: scene) ? $0 : nil }
+        guard sight != self.sight else { return }
+        self.sight = sight
+        closeUp?.show(sight)
+        // What was read may show only in part, or not at all.
+        guard let sight, following == nil, closeUp?.serves(sight) == true else { return }
+        if scene.closeUp?.cut.contains(sight.area) != true { rest() }
+    }
+
+    private func isLarger(than scene: DevelopScene) -> Bool {
+        if let hasMore { return hasMore }
+        let more = editor.crop().crop.width > Double(scene.framing.width) * Sight.enlarged
+        hasMore = more
+        return more
+    }
+
+    private func take(_ pixels: CloseUpPixels?) async {
+        guard !isClosed else { return }
+        await darkroom.take(pixels)
+        changed()
     }
 
     /// What part of the picture is at a point of its view of a size, 0 to 1 across and down; nil beside it. It fits in there
@@ -64,6 +96,7 @@ final class EditPreview {
         isClosed = true
         following?.cancel()
         resting?.cancel()
+        closeUp?.close()
     }
 
     /// Gets the photo in all the colours the server draws from. A server that is not ready is asked again for a while.
@@ -103,7 +136,7 @@ final class EditPreview {
 
     private func show(_ detail: Detailing) async {
         do throws(DrawingProblem) {
-            let scene = try await darkroom.scene(detail, plain: isPlain, on: stage, enlarged: enlargement)
+            let scene = try await darkroom.scene(detail, plain: isPlain, on: stage, enlarged: enlargement, sight: sight)
             guard !Task.isCancelled else { return }
             self.scene = scene
             problem = nil
