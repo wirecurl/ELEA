@@ -1,5 +1,5 @@
-//! The subject of a photo, its sky and its persons: having the server look for the first two, and the maps of where they are, without which no
-//! mask of them is drawn.
+//! The subject of a photo, its sky and its persons: having the server look for the first two, and the maps of where they
+//! are, without which no mask of them is drawn.
 
 use std::time::Duration;
 
