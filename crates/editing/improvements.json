@@ -8,5 +8,15 @@
   "evening": [
     {"color": {"red": -5, "yellow": -20, "tolerance": 35, "inverted": true}, "adjustments": {"exposure": -0.4, "temperature": 95, "tint": 34, "saturation": 40}},
     {"inverted": true, "adjustments": {"exposure": -0.25, "temperature": 36, "tint": 8}}
+  ],
+  "brighter": [
+    {"adjustments": {"exposure": 1, "shadows": 20, "saturation": 8}}
+  ],
+  "standOut": [
+    {"adjustments": {"exposure": 0.6, "shadows": 12, "saturation": 6}},
+    {"inverted": true, "brightness": {"low": 0, "high": 80}, "adjustments": {"exposure": -1.25, "saturation": -33}}
+  ],
+  "greyAround": [
+    {"inverted": true, "adjustments": {"saturation": -100}}
   ]
 }

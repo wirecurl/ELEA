@@ -1,13 +1,14 @@
-//! Improvements of the sky at a touch. Each is a recipe of masks of the sky, as strong as wanted, and nothing else: an
-//! edit does not say that it has one. It is told by its masks, which have exactly the values of a recipe at some strength.
-//! So every client draws it as any other edit, and once somebody changes one of its masks they are masks like all others.
+//! Improvements of the sky, or of the persons or the subject of a photo, at a touch. Each is a recipe of masks of that,
+//! as strong as wanted, and nothing else: an edit does not say that it has one. It is told by its masks, which have
+//! exactly the values of a recipe at some strength. So every client draws it as any other edit, and once somebody
+//! changes one of its masks they are masks like all others.
 //!
 //! The web app follows this; `improvement-cases.json` beside this crate's manifest holds examples to test it against.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use elea_color::{Base, SkyTones};
+use elea_color::{Base, SkyTones, SubjectTones};
 use elea_protocol::{MAX_MASKS, MAX_SHAPES, MAX_SUBJECTS, Mask, MaskSubject, SubjectKind};
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +19,18 @@ const RECIPES: &str = include_str!("../improvements.json");
 /// How far a temperature may be off that went from a picture to the light of its sensor and back: steps are 0.01.
 const DRIFT: f64 = 0.006;
 
-/// What can be made of a sky, in the order in which it is offered.
+/// From which average on the colour around a subject is enough to be missed.
+const COLOUR: f64 = 0.004;
+
+/// What of a photo is improved. Each may have one improvement beside that of the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Improved {
+    Sky,
+    /// All persons, one of them or what else the photo is of.
+    Subject,
+}
+
+/// What can be made of it, in the order in which that is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Improvement {
@@ -28,9 +40,15 @@ pub enum Improvement {
     Dramatic,
     /// What is not blue glows, and some of that falls on all else.
     Evening,
+    /// Light falls on the subject alone.
+    Brighter,
+    /// The subject gets a little lighter, and what is around it darker and paler.
+    StandOut,
+    /// Only the subject keeps its colours.
+    GreyAround,
 }
 
-/// Why an improvement does not suit a sky.
+/// Why an improvement does not suit a photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Unsuited {
@@ -46,6 +64,10 @@ pub enum Unsuited {
     OnlyBlue,
     /// Warm light would turn it the green of a screen.
     Greenish,
+    /// The subject fills the photo.
+    Alone,
+    /// What is around the subject has next to no colour already.
+    Colourless,
 }
 
 /// An improvement on a photo.
@@ -54,11 +76,13 @@ pub struct Laid {
     pub improvement: Improvement,
     /// 1 to 100.
     pub strength: u8,
+    /// What it is of.
+    pub subject: MaskSubject,
     /// Which of its masks are those of the improvement.
     pub masks: Vec<usize>,
 }
 
-/// The masks of each at its full strength, without the sky they are of. What one does never changes once it is released,
+/// The masks of each at its full strength, without what they are of. What one does never changes once it is released,
 /// or the photos that have it would be told no more; a better one gets another name.
 fn recipes() -> &'static BTreeMap<Improvement, Vec<Mask>> {
     static PARSED: LazyLock<BTreeMap<Improvement, Vec<Mask>>> = LazyLock::new(|| {
@@ -68,42 +92,76 @@ fn recipes() -> &'static BTreeMap<Improvement, Vec<Mask>> {
     &PARSED
 }
 
-impl Improvement {
-    pub const ALL: [Self; 3] = [Self::Bluer, Self::Dramatic, Self::Evening];
-
-    /// How strong it begins on this sky, 1 to 100, if it suits it.
-    pub fn start(self, sky: &SkyTones) -> Result<u8, Unsuited> {
-        let SkyTones { lightness, clouds, chroma, red, yellow, blue, warm, lost } = *sky;
-        let is_pale = chroma < 0.06;
-        if lost > 0.4 || (lightness > 0.93 && is_pale) {
-            return Err(Unsuited::White);
-        }
-        if lightness < 0.35 && is_pale && warm < 0.3 {
-            return Err(Unsuited::Dark);
-        }
-        if warm > 0.3 && chroma > 0.12 {
-            return Err(Unsuited::Glowing);
-        }
-        match self {
-            Self::Bluer if blue < 0.25 => Err(Unsuited::NoBlue),
-            // The paler it is, the more it takes to be seen.
-            Self::Bluer => Ok(in_steps(120.0 - 700.0 * chroma, 40, 90)),
-            // The blue of a clear sky is less even than a grey one.
-            Self::Dramatic if clouds < if blue > 0.8 { 0.045 } else { 0.03 } => Err(Unsuited::NoClouds),
-            Self::Dramatic => Ok(in_steps(150.0 * lightness - 45.0, 35, 90)),
-            Self::Evening if blue > 0.9 => Err(Unsuited::OnlyBlue),
-            Self::Evening if red < yellow && chroma > 0.035 && warm < 0.05 => Err(Unsuited::Greenish),
-            Self::Evening => Ok(if warm > 0.3 { 40 } else { 60 }),
+impl Improved {
+    #[must_use]
+    pub const fn of(kind: SubjectKind) -> Self {
+        match kind {
+            SubjectKind::Sky => Self::Sky,
+            SubjectKind::Subject | SubjectKind::Person | SubjectKind::Everyone => Self::Subject,
         }
     }
 
+    #[must_use]
+    pub const fn improvements(self) -> [Improvement; 3] {
+        match self {
+            Self::Sky => [Improvement::Bluer, Improvement::Dramatic, Improvement::Evening],
+            Self::Subject => [Improvement::Brighter, Improvement::StandOut, Improvement::GreyAround],
+        }
+    }
+}
+
+/// How strong each begins on this sky, 1 to 100, if it suits it.
+pub fn starts_on_sky(sky: &SkyTones) -> [(Improvement, Result<u8, Unsuited>); 3] {
+    let SkyTones { lightness, clouds, chroma, red, yellow, blue, warm, lost } = *sky;
+    let is_pale = chroma < 0.06;
+    let none = if lost > 0.4 || (lightness > 0.93 && is_pale) {
+        Some(Unsuited::White)
+    } else if lightness < 0.35 && is_pale && warm < 0.3 {
+        Some(Unsuited::Dark)
+    } else if warm > 0.3 && chroma > 0.12 {
+        Some(Unsuited::Glowing)
+    } else {
+        None
+    };
+    // The paler it is, the more it takes to be seen.
+    let bluer = if blue < 0.25 { Err(Unsuited::NoBlue) } else { Ok(in_steps(120.0 - 700.0 * chroma, 40, 90)) };
+    // The blue of a clear sky is less even than a grey one.
+    let has_clouds = clouds >= if blue > 0.8 { 0.045 } else { 0.03 };
+    let dramatic = if has_clouds { Ok(in_steps(150.0 * lightness - 45.0, 35, 90)) } else { Err(Unsuited::NoClouds) };
+    let evening = if blue > 0.9 {
+        Err(Unsuited::OnlyBlue)
+    } else if red < yellow && chroma > 0.035 && warm < 0.05 {
+        Err(Unsuited::Greenish)
+    } else {
+        Ok(if warm > 0.3 { 40 } else { 60 })
+    };
+    let starts = [(Improvement::Bluer, bluer), (Improvement::Dramatic, dramatic), (Improvement::Evening, evening)];
+    starts.map(|(improvement, start)| (improvement, none.map_or(start, Err)))
+}
+
+/// The same for a subject. Only how much darker it is than what is around it counts, never how dark it is: skin has no
+/// lightness that it should have.
+pub fn starts_on_subject(subject: &SubjectTones) -> [(Improvement, Result<u8, Unsuited>); 3] {
+    let SubjectTones { lightness, around } = *subject;
+    // Nothing gets as light as a white wall or a window.
+    let darker = around.map_or(0.0, |around| around.lightness.min(0.85) - lightness);
+    let around = around.ok_or(Unsuited::Alone);
+    let has_colour = around.and_then(|around| if around.chroma < COLOUR { Err(Unsuited::Colourless) } else { Ok(100) });
+    [
+        (Improvement::Brighter, Ok(in_steps(25.0 + 100.0 * darker, 35, 70))),
+        (Improvement::StandOut, around.map(|_| 60)),
+        (Improvement::GreyAround, has_colour),
+    ]
+}
+
+impl Improvement {
     /// Its masks, for an edit that starts from `base`. All numbers have two decimals, so that each strength is told from
     /// the next one.
     #[must_use]
-    pub fn masks(self, strength: u8, sky: &MaskSubject, base: Base) -> Vec<Mask> {
+    pub fn masks(self, strength: u8, subject: &MaskSubject, base: Base) -> Vec<Mask> {
         let recipe = recipes().get(&self).map(Vec::as_slice).unwrap_or_default();
         let weakened = |whole: &Mask| {
-            let mut mask = Mask { subject: Some(sky.clone()), ..whole.clone() };
+            let mut mask = Mask { subject: Some(subject.clone()), ..whole.clone() };
             for amount in MASK_SETTINGS {
                 if let Some(amount) = place_of(&mut mask.adjustments, amount) {
                     *amount = (*amount * f64::from(strength)).round() / 100.0;
@@ -117,15 +175,20 @@ impl Improvement {
     }
 }
 
-/// The improvement among the `masks` of an edit that starts from `base`. Of several that somebody made by hand it is one.
+/// That of `improved` among the `masks` of an edit that starts from `base`. Of several that somebody made by hand it is
+/// one.
 #[must_use]
-pub fn improvement_in(masks: &[Mask], base: Base) -> Option<Laid> {
-    let skies = Mask::subjects_of(masks).into_iter().filter(|subject| subject.kind == SubjectKind::Sky);
-    skies.flat_map(|sky| Improvement::ALL.map(|improvement| (sky, improvement))).find_map(|(sky, improvement)| {
+pub fn improvement_in(masks: &[Mask], improved: Improved, base: Base) -> Option<Laid> {
+    let subjects = Mask::subjects_of(masks).into_iter().filter(|subject| Improved::of(subject.kind) == improved);
+    let mut all = subjects.flat_map(|subject| improved.improvements().map(|improvement| (subject, improvement)));
+    all.find_map(|(subject, improvement)| {
         (1..=100).rev().find_map(|strength| {
             let places =
-                improvement.masks(strength, sky, base).iter().map(|wanted| place_among(masks, wanted)).collect();
-            Option::<Vec<usize>>::map(places, |masks| Laid { improvement, strength, masks })
+                improvement.masks(strength, subject, base).iter().map(|wanted| place_among(masks, wanted)).collect();
+            Option::<Vec<usize>>::map(places, |masks| {
+                let subject = subject.clone();
+                Laid { improvement, strength, subject, masks }
+            })
         })
     })
 }
@@ -139,19 +202,20 @@ fn place_among(masks: &[Mask], wanted: &Mask) -> Option<usize> {
     })
 }
 
-/// The `masks` of an edit with another improvement of `sky` in the place of the one they have, or with none. All others
-/// stay, those of the sky as well. Refused when there is no room for it.
+/// The `masks` of an edit with another improvement in the place of the one they have of the same, or with none: that of
+/// all persons gives way to one of a single person, and that of the sky stays beside both. Masks that were made by hand
+/// stay, those of `subject` as well. Refused when there is no room for it.
 pub fn with_improvement(
     masks: &[Mask],
     next: Option<(Improvement, u8)>,
-    sky: &MaskSubject,
+    subject: &MaskSubject,
     base: Base,
 ) -> Result<Vec<Mask>, Full> {
-    let before = improvement_in(masks, base).map(|laid| laid.masks).unwrap_or_default();
+    let before = improvement_in(masks, Improved::of(subject.kind), base).map(|laid| laid.masks).unwrap_or_default();
     let others = |(index, mask): (usize, &Mask)| (!before.contains(&index)).then(|| mask.clone());
     let mut made: Vec<Mask> = masks.iter().enumerate().filter_map(others).collect();
     let place = before.iter().min().copied().unwrap_or(made.len());
-    let added = next.map(|(improvement, strength)| improvement.masks(strength, sky, base)).unwrap_or_default();
+    let added = next.map(|(improvement, strength)| improvement.masks(strength, subject, base)).unwrap_or_default();
     made.splice(place..place, added);
     if made.len() > MAX_MASKS {
         Err(Full::Masks)

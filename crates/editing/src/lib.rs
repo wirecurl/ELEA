@@ -34,7 +34,9 @@ pub use elea_retouch::Area;
 pub use elea_retouch::MAX_EYES;
 pub use eye_tool::{EyeAnswer, EyeMark, EyeMarks, EyeNotice, EyeTask, EyeTool};
 pub use history::{Phrase, Stage, StyleWords, Version, Words, history_of, versions, words_of};
-pub use improvements::{Improvement, Laid, Unsuited, improvement_in, with_improvement};
+pub use improvements::{
+    Improved, Improvement, Laid, Unsuited, improvement_in, starts_on_sky, starts_on_subject, with_improvement,
+};
 pub use light::{Lighting, Sensor, SensorLight};
 pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Presets, Sitting, without_exposure};
 pub use picture::{Edits, Picture, file_size};

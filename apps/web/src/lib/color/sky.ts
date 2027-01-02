@@ -58,16 +58,23 @@ export function skyTones(picture: Pixels, sky: Subject): SkyTones | undefined {
   }
 }
 
+/** The colours of a picture in sRGB in Oklab. */
+export const coloursOf = ({ data, width, height }: Pixels): Rgb[] =>
+  Array.from({ length: width * height }, (_, index) => {
+    const [red, green, blue] = data.subarray(4 * index, 4 * index + 3)
+    return oklab(apply(TO_WORKING.srgb, [LIGHT[red], LIGHT[green], LIGHT[blue]]))
+  })
+
 function spotsOf({ data, width, height }: Pixels, sky: Subject): Spot[] {
   const long = Math.max(width, height)
   const spots: Spot[] = []
+  const colours = coloursOf({ data, width, height })
   for (const [index, part] of subjectIn(sky, { width, height }).entries()) {
     if (part <= SKY) continue
-    const [red, green, blue] = data.subarray(4 * index, 4 * index + 3)
     spots.push({
-      lab: oklab(apply(TO_WORKING.srgb, [LIGHT[red], LIGHT[green], LIGHT[blue]])),
+      lab: colours[index],
       place: [((index % width) + 0.5) / long, (Math.floor(index / width) + 0.5) / long],
-      isLost: Math.min(red, green, blue) >= LOST,
+      isLost: Math.min(...data.subarray(4 * index, 4 * index + 3)) >= LOST,
     })
   }
   return spots

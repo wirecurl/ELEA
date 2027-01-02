@@ -44,7 +44,7 @@ impl SkyTones {
     /// which the sky is at `sky`. A few ten thousand are plenty. `None` when nothing of it is clearly sky.
     #[must_use]
     pub fn new(pixels: &[u8], size: (u32, u32), sky: &Subject) -> Option<Self> {
-        let spots = spots_of(pixels.as_chunks::<3>().0, sides(size), sky);
+        let spots = spots_of(pixels, size, sky);
         let mut lightness: Vec<f64> = spots.iter().map(|spot| spot.lab[0]).collect();
         lightness.sort_by(f64::total_cmp);
         let share = |(hues, least): ([f64; 2], f64)| {
@@ -66,19 +66,32 @@ impl SkyTones {
     }
 }
 
-fn spots_of(pixels: &[[u8; 3]], size: (usize, usize), sky: &Subject) -> Vec<Spot> {
-    if pixels.is_empty() || pixels.len() != size.0 * size.1 {
+/// The colours of pixels of sRGB in Oklab. There are none when there are not as many as the size says.
+pub(crate) fn colours(pixels: &[u8], size: (u32, u32)) -> Vec<[f64; 3]> {
+    let (pixels, (width, height)) = (pixels.as_chunks::<3>().0, sides(size));
+    if pixels.len() != width * height {
         return Vec::new();
     }
     let light: Vec<f64> = (0..=u8::MAX).map(|level| decode(f64::from(level) / 255.0)).collect();
-    let (to_working, parts, long) = (Space::Srgb.to_working(), sky.in_cells(size), size.0.max(size.1));
-    let sky = pixels.iter().zip(parts).enumerate().filter(|(_, (_, part))| *part > SKY);
-    sky.map(|(index, (pixel, _))| Spot {
-        lab: oklab(apply(&to_working, pixel.map(|channel| light[usize::from(channel)]))),
-        place: [index % size.0, index / size.0].map(|at| part_of(at, long)),
-        is_lost: pixel.iter().all(|channel| *channel >= LOST),
-    })
-    .collect()
+    let to_working = Space::Srgb.to_working();
+    let colour = |pixel: &[u8; 3]| oklab(apply(&to_working, pixel.map(|channel| light[usize::from(channel)])));
+    pixels.iter().map(colour).collect()
+}
+
+fn spots_of(pixels: &[u8], size: (u32, u32), sky: &Subject) -> Vec<Spot> {
+    let (colours, size) = (colours(pixels, size), sides(size));
+    if colours.is_empty() {
+        return Vec::new();
+    }
+    let (parts, long) = (sky.in_cells(size), size.0.max(size.1));
+    let sky = colours.into_iter().zip(pixels.as_chunks::<3>().0).zip(parts).enumerate();
+    sky.filter(|(_, (_, part))| *part > SKY)
+        .map(|(index, ((lab, pixel), _))| Spot {
+            lab,
+            place: [index % size.0, index / size.0].map(|at| part_of(at, long)),
+            is_lost: pixel.iter().all(|channel| *channel >= LOST),
+        })
+        .collect()
 }
 
 /// The deviation of the lightness from the plane that fits it best.

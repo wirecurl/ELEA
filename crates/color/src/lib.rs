@@ -63,6 +63,7 @@ mod share;
 mod sky;
 mod space;
 mod subject;
+mod surroundings;
 mod tint;
 mod vignette;
 
@@ -89,5 +90,6 @@ pub use share::shared;
 pub use sky::SkyTones;
 pub use space::Space;
 pub use subject::{Edges, MissingSubject, Subject, SubjectMap, SubjectSurvey};
+pub use surroundings::{SubjectTones, Surroundings};
 pub use tint::{TintMap, TintSurvey, Tints, swatch};
 pub use vignette::{Corners, Shape};

@@ -7,7 +7,14 @@ import { RadioGroup } from '@/components/ui/radio-group'
 import type { Mask, PhotoEdit } from '@/lib/api/schema.gen'
 import { settledBase } from '@/lib/base'
 import { IMPROVEMENT_NAMES, noRoomWords, UNSUITED } from '@/lib/improvement-words'
-import { improvementIn, IMPROVEMENTS, type Laying, startOn, type Unsuited, withImprovement } from '@/lib/improvements'
+import {
+  improvementIn,
+  IMPROVEMENTS,
+  type Laying,
+  startsOnSky,
+  type Unsuited,
+  withImprovement,
+} from '@/lib/improvements'
 import { agreed } from '@/lib/process'
 import { m } from '@/paraglide/messages'
 
@@ -51,11 +58,11 @@ export function SkyControls({
 }) {
   const { sky } = tool
   const masks = edit?.masks ?? []
-  const laid = improvementIn(masks, edit?.raw)
+  const laid = improvementIn(masks, 'sky', edit?.raw)
   const tones = sky.state === 'found' ? sky.tones : undefined
-  const subject = sky.state === 'found' ? sky.subject : laid && masks[laid.masks[0]].subject
+  const subject = sky.state === 'found' ? sky.subject : laid?.subject
 
-  const starts = IMPROVEMENTS.map((improvement) => ({ improvement, start: tones && startOn(improvement, tones) }))
+  const starts = tones ? startsOnSky(tones) : IMPROVEMENTS.sky.map((improvement) => ({ improvement, start: undefined }))
   const reasons = new Set(starts.flatMap(({ start }) => (typeof start === 'string' ? start : [])))
   const isOffered = ({ improvement, start }: (typeof starts)[number]) =>
     improvement === laid?.improvement || typeof start === 'number' || sky.state === 'searching'

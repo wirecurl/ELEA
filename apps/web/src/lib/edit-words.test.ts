@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import type { EditHistoryEntry, EditStyle, Mask, MaskPart, PhotoEdit } from '@/lib/api/schema.gen'
+import type { EditHistoryEntry, EditStyle, Mask, MaskPart, MaskSubject, PhotoEdit } from '@/lib/api/schema.gen'
 import { overwriteGetLocale } from '@/paraglide/runtime'
 
 import { resultOf, withOwnChange } from './edit-style'
@@ -45,6 +45,25 @@ describe('what an edit changed', () => {
     overwriteGetLocale(() => 'de')
     expect(words(UNEDITED, adjusted({ exposure: -1.25 }))).toBe('Belichtung -1,25')
     expect(words(UNEDITED, adjusted({ dehaze: 40 }))).toBe('Dunst entfernen +40')
+  })
+
+  it('names an improvement of persons by whom it is for, beside that of the sky', () => {
+    const [everyone, ann, sky] = (['everyone', 'person', 'sky'] as const).map((kind, index) => ({
+      map: `${index}a`.repeat(32),
+      kind,
+    }))
+    const laid = (...all: [Laying, MaskSubject][]): PhotoEdit =>
+      all.reduce<PhotoEdit>((edit, [next, subject]) => {
+        const masks = withImprovement(edit.masks ?? [], next, subject, undefined)
+        return typeof masks === 'string' ? edit : { ...edit, masks }
+      }, UNEDITED)
+    const brighter: Laying = { improvement: 'brighter', strength: 45 }
+    const bluer: Laying = { improvement: 'bluer', strength: 60 }
+    expect(words(UNEDITED, laid([brighter, everyone]))).toBe('All people: Brighter, 45 %')
+    expect(words(laid([brighter, everyone]), laid([brighter, ann]))).toBe('Person: Brighter, 45 %')
+    expect(words(laid([bluer, sky], [brighter, ann]), laid([bluer, sky]))).toBe('Person: Brighter removed')
+    expect(words(laid([bluer, sky]), laid([bluer, sky], [brighter, ann]))).toBe('Person: Brighter, 45 %')
+    expect(words(laid([bluer, sky]), laid([brighter, ann]))).toBe('Sky: Bluer removed, Person: Brighter, 45 %')
   })
 
   it('names an improvement of the sky instead of all its masks do', () => {
@@ -216,6 +235,8 @@ describe('what an edit changed', () => {
     const sky = { subject: { ...subject, kind: 'sky' as const } }
     expect(words(masked({ subject }), masked({ subject }, sky))).toBe('Sky 1 added')
     expect(words(masked(sky), masked(sky, { ...sky, inverted: true }))).toBe('Everything but the sky 1 added')
+    const all = { subject: { ...subject, kind: 'everyone' as const } }
+    expect(words(masked({ subject }), masked({ subject }, all))).toBe('All people 1 added')
     // Going back to the photo as it was is said as such.
     expect(words(masked(line), UNEDITED)).toBe('Reset')
     overwriteGetLocale(() => 'de')

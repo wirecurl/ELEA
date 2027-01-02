@@ -23,9 +23,9 @@ import {
 } from './photo-edit'
 import { formatDateTime } from './format'
 import { IMPROVEMENT_NAMES } from './improvement-words'
-import { improvementIn, type Laying } from './improvements'
+import { type Improved, improvementIn, type Laid } from './improvements'
 import { kindOf, MASK_NAMES, maskName } from './mask-names'
-import { type Joining, joiningOf, MASK_AMOUNTS, sameMasks } from './masks'
+import { type Joining, joiningOf, MASK_AMOUNTS, sameMasks, sameSubject } from './masks'
 import { NO_EYES, sameEyes } from './retouch/eyes'
 import { NO_SPOTS, sameSpots } from './retouch/spots'
 import { styleName } from './presets'
@@ -157,24 +157,31 @@ function colourWords(before: EditState, after: EditState): string[] {
   ]
 }
 
-/** What changed about an improvement of the sky, unless other masks changed as well. */
-function improvementWords(before: PhotoEdit, after: PhotoEdit): string[] | undefined {
+const IMPROVED = ['sky', 'subject'] as const satisfies Improved[]
+
+/** What changed about the improvements of a photo, unless other masks changed as well. */
+function improvementWords(before: PhotoEdit, after: PhotoEdit): string[] {
   const [was, is] = [before, after].map(({ masks = [], raw }) => {
-    const laid = improvementIn(masks, raw)
-    return { laid, others: masks.filter((_, index) => !laid?.masks.includes(index)) }
+    const laid = IMPROVED.map((improved) => improvementIn(masks, improved, raw))
+    const own = laid.flatMap((one) => one?.masks ?? [])
+    return { laid, others: masks.filter((_, index) => !own.includes(index)) }
   })
-  if ((!was.laid && !is.laid) || !sameMasks(was.others, is.others)) return undefined
-  const nameOf = ({ improvement }: Laying) => m.history_sky({ name: IMPROVEMENT_NAMES[improvement]() })
-  if (!is.laid) return was.laid && [m.history_mask_removed({ name: nameOf(was.laid) })]
-  const { improvement, strength } = is.laid
-  if (was.laid?.improvement === improvement && was.laid.strength === strength) return undefined
-  return [`${nameOf(is.laid)}, ${m.history_strength({ strength: plain(strength) })}`]
+  if (!sameMasks(was.others, is.others)) return []
+  const nameOf = ({ improvement, subject: { kind = 'subject' } }: Laid) =>
+    m.history_improvement({ of: MASK_NAMES[kind](), name: IMPROVEMENT_NAMES[improvement]() })
+  return is.laid.flatMap((next, index) => {
+    const old = was.laid[index]
+    if (!next) return old ? [m.history_mask_removed({ name: nameOf(old) })] : []
+    const isSame =
+      old?.improvement === next.improvement && old.strength === next.strength && sameSubject(old.subject, next.subject)
+    return isSame ? [] : [`${nameOf(next)}, ${m.history_strength({ strength: plain(next.strength) })}`]
+  })
 }
 
 /** What changed about the masks of a photo. */
 function maskWords(before: PhotoEdit, after: PhotoEdit): string[] {
-  const improvement = improvementWords(before, after)
-  if (improvement) return improvement
+  const improvements = improvementWords(before, after)
+  if (improvements.length > 0) return improvements
   const [old, next] = [before.masks ?? [], after.masks ?? []]
   if (next.length > old.length) {
     return next.slice(old.length).map((_, index) => m.history_mask_added({ name: maskName(next, old.length + index) }))
