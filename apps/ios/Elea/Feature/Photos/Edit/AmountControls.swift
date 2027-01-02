@@ -154,9 +154,15 @@ private struct AmountChips: View {
             }
             .contentMargins(.horizontal, Metrics.titleMargin, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .onAppear { row.scrollTo(shown) }
-            .onChange(of: shown) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { row.scrollTo(shown) } }
+            .onAppear { show(in: row) }
+            .onChange(of: shown) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { show(in: row) } }
         }
+    }
+
+    /// In the middle, for the chip that was open may get its value and push this one on.
+    private func show(in row: ScrollViewProxy) {
+        // Unwrapped: an optional is another identity, which no chip has.
+        if let shown { row.scrollTo(shown, anchor: .center) }
     }
 
     /// Without the value of the one that shows: it stands above, and here would move the others while it changes.
