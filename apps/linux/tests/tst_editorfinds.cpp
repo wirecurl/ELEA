@@ -1,7 +1,6 @@
 #include "editorcase.h"
 #include "heldworkers.h"
 
-#include <QAccessible>
 #include <QSignalSpy>
 #include <QtQml/QQmlExtensionPlugin>
 
@@ -820,23 +819,10 @@ private slots:
     }
 
 private:
-    static PhotoLibrary::PersonsAnswer personsFound(std::initializer_list<Somebody> all)
-    {
-        return std::make_shared<const elea::bridge::PersonsAnswer>(elea::bridge::PersonsAnswer{
-            elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundPersons(all)});
-    }
-
     // Somebody tall, somebody in the middle and somebody wide.
     static PhotoLibrary::PersonsAnswer foundThree()
     {
         return personsFound({{'a', 0.1, 0.3, 0.1, 1}, {'b', 0.45, 0.6, 0.2, 0.9}, {'c', 0.7, 0.95, 0.6, 0.8}});
-    }
-
-    // What a screen reader calls it.
-    QString readOut(const char *name) const
-    {
-        const QAccessibleInterface *read = QAccessible::queryAccessibleInterface(part(name));
-        return read ? read->text(QAccessible::Name) : QString();
     }
 
     QStringList personNames() const

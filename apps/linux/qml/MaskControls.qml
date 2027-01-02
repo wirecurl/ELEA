@@ -134,11 +134,11 @@ ColumnLayout {
         const ofPersons = root.tool.sought === MaskTool.Kind.Person
         switch (root.tool.search) {
         case MaskTool.Search.Running:
-            return ofPersons ? qsTr("Looking for persons …") : ofSky ? MaskWords.skySearched : qsTr("Looking for the subject …")
+            return ofPersons ? MaskWords.personsSearched : ofSky ? MaskWords.skySearched : MaskWords.subjectSearched
         case MaskTool.Search.NothingClear:
-            return ofPersons ? qsTr("No persons were found in this photo. You can paint over somebody with the brush instead.")
+            return ofPersons ? MaskWords.noPersons
                  : ofSky ? MaskWords.noSky
-                         : qsTr("No clear subject was found in this photo. You can paint over it with the brush instead.")
+                         : MaskWords.noSubject
         case MaskTool.Search.Alone:
             return qsTr("Only one person was found in this photo. Choose “Subject” or “Background” for them instead.")
         case MaskTool.Search.Failed:

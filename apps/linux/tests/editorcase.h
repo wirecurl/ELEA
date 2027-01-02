@@ -8,6 +8,7 @@
 #include "photoeditor.h"
 #include "spottool.h"
 
+#include <QAccessible>
 #include <QElapsedTimer>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -165,6 +166,19 @@ protected:
     {
         return std::make_shared<const elea::bridge::SubjectAnswer>(
             elea::bridge::SubjectAnswer{elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundSky()});
+    }
+
+    static PhotoLibrary::PersonsAnswer personsFound(std::initializer_list<Somebody> all)
+    {
+        return std::make_shared<const elea::bridge::PersonsAnswer>(elea::bridge::PersonsAnswer{
+            elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundPersons(all)});
+    }
+
+    // What a screen reader calls it.
+    QString readOut(const char *name) const
+    {
+        const QAccessibleInterface *read = QAccessible::queryAccessibleInterface(part(name));
+        return read ? read->text(QAccessible::Name) : QString();
     }
 
     // Which only a server that draws them lets one change.

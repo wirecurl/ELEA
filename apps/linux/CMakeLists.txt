@@ -197,6 +197,7 @@ qt_add_qml_module(eleaui
         qml/MaskShapeMenu.qml
         qml/PersonChoice.qml
         qml/PersonLetter.qml
+        qml/PersonPicture.qml
         qml/PersonStage.qml
         qml/BrushLayer.qml
         qml/EyeLayer.qml

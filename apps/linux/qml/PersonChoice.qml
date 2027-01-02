@@ -84,8 +84,6 @@ ColumnLayout {
 
                 required property int index
                 readonly property var facts: root.tool.persons[tile.index]
-                readonly property string side: tile.facts?.across < 1 / 3 ? qsTr("left")
-                                             : tile.facts?.across > 2 / 3 ? qsTr("right") : qsTr("middle")
                 readonly property bool pointed: tile.index === root.pointed
 
                 // Leaves alone whom the pointer went on to already.
@@ -100,7 +98,7 @@ ColumnLayout {
                 opacity: tile.enabled ? 1 : 0.4
                 focusPolicy: tile.index === grid.reached ? Qt.TabFocus : Qt.NoFocus
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Person %1, %2").arg(tile.facts?.letter ?? "").arg(tile.side)
+                Accessible.name: tile.facts ? MaskWords.person(tile.facts.letter, tile.facts.across) : ""
                 onActiveFocusChanged: if (tile.activeFocus) grid.reached = tile.index
                 onVisualFocusChanged: tile.point(tile.visualFocus)
                 onClicked: root.tool.choosePerson(tile.index)
@@ -121,44 +119,13 @@ ColumnLayout {
                     radius: 10
                     color: tile.pointed ? Theme.accent : "transparent"
                 }
-                contentItem: Item {
+                contentItem: PersonPicture {
                     implicitWidth: 60
                     implicitHeight: implicitWidth / root.tool.cutAspect
-
-                    Rectangle {
-                        id: view
-
-                        readonly property rect cut: tile.facts?.cut ?? Qt.rect(0, 0, 1, 1)
-                        readonly property real scaling: Math.min(width / cut.width, height / cut.height)
-
-                        anchors.fill: parent
-                        color: Theme.viewerBackground
-                        clip: true
-
-                        Item {
-                            x: view.width / 2 - (view.cut.x + view.cut.width / 2) * view.scaling
-                            y: view.height / 2 - (view.cut.y + view.cut.height / 2) * view.scaling
-                            scale: view.scaling
-                            transformOrigin: Item.TopLeft
-
-                            // Without its light and colour.
-                            Image {
-                                width: root.editor.photo.width
-                                height: root.editor.photo.height
-                                source: root.editor.original
-                                asynchronous: true
-                                mipmap: true
-                                transform: Matrix4x4 { matrix: root.editor.placing }
-                            }
-                        }
-                    }
-                    PersonLetter {
-                        anchors.left: parent.left
-                        anchors.bottom: parent.bottom
-                        anchors.margins: 3
-                        letter: tile.facts?.letter ?? ""
-                        pointed: tile.pointed
-                    }
+                    editor: root.editor
+                    cut: tile.facts?.cut ?? Qt.rect(0, 0, 1, 1)
+                    letter: tile.facts?.letter ?? ""
+                    pointed: tile.pointed
                 }
             }
         }
@@ -167,7 +134,7 @@ ColumnLayout {
         id: limit
         objectName: "personsLimit"
         Layout.fillWidth: true
-        text: root.full ? qsTr("The masks of this photo are of two selections already. Only a person who has a mask can be chosen.")
+        text: root.full ? MaskWords.personsTaken
                         : qsTr("All masks of a photo together can be of two selections at most: subject, sky or persons.")
         wrapMode: Text.Wrap
         color: Theme.secondaryText

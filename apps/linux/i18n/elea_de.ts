@@ -4468,22 +4468,6 @@
         <translation>Noch nicht eingerichtet. Was fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“.</translation>
     </message>
     <message>
-        <source>Looking for the subject …</source>
-        <translation>Motiv wird gesucht …</translation>
-    </message>
-    <message>
-        <source>Looking for persons …</source>
-        <translation>Personen werden gesucht …</translation>
-    </message>
-    <message>
-        <source>No persons were found in this photo. You can paint over somebody with the brush instead.</source>
-        <translation>In diesem Foto sind keine Personen zu erkennen. Du kannst jemanden stattdessen mit dem Pinsel ausmalen.</translation>
-    </message>
-    <message>
-        <source>No clear subject was found in this photo. You can paint over it with the brush instead.</source>
-        <translation>In diesem Foto ist kein klares Motiv zu erkennen. Du kannst es stattdessen mit dem Pinsel ausmalen.</translation>
-    </message>
-    <message>
         <source>Only one person was found in this photo. Choose “Subject” or “Background” for them instead.</source>
         <translation>In diesem Foto ist nur eine Person zu erkennen. Nimm dafür „Motiv“ oder „Hintergrund“.</translation>
     </message>
@@ -4748,6 +4732,42 @@
     <message>
         <source>The persons in the photo could not be looked for. Try again.</source>
         <translation>Die Personen im Foto konnten nicht gesucht werden. Versuche es noch einmal.</translation>
+    </message>
+    <message>
+        <source>Looking for the subject …</source>
+        <translation>Motiv wird gesucht …</translation>
+    </message>
+    <message>
+        <source>No clear subject was found in this photo. You can paint over it with the brush instead.</source>
+        <translation>In diesem Foto ist kein klares Motiv zu erkennen. Du kannst es stattdessen mit dem Pinsel ausmalen.</translation>
+    </message>
+    <message>
+        <source>Looking for persons …</source>
+        <translation>Personen werden gesucht …</translation>
+    </message>
+    <message>
+        <source>No persons were found in this photo. You can paint over somebody with the brush instead.</source>
+        <translation>In diesem Foto sind keine Personen zu erkennen. Du kannst jemanden stattdessen mit dem Pinsel ausmalen.</translation>
+    </message>
+    <message>
+        <source>The masks of this photo are of two selections already. Only a person who has a mask can be chosen.</source>
+        <translation>Die Masken dieses Fotos enthalten schon zwei verschiedene Auswahlen. Wählbar ist nur, wer schon eine Maske hat.</translation>
+    </message>
+    <message>
+        <source>left</source>
+        <translation>links</translation>
+    </message>
+    <message>
+        <source>right</source>
+        <translation>rechts</translation>
+    </message>
+    <message>
+        <source>middle</source>
+        <translation>Mitte</translation>
+    </message>
+    <message>
+        <source>Person %1, %2</source>
+        <translation>Person %1, %2</translation>
     </message>
 </context>
 <context>
@@ -5158,26 +5178,6 @@
             <numerusform>%n Person im Foto</numerusform>
             <numerusform>%n Personen im Foto</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>left</source>
-        <translation>links</translation>
-    </message>
-    <message>
-        <source>right</source>
-        <translation>rechts</translation>
-    </message>
-    <message>
-        <source>middle</source>
-        <translation>Mitte</translation>
-    </message>
-    <message>
-        <source>Person %1, %2</source>
-        <translation>Person %1, %2</translation>
-    </message>
-    <message>
-        <source>The masks of this photo are of two selections already. Only a person who has a mask can be chosen.</source>
-        <translation>Die Masken dieses Fotos enthalten schon zwei verschiedene Auswahlen. Wählbar ist nur, wer schon eine Maske hat.</translation>
     </message>
     <message>
         <source>All masks of a photo together can be of two selections at most: subject, sky or persons.</source>

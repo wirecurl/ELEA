@@ -7,6 +7,18 @@ QtObject {
     readonly property string skySearched: qsTr("Looking for the sky …")
     readonly property string noSky: qsTr("No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.")
 
+    readonly property string subjectSearched: qsTr("Looking for the subject …")
+    readonly property string noSubject: qsTr("No clear subject was found in this photo. You can paint over it with the brush instead.")
+    readonly property string personsSearched: qsTr("Looking for persons …")
+    readonly property string noPersons: qsTr("No persons were found in this photo. You can paint over somebody with the brush instead.")
+    readonly property string personsTaken: qsTr("The masks of this photo are of two selections already. Only a person who has a mask can be chosen.")
+
+    // Somebody who is `across` the photo, from 0 at its left to 1 at its right.
+    function person(letter: string, across: real): string {
+        const side = across < 1 / 3 ? qsTr("left") : across > 2 / 3 ? qsTr("right") : qsTr("middle")
+        return qsTr("Person %1, %2").arg(letter).arg(side)
+    }
+
     // Why there can be no more; empty when there can.
     function full(tool: MaskTool, full: int): string {
         switch (full) {
