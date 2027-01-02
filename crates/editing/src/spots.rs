@@ -32,7 +32,7 @@ pub fn retouch(picture: &mut Image, retouching: &Retouching) {
     let pixels = Pixels::of(picture);
     if let Some(drawable) = pixels.drawable(retouching) {
         let whole = Area::whole(pixels.size);
-        let healed = pixels.healed(&drawable, whole);
+        let Ok(healed) = drawable.healed(&pixels, whole);
         finish(&mut picture.pixels, whole, healed, &drawable);
     }
 }
@@ -45,21 +45,23 @@ pub(crate) fn retouch_again(file: &Image, picture: &mut Image, before: &Retouchi
         retouch(picture, retouching);
         return;
     };
-    let same = before.eyes.iter().zip(&after.eyes).take_while(|(before, after)| before == after).count();
-    let eyes = before.eyes[same..].iter().chain(&after.eyes[same..]);
     let whole = Area::whole(pixels.size);
     // They may overlap, so each is done before the next one begins.
-    for area in
-        to_redraw(&before.spots, &after.spots, pixels.size).into_iter().chain(eyes.map(|eye| eye.area(pixels.size)))
-    {
+    for area in after.changes(&before) {
         let mut drawn = pixels.cut(area);
-        finish(&mut drawn, area, pixels.healed(&after, area), &after);
+        let Ok(healed) = after.healed(&pixels, area);
+        finish(&mut drawn, area, healed, &after);
         lay(&mut picture.pixels, whole, [(area, drawn)]);
     }
 }
 
 /// Lays what was `healed` into the pixels of an `area` of the file and darkens the eyes in it.
-fn finish(pixels: &mut [u8], area: Area, healed: Vec<(Area, Vec<u8>)>, Drawable { eyes, size, .. }: &Drawable) {
+pub(crate) fn finish(
+    pixels: &mut [u8],
+    area: Area,
+    healed: Vec<(Area, Vec<u8>)>,
+    Drawable { eyes, size, .. }: &Drawable,
+) {
     lay(pixels, area, healed);
     for eye in eyes {
         let part = eye.area(*size).within(area);
@@ -72,7 +74,7 @@ fn finish(pixels: &mut [u8], area: Area, healed: Vec<(Area, Vec<u8>)>, Drawable 
 }
 
 /// Lays parts of a photo into the pixels of an area that has them.
-fn lay(pixels: &mut [u8], area: Area, parts: impl IntoIterator<Item = (Area, Vec<u8>)>) {
+pub(crate) fn lay(pixels: &mut [u8], area: Area, parts: impl IntoIterator<Item = (Area, Vec<u8>)>) {
     for (part, drawn) in parts {
         let length = part.width() as usize * 4;
         for (row, drawn) in (part.top - area.top..).zip(drawn.chunks_exact(length)) {
@@ -83,15 +85,48 @@ fn lay(pixels: &mut [u8], area: Area, parts: impl IntoIterator<Item = (Area, Vec
 }
 
 /// The pixels of a part of an area.
-fn cut(pixels: &[u8], area: Area, part: Area) -> Vec<u8> {
+pub(crate) fn cut(pixels: &[u8], area: Area, part: Area) -> Vec<u8> {
     refine::cut(pixels, area, part).flatten().copied().collect()
 }
 
+/// Whether these are as many bytes as the pixels of an area have.
+pub(crate) fn has_all(pixels: &[u8], area: Area) -> bool {
+    pixels.len() as u64 == u64::from(area.width()) * u64::from(area.height()) * 4
+}
+
 /// What can be drawn into a photo of this size.
-struct Drawable {
+pub(crate) struct Drawable {
     size: (u32, u32),
-    spots: Vec<Spot>,
+    pub spots: Vec<Spot>,
     eyes: Vec<Eye>,
+}
+
+impl Drawable {
+    /// `None` for what a photo of this size cannot have.
+    pub fn new(Retouching { spots, eyes }: &Retouching, size: (u32, u32)) -> Option<Self> {
+        let (spots, eyes): (Vec<_>, Vec<_>) =
+            (spots.iter().map(Spot::from).collect(), eyes.iter().map(Eye::from).collect());
+        (are_valid(&spots, size) && are_valid_eyes(&eyes, size)).then_some(Self { size, spots, eyes })
+    }
+
+    /// Where a photo looks different than with what was done `before`. These may overlap.
+    pub fn changes(&self, before: &Self) -> Vec<Area> {
+        let same = before.eyes.iter().zip(&self.eyes).take_while(|(before, after)| before == after).count();
+        let eyes = before.eyes[same..].iter().chain(&self.eyes[same..]).map(|eye| eye.area(self.size));
+        to_redraw(&before.spots, &self.spots, self.size).into_iter().chain(eyes).collect()
+    }
+
+    /// What the spots make of an area. They show what the photo had where others are drawn, so all of them are done
+    /// before any is laid on it.
+    pub fn healed<P: Photo>(&self, photo: &P, area: Area) -> Result<Vec<(Area, Vec<u8>)>, P::Error> {
+        let drawn = Mutex::new(Vec::new());
+        let threads = available_parallelism().map_or(1, usize::from).min(THREADS);
+        heal(photo, &self.spots, area, threads, |area, pixels| {
+            drawn.lock().unwrap_or_else(PoisonError::into_inner).push((area, rgba(pixels)));
+            Ok(())
+        })?;
+        Ok(drawn.into_inner().unwrap_or_else(PoisonError::into_inner))
+    }
 }
 
 /// All those of a photo, RGBA.
@@ -107,16 +142,7 @@ impl<'a> Pixels<'a> {
     }
 
     pub fn is_whole(self) -> bool {
-        self.bytes.len() as u64 == u64::from(self.size.0) * u64::from(self.size.1) * 4
-    }
-
-    /// The pixels of an area with what is done to it; as they are when the photo cannot have that.
-    pub fn retouched(self, area: Area, retouching: &Retouching) -> Vec<u8> {
-        let mut pixels = self.cut(area);
-        if let Some(drawable) = self.drawable(retouching) {
-            finish(&mut pixels, area, self.healed(&drawable, area), &drawable);
-        }
-        pixels
+        has_all(self.bytes, Area::whole(self.size))
     }
 
     fn cut(self, area: Area) -> Vec<u8> {
@@ -124,23 +150,8 @@ impl<'a> Pixels<'a> {
     }
 
     /// `None` unless all its pixels are there and it can have it.
-    fn drawable(self, Retouching { spots, eyes }: &Retouching) -> Option<Drawable> {
-        let (spots, eyes): (Vec<_>, Vec<_>) =
-            (spots.iter().map(Spot::from).collect(), eyes.iter().map(Eye::from).collect());
-        let is_valid = self.is_whole() && are_valid(&spots, self.size) && are_valid_eyes(&eyes, self.size);
-        is_valid.then_some(Drawable { size: self.size, spots, eyes })
-    }
-
-    /// What the spots make of an area. They show what the photo had where others are drawn, so all of them are done
-    /// before any is laid on it.
-    fn healed(self, Drawable { spots, .. }: &Drawable, area: Area) -> Vec<(Area, Vec<u8>)> {
-        let drawn = Mutex::new(Vec::new());
-        let threads = available_parallelism().map_or(1, usize::from).min(THREADS);
-        let Ok(()) = heal(&self, spots, area, threads, |area, pixels| {
-            drawn.lock().unwrap_or_else(PoisonError::into_inner).push((area, rgba(pixels)));
-            Ok(())
-        });
-        drawn.into_inner().unwrap_or_else(PoisonError::into_inner)
+    fn drawable(self, retouching: &Retouching) -> Option<Drawable> {
+        Drawable::new(retouching, self.size).filter(|_| self.is_whole())
     }
 }
 

@@ -13,6 +13,7 @@ mod improvements;
 mod light;
 mod looks;
 pub mod masks;
+mod photo_part;
 mod picture;
 mod raster;
 mod recent;
@@ -40,6 +41,7 @@ pub use improvements::{
 };
 pub use light::{Lighting, Sensor, SensorLight};
 pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Presets, Sitting, without_exposure};
+pub use photo_part::PhotoPart;
 pub use picture::{Edits, Picture, file_size};
 pub use raster::{Image, SizeMismatch, bounded, raster, scaled};
 pub use recent::Recent;

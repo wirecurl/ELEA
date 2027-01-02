@@ -6,33 +6,34 @@ use elea_protocol::PhotoEdit;
 use elea_retouch::Area;
 
 use crate::darkroom::{Darkroom, Development};
+use crate::photo_part::PhotoPart;
 use crate::raster::Image;
-use crate::spots::{Pixels, Retouching};
+use crate::spots::{Retouching, cut, has_all};
 use crate::{draw, refine};
 
 /// A part of a photo with its retouching, and as much around it as any amounts need.
 #[derive(Debug)]
 pub struct Excerpt {
-    full: (u32, u32),
     part: Area,
-    area: Area,
     space: Space,
-    pixels: Vec<u8>,
+    ground: PhotoPart,
 }
 
 impl Excerpt {
     /// `file` has all pixels of the photo in `space`, RGBA. `None` when it has not as many as `full` says or not that part.
     #[must_use]
     pub fn new(file: &[u8], full: (u32, u32), retouching: &Retouching, part: Area, space: Space) -> Option<Self> {
-        let file = Pixels { size: full, bytes: file };
-        let area = refine::most_needed(1.0, part, full).filter(|_| file.is_whole())?;
-        Some(Self { full, part, area, space, pixels: file.retouched(area, retouching) })
+        let whole = Area::whole(full);
+        let area = refine::most_needed(1.0, part, full).filter(|_| has_all(file, whole))?;
+        let ground = PhotoPart::new(cut(file, whole, area), area, full)?;
+        let others = ground.needed(retouching, 0).into_iter().map(|area| (area, cut(file, whole, area))).collect();
+        Some(Self { part, space, ground: ground.retouched(retouching, others)? })
     }
 
     /// The part with the noise and the sharpness of the file, and without light and colour.
     #[must_use]
     pub fn plain(&self) -> Image {
-        let mut pixels = cut(&self.pixels, self.area, self.part);
+        let mut pixels = self.ground.pixels(None, self.part).unwrap_or_default();
         draw::show_pixels(&mut pixels, self.space);
         self.image(pixels)
     }
@@ -47,10 +48,10 @@ impl Darkroom {
     /// The excerpt is in the space of the photo.
     #[must_use]
     pub fn close_up(&self, excerpt: &Excerpt, amounts: &Amounts, development: &Development) -> Image {
-        let Excerpt { full, part, area, pixels, .. } = excerpt;
-        let refined = Detail::new(amounts, 1.0).and_then(|detail| refine::draw(&detail, pixels, *area, *part, *full));
-        let mut pixels = refined.unwrap_or_else(|| cut(pixels, *area, *part));
-        self.develop_part(&mut pixels, *part, *full, development);
+        let Excerpt { part, ground, .. } = excerpt;
+        // It was read with all that any amounts take.
+        let mut pixels = ground.pixels(Detail::new(amounts, 1.0).as_ref(), *part).unwrap_or_default();
+        self.develop_part(&mut pixels, *part, ground.size(), development);
         excerpt.image(pixels)
     }
 
@@ -112,10 +113,6 @@ fn contrast(picture: &Image, (x, y): (f64, f64)) -> f64 {
         }
     }
     sum / count.max(1.0)
-}
-
-fn cut(pixels: &[u8], outer: Area, inner: Area) -> Vec<u8> {
-    refine::cut(pixels, outer, inner).flatten().copied().collect()
 }
 
 #[cfg(test)]
