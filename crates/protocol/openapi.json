@@ -5118,7 +5118,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn",
+            "description": "The persons in the photo, each with the map for `subject` of a mask of a `person`, and where there are at least two the map for one of `everyone`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn",
             "content": {
               "application/json": {
                 "schema": {
@@ -5667,7 +5667,7 @@
           {
             "name": "kind",
             "in": "query",
-            "description": "What to look for. Left out for what the photo is of. Not `person`: those have a request of their own.",
+            "description": "What to look for. Left out for what the photo is of. Not `person` or `everyone`: those have a request of their own.",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SubjectKind"
@@ -29119,6 +29119,14 @@
           "persons"
         ],
         "properties": {
+          "everyone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 of the map of everyone together as lowercase hex, which names it. Those are in it, too, who are not among\n`persons` as they are too many or too small. `null` with less than two `persons`: one has the map already, and that\nthere is nobody is told by the list alone. Left out by a server with an `editing` below 17.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "persons": {
             "type": "array",
             "items": {
@@ -30739,7 +30747,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor\ndata of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects,\nfrom 16 on those of a person in it.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor\ndata of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects,\nfrom 16 on those of a person in it, from 17 on those of everyone in it.",
             "minimum": 0
           },
           "linking": {
@@ -31524,7 +31532,8 @@
         "enum": [
           "subject",
           "sky",
-          "person"
+          "person",
+          "everyone"
         ]
       },
       "SubjectMap": {

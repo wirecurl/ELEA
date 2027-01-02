@@ -672,6 +672,7 @@ pub(crate) mod tests {
             (json!([of("5b", "person")]), true),
             (json!([subject, of("5b", "person")]), true),
             (json!([of("77", "person"), of("5b", "person")]), true),
+            (json!([of("5b", "everyone")]), true),
             (json!([of("5b", "moon")]), false),
             (third, false),
         ] {

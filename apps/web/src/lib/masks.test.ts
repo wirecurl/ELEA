@@ -148,6 +148,7 @@ describe('masks this version knows', () => {
     expect(areMasks([{ subject }, { circle, parts: [{ subject: sky, inverted: true }] }, { subject: sky }])).toBe(true)
     expect(areMasks([{ subject }, { subject: { map: '0b'.repeat(32) } }])).toBe(true)
     expect(areMasks(['0b', '0c'].map((map) => ({ subject: { map: map.repeat(32), kind: 'person' } })))).toBe(true)
+    expect(areMasks([{ subject: sky }, { subject: { ...subject, kind: 'everyone' }, inverted: true }])).toBe(true)
     expect(areMasks(Array.from({ length: MAX_MASKS }, () => full))).toBe(true)
   })
 

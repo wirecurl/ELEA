@@ -87,7 +87,7 @@ pub struct ServerInfo {
     /// from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
     /// inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
     /// data of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects,
-    /// from 16 on those of a person in it.
+    /// from 16 on those of a person in it, from 17 on those of everyone in it.
     #[serde(default)]
     pub editing: u32,
     /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -126,7 +126,7 @@ pub const LINKING: u32 = 1;
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 16;
+pub const EDITING: u32 = 17;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;
@@ -871,6 +871,12 @@ pub struct SubjectMap {
 pub struct PhotoPersons {
     /// From left to right, and always in the same order; at most 10, the largest. Empty for a photo without a clear one.
     pub persons: Vec<PhotoPerson>,
+    /// The SHA-256 of the map of everyone together as lowercase hex, which names it. Those are in it, too, who are not among
+    /// `persons` as they are too many or too small. `null` with less than two `persons`: one has the map already, and that
+    /// there is nobody is told by the list alone. Left out by a server with an `editing` below 17.
+    #[serde(default)]
+    #[schema(pattern = "^[0-9a-f]{64}$")]
+    pub everyone: Option<String>,
 }
 
 /// Somebody in a photo, with the frame around them as parts of the photo as its file is displayed, before any turn or

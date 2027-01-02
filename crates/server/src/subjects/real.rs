@@ -46,7 +46,7 @@ async fn measured(kind: SubjectKind, models: &str, photos: &str) -> Measured {
         let started = Instant::now();
         let found = match subjects.find(kind, photo).await.expect("an answer") {
             Seen::Map(map) => map.is_some(),
-            Seen::Persons(persons) => persons.len() > 1,
+            Seen::Persons(persons, _) => persons.len() > 1,
         };
         println!("{name}: {} in {:.1?}", if found { "a map" } else { "nothing" }, started.elapsed());
         took += started.elapsed();

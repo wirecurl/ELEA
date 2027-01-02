@@ -52,6 +52,10 @@ pub enum MaskKind {
     Person,
     /// Everything but one of them.
     AroundPerson,
+    /// All persons the server found together.
+    Everyone,
+    /// All but them.
+    AroundEveryone,
 }
 
 /// What a mask of a photo is called: its kind, and its number among those of that kind, from 1 on. That of a person is
@@ -239,6 +243,8 @@ fn kind_of_shape(shape: &MaskShape<'_>, is_around: bool) -> MaskKind {
             (SubjectKind::Sky, true) => MaskKind::AroundSky,
             (SubjectKind::Person, false) => MaskKind::Person,
             (SubjectKind::Person, true) => MaskKind::AroundPerson,
+            (SubjectKind::Everyone, false) => MaskKind::Everyone,
+            (SubjectKind::Everyone, true) => MaskKind::AroundEveryone,
         },
         _ => MaskKind::Brush,
     }
@@ -970,6 +976,9 @@ mod tests {
         let map = MaskSubject { map: "5b".repeat(32), kind: SubjectKind::Sky };
         let [sky, around] = [false, true].map(|is_around| new_subject(map.clone(), is_around));
         assert_eq!((kind_of(&sky), kind_of(&around)), (MaskKind::Sky, MaskKind::AroundSky));
+        let map = MaskSubject { map: "7e".repeat(32), kind: SubjectKind::Everyone };
+        let [everyone, all_else] = [false, true].map(|is_around| new_subject(map.clone(), is_around));
+        assert_eq!((kind_of(&everyone), kind_of(&all_else)), (MaskKind::Everyone, MaskKind::AroundEveryone));
         let both = [subject.clone(), sky.clone()];
         assert_eq!(mask_name(&both, 1).map(|name| name.number), Some(1), "each kind is counted alone");
 
@@ -983,9 +992,12 @@ mod tests {
             (&around, Joining::Add, MaskKind::AroundSky),
             (&sky, Joining::Subtract, MaskKind::Sky),
             (&sky, Joining::Within, MaskKind::Sky),
+            (&everyone, Joining::Add, MaskKind::Everyone),
+            (&all_else, Joining::Add, MaskKind::AroundEveryone),
+            (&everyone, Joining::Within, MaskKind::Everyone),
         ] {
             let mask = joined(alone, joining);
-            let is_around = matches!(kind, MaskKind::Background | MaskKind::AroundSky);
+            let is_around = matches!(kind, MaskKind::Background | MaskKind::AroundSky | MaskKind::AroundEveryone);
             let name = ShapeName { kind, joining: Some(joining), number: None, is_around };
             assert_eq!((shape_names(&mask)[1], kind_of_part(&mask.parts[0])), (name, kind), "{joining:?}");
             assert_eq!(joining_of(&mask.parts[0]), joining);

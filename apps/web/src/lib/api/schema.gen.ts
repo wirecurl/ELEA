@@ -6975,6 +6975,12 @@ export interface components {
         };
         /** @description The persons the server told apart in a photo: where somebody is, never who. Faces and names have no part in it. */
         PhotoPersons: {
+            /**
+             * @description The SHA-256 of the map of everyone together as lowercase hex, which names it. Those are in it, too, who are not among
+             *     `persons` as they are too many or too small. `null` with less than two `persons`: one has the map already, and that
+             *     there is nobody is told by the list alone. Left out by a server with an `editing` below 17.
+             */
+            everyone?: string | null;
             /** @description From left to right, and always in the same order; at most 10, the largest. Empty for a photo without a clear one. */
             persons: components["schemas"]["PhotoPerson"][];
         };
@@ -7550,7 +7556,7 @@ export interface components {
              *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
              *     inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
              *     data of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects,
-             *     from 16 on those of a person in it.
+             *     from 16 on those of a person in it, from 17 on those of everyone in it.
              */
             editing?: number;
             /**
@@ -7923,7 +7929,7 @@ export interface components {
          * @description What of a photo a map shows.
          * @enum {string}
          */
-        SubjectKind: "subject" | "sky" | "person";
+        SubjectKind: "subject" | "sky" | "person" | "everyone";
         /** @description What the server found when it looked for the subject of a photo or its sky. */
         SubjectMap: {
             /** @description The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear one. */
@@ -12776,7 +12782,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn */
+            /** @description The persons in the photo, each with the map for `subject` of a mask of a `person`, and where there are at least two the map for one of `everyone`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13187,7 +13193,7 @@ export interface operations {
     find_subject: {
         parameters: {
             query?: {
-                /** @description What to look for. Left out for what the photo is of. Not `person`: those have a request of their own. */
+                /** @description What to look for. Left out for what the photo is of. Not `person` or `everyone`: those have a request of their own. */
                 kind?: components["schemas"]["SubjectKind"];
             };
             header?: never;

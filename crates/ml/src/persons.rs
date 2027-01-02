@@ -29,6 +29,7 @@ pub fn find(session: &mut Session, photo: &RgbImage) -> Result<Outcome, Failed> 
         sure.map(|(index, classes)| Ok((classes[PERSON], seen.place(index)?))).collect::<Result<Vec<_>, Failed>>()
     })?;
     let size = map::size(photo.dimensions());
+    let all = together(&seen);
     let places: Vec<Shares> = clear(seen).iter().map(|place| map::scaled(place, size)).collect();
     let mut persons = Vec::new();
     for map in apart(&places) {
@@ -39,7 +40,25 @@ pub fn find(session: &mut Session, photo: &RgbImage) -> Result<Outcome, Failed> 
     }
     let middle = |person: &Person| person.left + person.width / 2.0;
     persons.sort_by(|one, other| middle(one).total_cmp(&middle(other)).then(one.top.total_cmp(&other.top)));
-    Ok(Outcome::Persons { persons })
+    let everyone = all.filter(|_| persons.len() > 1).map(|all| map::encoded(&narrowed(&map::scaled(&all, size))));
+    Ok(Outcome::Persons { persons, everyone: everyone.transpose()? })
+}
+
+/// Where anybody is of those that may be persons, whatever their size and however many they are.
+fn together(seen: &[(f32, Shares)]) -> Option<Shares> {
+    let mut places = seen.iter().map(|(_, place)| place);
+    let mut all = places.next()?.clone();
+    for place in places {
+        for (all, share) in all.iter_mut().zip(place.iter()) {
+            // Both are half sure of where two touch, and it is somebody all the same.
+            *all = (*all + share).min(1.0);
+        }
+    }
+    Some(all)
+}
+
+fn narrowed(place: &Shares) -> Shares {
+    Shares::from_fn(place.width(), place.height(), |x, y| Luma([step(place.get_pixel(x, y).0[0], EDGE[0], EDGE[1])]))
 }
 
 /// Of what may be persons, by how sure that is, those that are large enough, each once.
@@ -139,6 +158,32 @@ mod tests {
         let seen = (0..12).map(|index| (1.0, place([index * 13, 10, 12, 20 + index], 0.9))).collect();
         let kept = clear(seen);
         assert_eq!(cells(&kept), (22..32).rev().map(|height| height * 12).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn everyone_is_in_the_map_of_all_who_are_too_many_or_too_small_for_one_of_their_own() {
+        let many: Vec<_> = (0..12).map(|index| (1.0, place([index * 13, 10, 12, 20 + index], 0.9))).collect();
+        let all = together(&many).expect("a map");
+        assert!(clear(many).len() < 12);
+        for index in 0..12 {
+            assert!(all.get_pixel(index * 13 + 6, 20).0[0] > 0.8, "{index}");
+        }
+        assert_eq!(all.get_pixel(6, 100).0[0], 0.0);
+
+        let far = together(&[(1.0, place([0, 0, 80, 120], 0.9)), (0.9, place([120, 60, 4, 6], 0.9))]).expect("a map");
+        assert!(far.get_pixel(122, 62).0[0] > 0.8);
+        assert!(together(&[]).is_none());
+    }
+
+    #[test]
+    fn everyone_has_no_gap_where_two_touch_and_as_narrow_an_edge_as_one() {
+        let both = [(1.0, place([0, 0, 81, 120], 0.5)), (1.0, place([80, 0, 60, 120], 0.5))];
+        let all = narrowed(&together(&both).expect("a map"));
+        assert!(all.get_pixel(80, 60).0[0] > 0.99);
+        for (share, expected) in [(0.4, 0.0), (0.575, 0.5), (0.75, 1.0)] {
+            let alone = narrowed(&together(&[(1.0, place([0, 0, 160, 120], share))]).expect("a map"));
+            assert!((alone.get_pixel(9, 60).0[0] - expected).abs() < 1e-3, "{share}");
+        }
     }
 
     #[test]

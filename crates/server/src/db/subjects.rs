@@ -2,7 +2,7 @@
 //! its PNG and stays as long as the photo, since edits and their history name it. What was found last is kept beside the
 //! maps, so nobody waits for a model to look at a file it saw already.
 
-use elea_protocol::{PhotoPerson, SubjectKind};
+use elea_protocol::{PhotoPerson, PhotoPersons, SubjectKind};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -16,6 +16,7 @@ fn name_of(kind: SubjectKind) -> &'static str {
         SubjectKind::Subject => "subject",
         SubjectKind::Sky => "sky",
         SubjectKind::Person => "person",
+        SubjectKind::Everyone => "everyone",
     }
 }
 
@@ -50,16 +51,13 @@ pub fn keep(
     Ok(finding)
 }
 
-/// The persons that `model` found in the file `source` of a photo, unless it is yet to look at it.
-pub fn persons(
-    conn: &Connection,
-    asset: Uuid,
-    model: &str,
-    source: &Sha256,
-) -> rusqlite::Result<Option<Vec<PhotoPerson>>> {
-    if found(conn, asset, SubjectKind::Person, model, source)?.is_none() {
+/// The persons that `model` found in the file `source` of a photo, unless it is yet to look at it. One that it looked at
+/// before there were maps of everyone is looked at again.
+pub fn persons(conn: &Connection, asset: Uuid, model: &str, source: &Sha256) -> rusqlite::Result<Option<PhotoPersons>> {
+    let persons = found(conn, asset, SubjectKind::Person, model, source)?;
+    let Some((_, everyone)) = persons.zip(found(conn, asset, SubjectKind::Everyone, model, source)?) else {
         return Ok(None);
-    }
+    };
     let mut statement = conn.prepare(
         "SELECT map_sha256, frame_left, frame_top, frame_width, frame_height FROM found_persons \
          WHERE asset_id = ?1 ORDER BY place",
@@ -68,18 +66,20 @@ pub fn persons(
         let [left, top, width, height] = [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?];
         Ok(PhotoPerson { map: row.get(0)?, left, top, width, height })
     };
-    statement.query_map([asset.to_string()], person)?.collect::<rusqlite::Result<_>>().map(Some)
+    let persons = statement.query_map([asset.to_string()], person)?.collect::<rusqlite::Result<_>>()?;
+    Ok(Some(PhotoPersons { persons, everyone }))
 }
 
 /// Keeps the persons that `model` found in the file `source` of a photo: the PNG of the map of each and the left, the top,
-/// the width and the height of the frame around them.
+/// the width and the height of the frame around them, and the PNG of the map of everyone where there are several.
 pub fn keep_persons(
     conn: &Connection,
     asset: Uuid,
     model: &str,
     source: &Sha256,
     persons: &[(Vec<u8>, [f64; 4])],
-) -> rusqlite::Result<Vec<PhotoPerson>> {
+    everyone: Option<&[u8]>,
+) -> rusqlite::Result<PhotoPersons> {
     let id = asset.to_string();
     conn.execute("DELETE FROM found_persons WHERE asset_id = ?1", [&id])?;
     keep_finding(conn, asset, SubjectKind::Person, model, source, None)?;
@@ -93,7 +93,8 @@ pub fn keep_persons(
         )?;
         Ok(PhotoPerson { map, left, top, width, height })
     };
-    (0..).zip(persons).map(keep).collect()
+    let persons = (0..).zip(persons).map(keep).collect::<rusqlite::Result<_>>()?;
+    Ok(PhotoPersons { persons, everyone: self::keep(conn, asset, SubjectKind::Everyone, model, source, everyone)? })
 }
 
 fn keep_map(conn: &Connection, asset: Uuid, kind: SubjectKind, png: &[u8]) -> rusqlite::Result<String> {
@@ -180,7 +181,7 @@ pub(super) fn copy(conn: &Connection, asset: Uuid, other: Uuid) -> rusqlite::Res
 
 #[cfg(test)]
 mod tests {
-    use SubjectKind::{Person, Sky, Subject};
+    use SubjectKind::{Everyone, Person, Sky, Subject};
 
     use super::*;
     use crate::error::Error;
@@ -251,26 +252,37 @@ mod tests {
             let person = |map: &[u8], left: f64| (map.to_vec(), [left, 0.25, 0.125, 0.5]);
             let all = [person(b"z", 0.0), person(b"a", 0.5), person(b"m", 0.75)];
             assert_eq!(persons(tx, asset, "m", &file)?, None, "nobody asked yet");
-            let kept = keep_persons(tx, asset, "m", &file, &all)?;
+            let found = keep_persons(tx, asset, "m", &file, &all, Some(b"zam"))?;
+            let (kept, everyone) = (&found.persons, found.everyone.as_deref().expect("a map"));
             assert_eq!(kept.iter().map(|person| person.left).collect::<Vec<_>>(), [0.0, 0.5, 0.75]);
-            assert_eq!(persons(tx, asset, "m", &file)?, Some(kept.clone()));
+            assert_eq!(persons(tx, asset, "m", &file)?, Some(found.clone()));
             assert_eq!((persons(tx, asset, "n", &file)?, persons(tx, asset, "m", &newer)?), (None, None));
             assert!(has(tx, asset, Person, &kept[2].map)? && !has(tx, asset, Subject, &kept[2].map)?);
 
-            keep_persons(tx, other, "m", &file, &[])?;
-            keep_persons(tx, third, "m", &newer, &[])?;
-            assert_eq!(persons(tx, other, "m", &file)?, Some(Vec::new()), "nobody is an answer as well");
+            assert!(has(tx, asset, Everyone, everyone)? && !has(tx, asset, Person, everyone)?);
+
+            let nobody = PhotoPersons { persons: Vec::new(), everyone: None };
+            keep_persons(tx, other, "m", &file, &[], None)?;
+            keep_persons(tx, third, "m", &newer, &[], None)?;
+            assert_eq!(persons(tx, other, "m", &file)?, Some(nobody.clone()), "nobody is an answer as well");
             copy(tx, asset, third)?;
-            assert_eq!(persons(tx, third, "m", &newer)?, Some(Vec::new()), "its own finding stays");
-            assert!(has(tx, third, Person, &kept[0].map)?, "an edit may name it");
+            assert_eq!(persons(tx, third, "m", &newer)?, Some(nobody), "its own finding stays");
+            for (kind, map) in [(Person, kept[0].map.as_str()), (Everyone, everyone)] {
+                assert!(has(tx, third, kind, map)?, "an edit may name it");
+            }
             tx.execute("DELETE FROM subject_findings WHERE asset_id = ?1", [other.to_string()])?;
             copy(tx, asset, other)?;
-            assert_eq!(persons(tx, other, "m", &file)?, Some(kept.clone()));
+            assert_eq!(persons(tx, other, "m", &file)?, Some(found.clone()));
 
-            let fewer = keep_persons(tx, asset, "m", &newer, &all[1..2])?;
+            let fewer = keep_persons(tx, asset, "m", &newer, &all[1..2], None)?;
             assert_eq!(persons(tx, asset, "m", &newer)?, Some(fewer.clone()));
-            assert_eq!(fewer, kept[1..2]);
-            assert!(has(tx, asset, Person, &kept[0].map)?, "an edit may name it still");
+            assert_eq!((&fewer.persons[..], fewer.everyone), (&kept[1..2], None));
+            for (kind, map) in [(Person, kept[0].map.as_str()), (Everyone, everyone)] {
+                assert!(has(tx, asset, kind, map)?, "an edit may name it still");
+            }
+
+            tx.execute("DELETE FROM subject_findings WHERE asset_id = ?1 AND kind = 'everyone'", [other.to_string()])?;
+            assert_eq!(persons(tx, other, "m", &file)?, None, "looked at before there were maps of everyone");
             Ok::<_, Error>(())
         });
         checked.await.expect("checked");

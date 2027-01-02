@@ -919,7 +919,7 @@ async fn the_maps_of_subjects_go_out_with_the_photos_whose_masks_are_or_were_of_
         kept.await.expect("kept").expect("a map")
     };
     let (first, second) = (find(SubjectKind::Subject, b"first").await, find(SubjectKind::Subject, b"second").await);
-    let sky = find(SubjectKind::Sky, b"sky").await;
+    let (sky, everyone) = (find(SubjectKind::Sky, b"sky").await, find(SubjectKind::Everyone, b"everyone").await);
     find(SubjectKind::Subject, b"never used").await;
     let edit = |map: &str| {
         json!({
@@ -928,11 +928,14 @@ async fn the_maps_of_subjects_go_out_with_the_photos_whose_masks_are_or_were_of_
             "masks": [{ "subject": { "map": map }, "adjustments": { "exposure": 1.0 } }],
         })
     };
-    let mut both = edit(&second);
-    let of_sky = json!({ "subject": { "map": sky, "kind": "sky" }, "adjustments": { "exposure": -1.0 } });
-    both["masks"].as_array_mut().expect("masks").push(of_sky);
+    let with = |mut edit: Value, map: &str, kind: &str| {
+        let mask = json!({ "subject": { "map": map, "kind": kind }, "adjustments": { "exposure": -1.0 } });
+        edit["masks"].as_array_mut().expect("masks").push(mask);
+        edit
+    };
+    let (before, both) = (with(edit(&first), &everyone, "everyone"), with(edit(&second), &sky, "sky"));
     let change = json!({
-        "type": "setPhotoEdit", "assetId": asset, "edit": both, "steps": [{ "edit": edit(&first) }, { "edit": both }],
+        "type": "setPhotoEdit", "assetId": asset, "edit": both, "steps": [{ "edit": before }, { "edit": both }],
     });
     assert_eq!(command(&house.app, &house.anna, &change).await.status, StatusCode::OK);
     let reset = json!({ "type": "resetPhotoEdit", "assetIds": [asset] });
@@ -941,11 +944,18 @@ async fn the_maps_of_subjects_go_out_with_the_photos_whose_masks_are_or_were_of_
     house.export("personal:anna").await.expect("export");
 
     let of = |map: &str| format!("subjects/{map}.png");
-    let mut expected =
-        vec![of(&first), of(&second), of(&sky), "undated/IMG_0001.JPG".into(), "undated/IMG_0001.JPG.json".into()];
+    let mut expected = vec![
+        of(&first),
+        of(&second),
+        of(&sky),
+        of(&everyone),
+        "undated/IMG_0001.JPG".into(),
+        "undated/IMG_0001.JPG.json".into(),
+    ];
     expected.sort_unstable();
     assert_eq!(files(house.target.path()), expected);
-    assert_eq!([&first, &second, &sky].map(|map| house.read(&of(map))), [&b"first"[..], b"second", b"sky"]);
+    let read = [&first, &second, &sky, &everyone].map(|map| house.read(&of(map)));
+    assert_eq!(read, [&b"first"[..], b"second", b"sky", b"everyone"]);
     let history = house.sidecar("undated/IMG_0001.JPG.json")["editHistory"].clone();
     assert!(history.as_array().expect("entries").iter().any(|entry| entry["edit"] == both), "{history}");
     let written = std::fs::metadata(house.path(&of(&first))).expect("metadata").ino();

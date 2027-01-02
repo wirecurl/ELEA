@@ -177,10 +177,15 @@ impl Worker {
         .await
     }
 
-    /// Runs `call` and returns the persons of a photo, failing after `timeout`.
-    pub(crate) async fn find_persons(&self, call: Call, timeout: Duration) -> Result<Vec<Person>, Failure> {
+    /// Runs `call` and returns the persons of a photo and the map of all of them, where there are several, failing after
+    /// `timeout`.
+    pub(crate) async fn find_persons(
+        &self,
+        call: Call,
+        timeout: Duration,
+    ) -> Result<(Vec<Person>, Option<String>), Failure> {
         self.answer(call, timeout, |outcome| match outcome {
-            Outcome::Persons { persons } => Some(persons),
+            Outcome::Persons { persons, everyone } => Some((persons, everyone)),
             _ => None,
         })
         .await

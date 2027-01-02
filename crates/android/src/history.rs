@@ -110,6 +110,8 @@ fn kind_name(kind: MaskKind) -> &'static str {
         MaskKind::AroundSky => "AROUND_SKY",
         MaskKind::Person => "PERSON",
         MaskKind::AroundPerson => "AROUND_PERSON",
+        MaskKind::Everyone => "EVERYONE",
+        MaskKind::AroundEveryone => "AROUND_EVERYONE",
     }
 }
 

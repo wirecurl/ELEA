@@ -2537,6 +2537,8 @@
   "edit_mask_person": "Person",
   "edit_mask_around_person": "Everything but one person",
   "edit_mask_around_person_name": "Everything but person {number}",
+  "edit_mask_everyone": "All people",
+  "edit_mask_around_everyone": "Everything but the people",
   "edit_brush": "Brush",
   "edit_brush_about": "Paint over the part of the photo that is to change.",
   "edit_brush_switch": "Paint or erase",

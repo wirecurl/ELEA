@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The longest frame either side sends or accepts. A request carries paths and a short text, a response at most the
-/// maps of [`MAX_PERSONS`] persons.
+/// maps of [`MAX_PERSONS`] persons and the one of all.
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 
 /// The most faces one photo answers with, the largest first: what a frame holds, and more than a household names.
@@ -114,6 +114,9 @@ pub enum Outcome {
     /// At most [`MAX_PERSONS`], from left to right. Where two meet, their maps fade into each other.
     Persons {
         persons: Vec<Person>,
+        /// As that of [`Outcome::Subject`], of everybody, also those who are not among `persons` as they are too many or too
+        /// small. Only with at least two `persons`.
+        everyone: Option<String>,
     },
     Failed {
         failure: Failure,
@@ -309,7 +312,10 @@ mod tests {
         let map = "A".repeat((usize::try_from(MAP_SIDE * MAP_SIDE).expect("small") + 1024) * 4 / 3);
         let side = 0.123_456_78;
         let person = Person { map: map.clone(), left: side, top: side, width: side, height: side };
-        for outcome in [Outcome::Subject { map: Some(map) }, Outcome::Persons { persons: vec![person; MAX_PERSONS] }] {
+        for outcome in [
+            Outcome::Subject { map: Some(map.clone()) },
+            Outcome::Persons { persons: vec![person; MAX_PERSONS], everyone: Some(map) },
+        ] {
             let response = Response { id: u64::MAX, outcome };
             assert_eq!(round_trip(&response), response);
         }

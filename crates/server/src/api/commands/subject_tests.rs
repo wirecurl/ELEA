@@ -284,18 +284,20 @@ async fn versions_copies_and_the_kept_duplicate_keep_the_sky() {
 }
 
 #[tokio::test]
-async fn two_persons_of_a_photo_are_each_drawn_and_a_third_map_is_refused() {
+async fn two_persons_of_a_photo_are_drawn_alone_and_together_and_a_third_map_is_refused() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
     let asset = photo(&app, &anna, 0).await;
     let quarter =
         |left: u32, top: u32| grey(move |column, row| if column / 32 == left && row / 24 == top { 255 } else { 0 });
     let persons = [quarter(0, 0), quarter(1, 1)].map(|map| (map, [0.0, 0.0, 0.5, 0.5]));
-    let found = app
-        .store()
-        .write(move |tx| Ok::<_, Error>(db::subjects::keep_persons(tx, asset, "m", &Sha256::of(b"file"), &persons)?));
+    let both = grey(|column, row| if column / 32 == row / 24 { 255 } else { 0 });
+    let found = app.store().write(move |tx| {
+        Ok::<_, Error>(db::subjects::keep_persons(tx, asset, "m", &Sha256::of(b"file"), &persons, Some(&both))?)
+    });
     let found = found.await.expect("kept");
-    let [first, second] = [&found[0].map, &found[1].map];
+    let [first, second] = [&found.persons[0].map, &found.persons[1].map];
+    let everyone = found.everyone.expect("a map");
     let sky = find_kind(&app, asset, SubjectKind::Sky, upper()).await;
     let of = |maps: &[(&str, &str)]| {
         let mut edit = turned(0);
@@ -310,10 +312,19 @@ async fn two_persons_of_a_photo_are_each_drawn_and_a_third_map_is_refused() {
     draw(&app, asset).await;
     assert_eq!(preview(&app, &anna, asset).await, [true, false, false, true]);
 
+    // Together they are one of the two maps, beside that of one of them as well.
+    let edit = of(&[(&everyone, "everyone"), (second, "person")]);
+    applied(&app, &anna, &set(asset, &edit)).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["settings"], edit);
+    draw(&app, asset).await;
+    assert_eq!(preview(&app, &anna, asset).await, [true, false, false, true]);
+
     for (maps, error) in [
         (vec![(first.as_str(), "person"), (second.as_str(), "person"), (sky.as_str(), "sky")], "invalid_edit"),
         (vec![(first.as_str(), "sky")], "unknown_subject"),
         (vec![(sky.as_str(), "person")], "unknown_subject"),
+        (vec![(everyone.as_str(), "person")], "unknown_subject"),
+        (vec![(first.as_str(), "everyone")], "unknown_subject"),
         (vec![(first.as_str(), "face")], "invalid_request"),
     ] {
         let response = command(&app, &anna, &set(asset, &of(&maps))).await;

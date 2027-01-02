@@ -362,7 +362,11 @@ fn persons_are_told_in_the_order_of_the_server_once_all_their_maps_are_here() {
         home.give_map(name, png(map), 1);
     }
     home.answer_persons(problem(404, "not_ready"), 1);
-    home.answer_persons(persons(&names.each_ref().map(|name| person(name))), 2);
+    let told = names.each_ref().map(|name| person(name));
+    home.answer_persons(persons(&told), 1);
+    // A later server has a map of everyone together as well, which nothing here asks for.
+    let together = json!({ "persons": told, "everyone": "0c".repeat(32) });
+    home.answer_persons(ResponseTemplate::new(200).set_body_json(together), 1);
     for searches in [2, 3] {
         let Ok(PersonsAnswer::Found(found)) = home.find_persons() else { panic!("persons") };
         let subjects: Vec<_> = found.iter().map(|person| person.found.subject.clone()).collect();

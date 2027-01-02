@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use base64ct::{Base64, Encoding};
 use elea_ml_protocol::{Call, MAP_SIDE};
-use elea_protocol::{PhotoPerson, SubjectKind};
+use elea_protocol::{PhotoPersons, SubjectKind};
 use tokio::sync::watch;
 use url::Url;
 use uuid::Uuid;
@@ -111,13 +111,13 @@ pub type Answer = Result<Found, Trouble>;
 pub enum Found {
     /// The hash of the map of its subject or sky, or `None` without a clear one.
     Map(Finding),
-    Persons(Vec<PhotoPerson>),
+    Persons(PhotoPersons),
 }
 
-/// The same before it is kept: PNGs of maps, those of persons with the frame around them.
+/// The same before it is kept: PNGs of maps, those of persons with the frame around them and that of all of them.
 enum Seen {
     Map(Option<Vec<u8>>),
-    Persons(Vec<(Vec<u8>, [f64; 4])>),
+    Persons(Vec<(Vec<u8>, [f64; 4])>, Option<Vec<u8>>),
 }
 
 /// Why a photo could not be looked at.
@@ -207,13 +207,16 @@ impl Subjects {
     pub fn finder(&self, kind: SubjectKind) -> &Finder {
         match kind {
             SubjectKind::Subject => &self.subject,
-            SubjectKind::Sky | SubjectKind::Person => &self.sky,
+            SubjectKind::Sky | SubjectKind::Person | SubjectKind::Everyone => &self.sky,
         }
     }
 
     /// What is kept with what was found, so that others look again.
     pub fn model_of(&self, kind: SubjectKind) -> &'static str {
-        if kind == SubjectKind::Person { PERSONS } else { self.finder(kind).id() }
+        match kind {
+            SubjectKind::Person | SubjectKind::Everyone => PERSONS,
+            SubjectKind::Subject | SubjectKind::Sky => self.finder(kind).id(),
+        }
     }
 
     /// Why `elea-ml` last failed, until it works again.
@@ -246,13 +249,15 @@ impl Subjects {
         let call = match kind {
             SubjectKind::Subject => Call::FindSubject { model: self.subject.model(0), image },
             SubjectKind::Sky => Call::FindSky { finder: self.sky.model(0), drawer: self.sky.model(1), image },
-            SubjectKind::Person => {
+            SubjectKind::Person | SubjectKind::Everyone => {
                 let call = Call::FindPersons { finder: self.sky.model(0), image };
-                let persons = self.worker.find_persons(call, TIMEOUT).await?.into_iter().map(|person| {
+                let (persons, everyone) = self.worker.find_persons(call, TIMEOUT).await?;
+                let persons = persons.into_iter().map(|person| {
                     let frame = [person.left, person.top, person.width, person.height].map(f64::from);
                     Ok((png_of(&person.map)?, frame))
                 });
-                return Ok(Seen::Persons(persons.collect::<Result<_, Failure>>()?));
+                let everyone = everyone.as_deref().map(png_of).transpose()?;
+                return Ok(Seen::Persons(persons.collect::<Result<_, Failure>>()?, everyone));
             }
         };
         let map = self.worker.find_subject(call, TIMEOUT).await?;
@@ -326,9 +331,14 @@ async fn find(state: &AppState, (asset, kind): Wanted) -> Result<Answer, Error> 
             }
             Ok::<_, Error>(Ok(match seen {
                 Seen::Map(map) => Found::Map(db::subjects::keep(tx, asset, kind, model, &source, map.as_deref())?),
-                Seen::Persons(persons) => {
-                    Found::Persons(db::subjects::keep_persons(tx, asset, model, &source, &persons)?)
-                }
+                Seen::Persons(persons, everyone) => Found::Persons(db::subjects::keep_persons(
+                    tx,
+                    asset,
+                    model,
+                    &source,
+                    &persons,
+                    everyone.as_deref(),
+                )?),
             }))
         })
         .await
@@ -338,7 +348,7 @@ async fn find(state: &AppState, (asset, kind): Wanted) -> Result<Answer, Error> 
 pub fn download_of(kind: SubjectKind) -> Job {
     match kind {
         SubjectKind::Subject => Job::DownloadSubjectModel,
-        SubjectKind::Sky | SubjectKind::Person => Job::DownloadSkyModels,
+        SubjectKind::Sky | SubjectKind::Person | SubjectKind::Everyone => Job::DownloadSkyModels,
     }
 }
 

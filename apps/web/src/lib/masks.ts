@@ -135,7 +135,7 @@ export const sameSubject = (a: MaskSubject, b: MaskSubject): boolean =>
   a.map === b.map && (a.kind ?? 'subject') === (b.kind ?? 'subject')
 
 /** What a photo has one of at most, so that its kind tells which map is meant. Persons it may have several of. */
-export type SingleKind = Exclude<SubjectKind, 'person'>
+export type SingleKind = Exclude<SubjectKind, 'person' | 'everyone'>
 
 /** The subjects that masks are of, each once. */
 export function subjectsOf(masks: readonly Mask[]): MaskSubject[] {
@@ -200,7 +200,8 @@ const amount = between(-MAX_AMOUNT, MAX_AMOUNT)
 const place = isPair(between(-REACH, REACH))
 /** The name of a map of a subject. */
 const isMap: Check = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
-const isSubjectKind: Check = (value) => value === 'subject' || value === 'sky' || value === 'person'
+const SUBJECT_KINDS: readonly unknown[] = ['subject', 'sky', 'person', 'everyone'] satisfies SubjectKind[]
+const isSubjectKind: Check = (value) => SUBJECT_KINDS.includes(value)
 const isSwitch: Check = (value) => typeof value === 'boolean'
 const shapeFields: Record<string, Check> = {
   gradient: fields({ from: place, to: place }, ['from', 'to']),

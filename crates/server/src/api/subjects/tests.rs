@@ -506,8 +506,43 @@ async fn the_persons_of_a_photo_are_found_together_once_and_from_left_to_right()
     app.state().subjects().finder(SubjectKind::Person).check().expect("checked");
     assert_eq!(persons(&app, &anna, asset).await, found);
     assert_eq!(persons(&app, &anna, empty).await, Vec::<Value>::new(), "that there is nobody as well");
-    let one = request(Method::POST, &format!("/api/assets/{asset}/subject?kind=person")).session(&anna).empty();
-    assert_eq!(outcome(&app.send(one).await), expected(StatusCode::BAD_REQUEST, "invalid_request"));
+    for kind in ["person", "everyone"] {
+        let alone = request(Method::POST, &format!("/api/assets/{asset}/subject?kind={kind}")).session(&anna).empty();
+        assert_eq!(outcome(&app.send(alone).await), expected(StatusCode::BAD_REQUEST, "invalid_request"));
+    }
+}
+
+#[tokio::test]
+async fn everyone_in_a_photo_has_a_map_if_there_are_several() {
+    let app = TestApp::new();
+    app.turn_sky_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &couple(dir.path(), "a.jpg")).await;
+    let everyone = async |asset| {
+        let found = find_persons(&app, &anna, asset).await.json();
+        found.as_object().expect("an object").get("everyone").expect("told").clone()
+    };
+    let found = everyone(asset).await;
+    assert_eq!(map(&app, &anna, asset, &found).await.body[16..26], [0, 0, 2, 0, 0, 0, 1, 85, 8, 0]);
+
+    let alone = dir.path().join("alone.jpg");
+    image::RgbImage::from_pixel(600, 400, image::Rgb([255, 0, 0])).save(&alone).expect("saved");
+    let (alone, empty) =
+        (photo(&app, &anna, &alone).await, photo(&app, &anna, &square(dir.path(), "b.jpg", 100)).await);
+    assert_eq!(persons(&app, &anna, alone).await.len(), 1);
+    for asset in [alone, empty] {
+        assert_eq!(everyone(asset).await, Value::Null);
+    }
+    assert_eq!(app.query_text("SELECT count(*) || '' FROM subject_maps WHERE kind = 'everyone'").await, "1");
+
+    // As on a server that knew only persons, and where the map is lost with what was found: the same one comes back.
+    for lost in ["DELETE FROM subject_findings WHERE kind = 'everyone'", "DELETE FROM subject_findings"] {
+        app.sql(lost, []).await;
+        app.sql("DELETE FROM subject_maps WHERE kind = 'everyone'", []).await;
+        assert_eq!(everyone(asset).await, found, "{lost}");
+        assert_eq!(map(&app, &anna, asset, &found).await.status, StatusCode::OK);
+    }
 }
 
 #[tokio::test]

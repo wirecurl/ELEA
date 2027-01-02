@@ -4,17 +4,16 @@ import { type ReactNode, useEffectEvent, useLayoutEffect, useRef } from 'react'
 import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import type { SubjectKind } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
-import type { SubjectTool } from './use-subject'
+import type { SoughtKind, SubjectTool } from './use-subject'
 
-const SEARCHING: Record<SubjectKind, () => string> = {
+const SEARCHING: Record<SoughtKind, () => string> = {
   subject: m.edit_subject_searching,
   sky: m.edit_sky_searching,
   person: m.edit_persons_searching,
 }
-const CANCEL: Record<SubjectKind, () => string> = {
+const CANCEL: Record<SoughtKind, () => string> = {
   subject: m.edit_subject_cancel,
   sky: m.edit_sky_cancel,
   person: m.edit_persons_cancel,

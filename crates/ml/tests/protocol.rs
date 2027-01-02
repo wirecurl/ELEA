@@ -210,9 +210,10 @@ fn find_persons(image: PathBuf) -> Call {
     Call::FindPersons { finder: file(testdata("sky-finder.onnx")), image }
 }
 
-fn persons(outcome: Outcome) -> Vec<Person> {
+/// The persons of a photo and the map of everyone.
+fn persons(outcome: Outcome) -> (Vec<Person>, Option<String>) {
     match outcome {
-        Outcome::Persons { persons } => persons,
+        Outcome::Persons { persons, everyone } => (persons, everyone),
         other => panic!("expected persons, not {other:?}"),
     }
 }
@@ -588,7 +589,7 @@ fn finds_each_person_of_a_photo_from_left_to_right() {
     let (left, right) = ([200, 160, 200, 480], [400, 80, 320, 640]);
     for (name, colours) in [("one.jpg", [MAGENTA, RED]), ("other.jpg", [RED, MAGENTA])] {
         let people = [(left, colours[0]), (right, colours[1]), ([880, 80, 240, 640], YELLOW)];
-        let found = persons(ml.call(find_persons(saved(dir.path(), name, &group((1200, 800), &people)))));
+        let (found, everyone) = persons(ml.call(find_persons(saved(dir.path(), name, &group((1200, 800), &people)))));
 
         assert_eq!(found.len(), 2, "{name}: it is less sure of the yellow one");
         for (person, [left, top, width, height]) in found.iter().zip([left, right]) {
@@ -600,12 +601,12 @@ fn finds_each_person_of_a_photo_from_left_to_right() {
                 assert!((f64::from(found) - expected).abs() < 0.015, "{name}: {found} {expected}");
             }
         }
-        let maps = found.into_iter().map(|person| {
-            let map = map(Outcome::Subject { map: Some(person.map) }).expect("a map");
+        let maps = found.into_iter().map(|person| person.map).chain(everyone).map(|found| {
+            let map = map(Outcome::Subject { map: Some(found) }).expect("a map");
             assert_eq!((map.color(), (map.width(), map.height())), (image::ColorType::L8, (512, 341)), "{name}");
             [300, 560, 1000].map(|x| map.to_luma8().get_pixel(x * 512 / 1200, 170).0[0])
         });
-        assert_eq!(maps.collect::<Vec<_>>(), [[255, 0, 0], [0, 255, 0]], "{name}");
+        assert_eq!(maps.collect::<Vec<_>>(), [[255, 0, 0], [0, 255, 0], [255, 255, 0]], "{name}");
     }
 }
 
@@ -620,12 +621,12 @@ fn a_photo_without_clear_persons_has_none_and_a_broken_one_fails() {
         ("pixel.jpg", image::RgbImage::new(1, 1)),
         ("sliver.jpg", image::RgbImage::new(3000, 2)),
     ] {
-        assert_eq!(persons(ml.call(find_persons(saved(dir.path(), name, &photo)))), [], "{name}");
+        assert_eq!(persons(ml.call(find_persons(saved(dir.path(), name, &photo)))), (Vec::new(), None), "{name}");
     }
     let red = photo(dir.path(), "red.jpg", RED);
-    let [Person { left, top, width, height, .. }] = &persons(ml.call(find_persons(red.clone())))[..] else {
-        panic!("one person");
-    };
+    let (alone, everyone) = persons(ml.call(find_persons(red.clone())));
+    let [Person { left, top, width, height, .. }] = &alone[..] else { panic!("one person") };
+    assert_eq!(everyone, None, "the map of one is that of all");
     assert_eq!([left, top, width, height], [&0.0, &0.0, &1.0, &1.0], "nothing but somebody");
 
     let broken = dir.path().join("broken.jpg");
@@ -666,7 +667,7 @@ fn the_models_for_photos_take_turns_in_memory() {
         assert_eq!(lines(ml.call(read_text(portrait.clone()))), []);
         assert!(map(ml.call(find_subject(portrait.clone()))).is_some());
         assert!(map(ml.call(find_sky(portrait.clone()))).is_none());
-        assert_eq!(persons(ml.call(find_persons(portrait.clone()))), []);
+        assert_eq!(persons(ml.call(find_persons(portrait.clone()))), (Vec::new(), None));
     }
 }
 

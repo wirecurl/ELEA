@@ -12,9 +12,12 @@ import { m } from '@/paraglide/messages'
 import { watchHands } from './hands'
 import type { MaskTool } from './use-masks'
 
+/** What can be asked for as a mask. Everyone together is only offered with what improves them. */
+export type SoughtKind = Exclude<SubjectKind, 'everyone'>
+
 /** What is to be found, and what it is to become. */
 interface Wanted {
-  kind: SubjectKind
+  kind: SoughtKind
   isBackground: boolean
   /** For a further shape of the mask that was chosen, else for a mask. */
   joining?: Joining
@@ -46,7 +49,7 @@ const LASTING = ['not_enough_memory']
 /** What the server finds no longer. */
 const GONE = ['subjects_disabled', 'model_not_ready']
 /** What is said of the subject elsewhere. */
-const ERRORS: Partial<Record<SubjectKind, Record<string, () => string>>> = {
+const ERRORS: Partial<Record<SoughtKind, Record<string, () => string>>> = {
   sky: {
     subjects_disabled: m.error_sky_disabled,
     model_not_ready: m.error_sky_not_ready,
@@ -62,7 +65,7 @@ const ERRORS: Partial<Record<SubjectKind, Record<string, () => string>>> = {
     subject_failed: m.error_persons_failed,
   },
 }
-const NONE: Record<SubjectKind, () => string> = {
+const NONE: Record<SoughtKind, () => string> = {
   subject: m.edit_subject_none,
   sky: m.edit_sky_none,
   person: m.edit_persons_none,
@@ -71,7 +74,7 @@ const NONE: Record<SubjectKind, () => string> = {
 const isOneOf = (error: unknown, codes: string[]) => codes.some((code) => isApiError(error, code))
 
 /** Why a search came to nothing, and whether another one may not. */
-export function problemOf(error: unknown, kind: SubjectKind): { words: string; mayPass: boolean } {
+export function problemOf(error: unknown, kind: SoughtKind): { words: string; mayPass: boolean } {
   const own = isApiError(error) ? ERRORS[kind]?.[error.code] : undefined
   const mayPass = isOneOf(error, PASSING) || (isTransient(error) && !isOneOf(error, LASTING))
   return { words: own?.() ?? errorMessage(error), mayPass }
@@ -87,7 +90,7 @@ export const isGone = (error: unknown): boolean => isOneOf(error, GONE)
 export function useSubject(assetId: string, tool: MaskTool, sky: MaskSubject | undefined) {
   const queryClient = useQueryClient()
   const { mutateAsync: find } = useMutation({
-    mutationFn: async ({ kind, signal }: { kind: SubjectKind; signal: AbortSignal }) =>
+    mutationFn: async ({ kind, signal }: { kind: SoughtKind; signal: AbortSignal }) =>
       kind === 'person'
         ? (await findPersons(assetId, signal)).persons
         : (await findSubjectMap(assetId, kind, signal)).map,
@@ -134,7 +137,7 @@ export function useSubject(assetId: string, tool: MaskTool, sky: MaskSubject | u
   const subjects = subjectsOf(tool.masks)
   const isFull = subjects.length >= MAX_SUBJECTS
   /** Why no mask can be of this kind, or no further shape of the chosen one. */
-  const blocked = (kind: SubjectKind, joins: boolean): string | undefined => {
+  const blocked = (kind: SoughtKind, joins: boolean): string | undefined => {
     const own = ownOf(joins)
     // A further shape of the same person would do nothing, and one of another cannot be.
     if (own) return kind !== 'person' && isOf(own, kind) ? undefined : m.edit_subject_other()

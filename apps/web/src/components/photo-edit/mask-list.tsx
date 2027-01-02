@@ -13,6 +13,7 @@ import {
   SquaresUniteIcon,
   SquareUserIcon,
   UserIcon,
+  UsersIcon,
   UserXIcon,
   WallpaperIcon,
 } from 'lucide-react'
@@ -31,7 +32,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { Mask, SubjectKind } from '@/lib/api/schema.gen'
+import type { Mask } from '@/lib/api/schema.gen'
 import {
   fullWords,
   JOINING_NAMES,
@@ -50,7 +51,7 @@ import { m } from '@/paraglide/messages'
 
 import { MaskPicture } from './mask-picture'
 import type { MaskTool } from './use-masks'
-import type { SubjectTool } from './use-subject'
+import type { SoughtKind, SubjectTool } from './use-subject'
 
 const KINDS = ['gradient', 'circle', 'brush'] as const
 const SUBJECTS = ['subject', 'sky', 'person'] as const
@@ -64,6 +65,8 @@ const KIND_ICONS: Record<MaskKind, LucideIcon> = {
   aroundSky: MountainIcon,
   person: UserIcon,
   aroundPerson: UserXIcon,
+  everyone: UsersIcon,
+  aroundEveryone: WallpaperIcon,
 }
 const JOINING_ICONS: Record<Joining, LucideIcon> = {
   add: SquaresUniteIcon,
@@ -72,10 +75,10 @@ const JOINING_ICONS: Record<Joining, LucideIcon> = {
 }
 
 /** What the server finds in the photo. `off` tells those who can change it that it does not, and everyone else nothing. */
-export type Offers = Partial<Record<SubjectKind, 'found' | 'off'>>
+export type Offers = Partial<Record<SoughtKind, 'found' | 'off'>>
 
 /** The models for the sky find persons, too. */
-const OFF: Record<SubjectKind, () => string> = {
+const OFF: Record<SoughtKind, () => string> = {
   subject: m.edit_subject_off,
   sky: m.edit_sky_off,
   person: m.edit_sky_off,

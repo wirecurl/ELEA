@@ -2546,6 +2546,8 @@
   "edit_mask_person": "Person",
   "edit_mask_around_person": "Alles außer Person",
   "edit_mask_around_person_name": "Alles außer Person {number}",
+  "edit_mask_everyone": "Alle Personen",
+  "edit_mask_around_everyone": "Alles außer den Personen",
   "edit_brush": "Pinsel",
   "edit_brush_about": "Male über den Teil des Fotos, der sich ändern soll.",
   "edit_brush_switch": "Malen oder radieren",

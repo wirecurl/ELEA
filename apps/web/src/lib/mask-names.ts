@@ -16,7 +16,17 @@ import { AMOUNT_NAMES } from './setting-names'
 
 /** What a shape is; the background is all but the subject of the photo. */
 export type MaskKind =
-  'gradient' | 'circle' | 'brush' | 'subject' | 'background' | 'sky' | 'aroundSky' | 'person' | 'aroundPerson'
+  | 'gradient'
+  | 'circle'
+  | 'brush'
+  | 'subject'
+  | 'background'
+  | 'sky'
+  | 'aroundSky'
+  | 'person'
+  | 'aroundPerson'
+  | 'everyone'
+  | 'aroundEveryone'
 
 export const MASK_NAMES: Record<MaskKind, () => string> = {
   gradient: m.edit_mask_gradient,
@@ -28,6 +38,8 @@ export const MASK_NAMES: Record<MaskKind, () => string> = {
   aroundSky: m.edit_mask_around_sky,
   person: m.edit_mask_person,
   aroundPerson: m.edit_mask_around_person,
+  everyone: m.edit_mask_everyone,
+  aroundEveryone: m.edit_mask_around_everyone,
 }
 
 /** What a mask of a subject is, and one of all but that. */
@@ -35,6 +47,7 @@ export const SUBJECT_MASKS = {
   subject: ['subject', 'background'],
   sky: ['sky', 'aroundSky'],
   person: ['person', 'aroundPerson'],
+  everyone: ['everyone', 'aroundEveryone'],
 } as const satisfies Record<SubjectKind, readonly [MaskKind, MaskKind]>
 
 export const maskAmountName = (name: MaskAmount): string => AMOUNT_NAMES[name]()

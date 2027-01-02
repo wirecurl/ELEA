@@ -36,7 +36,7 @@ import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
 import { assetQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
-import type { Adjustments, EditStyle, SubjectKind, VersionNames } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, VersionNames } from '@/lib/api/schema.gen'
 import { baseAfter, carried, mostActing, settledBase, slider } from '@/lib/base'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { rangeOf, whiteOf } from '@/lib/color/pick'
@@ -116,7 +116,7 @@ import { usePreviewSource } from './use-preview-source'
 import { useSensorLight } from './use-sensor-light'
 import { useSky } from './use-sky'
 import { useSpots } from './use-spots'
-import { useSubject } from './use-subject'
+import { type SoughtKind, useSubject } from './use-subject'
 import { useWidePreview } from './use-wide-preview'
 import { useWithRetouch } from './use-with-retouch'
 import { SaveVersionDialog } from './version-dialog'
@@ -369,7 +369,7 @@ function Editor({
   const subject = useSubject(assetId, tool, skyTool.subject)
   const persons = usePersons(assetId, subject, draft, size)
   const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
-  const offerOf = (kind: SubjectKind, isFound: boolean, tells: boolean) =>
+  const offerOf = (kind: SoughtKind, isFound: boolean, tells: boolean) =>
     isFound || (kind !== 'person' && subjectOfKind(tool.masks, kind)) ? 'found' : tells ? 'off' : undefined
   const offers: Offers = {
     subject: editing >= MASK_SUBJECTS ? offerOf('subject', subjects, isAdmin) : undefined,

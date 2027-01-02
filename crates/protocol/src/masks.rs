@@ -221,6 +221,8 @@ pub enum SubjectKind {
     Sky,
     /// One of the persons in it: where somebody is, not who. `POST /api/assets/{id}/persons` tells their maps.
     Person,
+    /// Everyone in it together, where there are at least two. The same request tells their map.
+    Everyone,
 }
 
 impl SubjectKind {

@@ -67,7 +67,7 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 16, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false, "persons": false })
+            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 17, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false, "persons": false })
         );
 
         app.store()
@@ -84,7 +84,7 @@ mod tests {
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 16, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false, "persons": false })
+            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 17, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false, "persons": false })
         );
         app.sql("UPDATE settings SET subjects_enabled = 1", []).await;
         let response = app.send(request(Method::GET, "/api/server").empty()).await;

@@ -298,6 +298,7 @@ mod tests {
             json!({ "masks": [{ "subject": { "map": "0a".repeat(32) }, "adjustments": light }] }),
             json!({ "masks": [found("sky")] }),
             json!({ "masks": [found("person")] }),
+            json!({ "masks": [found("everyone")] }),
             json!({ "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }] }),
             json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2 }] }),
             json!({ "raw": elea_protocol::RAW_PROCESS, "adjustments": { "exposure": 1, "process": 2 } }),

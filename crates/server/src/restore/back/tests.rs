@@ -1879,8 +1879,11 @@ async fn the_persons_of_a_photo_are_those_of_one_finding() {
     let keep = async |asset: Uuid, file: &'static [u8], maps: &'static [&'static [u8]]| {
         let persons: Vec<_> = maps.iter().map(|map| (map.to_vec(), [0.0, 0.0, 0.5, 1.0])).collect();
         let file = Sha256::of(file);
-        let kept =
-            app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep_persons(tx, asset, "m", &file, &persons)?));
+        let all = maps.concat();
+        let everyone = (maps.len() > 1).then_some(all);
+        let kept = app.store().write(move |tx| {
+            Ok::<_, Error>(db::subjects::keep_persons(tx, asset, "m", &file, &persons, everyone.as_deref())?)
+        });
         kept.await.expect("kept");
     };
     for &asset in &photos {
@@ -1898,6 +1901,10 @@ async fn the_persons_of_a_photo_are_those_of_one_finding() {
            FROM found_persons p JOIN subject_maps m ON (m.asset_id, m.kind, m.sha256) = (p.asset_id, p.kind, p.map_sha256) \
            WHERE p.asset_id = a.id), 'nobody'), ', ' ORDER BY a.id) FROM assets a";
     assert_eq!(app.query_text(found).await, "alone, nobody, left right");
+    let everyone = "SELECT group_concat(ifnull((SELECT CAST(content AS TEXT) FROM subject_findings f \
+           JOIN subject_maps m ON (m.asset_id, m.kind, m.sha256) = (f.asset_id, f.kind, f.map_sha256) \
+           WHERE f.asset_id = a.id AND f.kind = 'everyone'), 'none'), ', ' ORDER BY a.id) FROM assets a";
+    assert_eq!(app.query_text(everyone).await, "none, none, leftright");
 }
 
 /// Going back has to say for every table whose word counts. Whoever adds one decides that here and in the module.

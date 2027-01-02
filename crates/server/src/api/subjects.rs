@@ -29,7 +29,7 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 pub struct SubjectQuery {
-    /// What to look for. Left out for what the photo is of. Not `person`: those have a request of their own.
+    /// What to look for. Left out for what the photo is of. Not `person` or `everyone`: those have a request of their own.
     #[serde(default)]
     #[param(inline = false)]
     kind: SubjectKind,
@@ -59,8 +59,8 @@ async fn find(
     Path(asset): Path<Uuid>,
     Query(SubjectQuery { kind }): Query<SubjectQuery>,
 ) -> Result<axum::Json<SubjectMap>, Error> {
-    if kind == SubjectKind::Person {
-        return Err(Error::invalid_request("a photo has several persons, which are found together"));
+    if matches!(kind, SubjectKind::Person | SubjectKind::Everyone) {
+        return Err(Error::invalid_request("the persons of a photo are found together"));
     }
     match look_for(&state, auth.user, asset, kind).await? {
         Found::Map(map) => Ok(axum::Json(SubjectMap { map })),
@@ -76,7 +76,7 @@ async fn find(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "A photo")),
     responses(
-        (status = OK, description = "The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn", body = PhotoPersons),
+        (status = OK, description = "The persons in the photo, each with the map for `subject` of a mask of a `person`, and where there are at least two the map for one of `everyone`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on with what it has begun and remembers it, and drops what nobody waits for any more before its turn", body = PhotoPersons),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
@@ -92,7 +92,7 @@ async fn persons(
     Path(asset): Path<Uuid>,
 ) -> Result<axum::Json<PhotoPersons>, Error> {
     match look_for(&state, auth.user, asset, SubjectKind::Person).await? {
-        Found::Persons(persons) => Ok(axum::Json(PhotoPersons { persons })),
+        Found::Persons(persons) => Ok(axum::Json(persons)),
         Found::Map(_) => Err(failed()),
     }
 }

@@ -955,6 +955,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **One person of several** is a subject as well, with `kind: "person"`. Two persons of a photo are two maps, so a mask
   is of one of them, and what tells them apart is the map. Nothing says who it is. All apps offer it but the one for iOS,
   which leaves such an edit to the server.
+- **Everyone in a photo** is a kind of its own, `kind: "everyone"`, with a map of all persons together. Said to be a
+  `person`, it would pass for one of them: all but them would be "everything but person 1", and a lost map would be
+  looked for among those of single persons. For somebody alone there is no such map, as theirs is the same.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.
@@ -970,7 +973,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   changed.
 - **What an app does not know of a mask** it never draws or changes: it shows the picture of the server and turns or
   resets the photo at most. A server knows further shapes and inverted ranges from `editing` 10 on, subjects from 14 on,
-  the sky and a second map from 15 on, and persons from 16 on; an older one refuses them.
+  the sky and a second map from 15 on, persons from 16 on, and everyone together from 17 on; an older one refuses them.
 - **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
   photo in red, which also shows while the shape or what narrows it changes and goes as soon as a slider changes
@@ -2696,9 +2699,12 @@ Choices made when building stage 1, with the reason for each.
     order from left to right. A pixel goes to whom the model gives the larger share, which keeps heads apart that touch.
   - **Limits:** the map is rough at curls before a bright wall, which shows as a seam with strong light, and the legs of
     small persons may be missing. Whether a child on an arm is told apart from whoever carries it was not measured.
-  - **One request for all:** `POST /api/assets/{id}/persons` answers with the map and the frame of each. What is kept,
-    who may ask and how many may wait is as for the subject, and maps go only with the photo, chosen or not: a photo has
-    10 of them at most for each picture that was looked at, of some 10 KB.
+  - **Everyone together** is one more map where at least two are kept. It adds up what the model gives to each, before
+    their edges are drawn, so there is no seam between two who touch. Those it is sure of are in it as well when they
+    are too small or too many to be kept as one. Photos that were looked at before there was this map are looked at again.
+  - **One request for all:** `POST /api/assets/{id}/persons` answers with the map and the frame of each, and with the
+    map of everyone. What is kept, who may ask and how many may wait is as for the subject, and maps go only with the
+    photo, chosen or not: a photo has 11 of them at most for each picture that was looked at, of some 10 KB.
   - **Cost:** in a container with two processors a photo takes 1 to 2 s and `elea-ml` 430 MB at most; it does not begin
     with less than 600 MB free. The subject, the sky and the persons of a photo asked for at once take turns, in 11 to 17 s
     and no more memory than the subject alone.
