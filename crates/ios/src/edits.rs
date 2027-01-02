@@ -1,16 +1,20 @@
 mod amounts;
 mod crop;
+mod curve;
 mod editor;
 mod looks;
 mod negative;
+mod pick;
 
 use elea_library::EditStatus as Status;
 
-pub use amounts::{Amount, Scale, scale_of};
+pub use amounts::{Amount, ColourPart, ColourRange, Scale, Tone, scale_of};
 pub use crop::{CropBox, CropGrip, CropState, Levelling, Ratio};
+pub use curve::{Channel, Curve, CurvePoint, EditSection};
 pub use editor::{Drawing, EditLock, EditMoment, EditState, GrainShape, Opening, PhotoEditor, Widening};
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Texels};
+pub use pick::Picking;
 
 use crate::{Engine, Problem};
 

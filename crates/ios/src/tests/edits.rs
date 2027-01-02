@@ -204,6 +204,47 @@ fn each_slider_sets_a_number_of_its_own_and_stops_at_its_ends() {
     assert_eq!(set, (10..21).map(f64::from).collect::<Vec<_>>());
 }
 
+#[test]
+fn ranges_and_tones_are_set_by_their_names() {
+    use {ColourPart as Part, ColourRange as Hues};
+    let ranges = [
+        (Hues::Red, "red"),
+        (Hues::Orange, "orange"),
+        (Hues::Yellow, "yellow"),
+        (Hues::Green, "green"),
+        (Hues::Aqua, "aqua"),
+        (Hues::Blue, "blue"),
+        (Hues::Purple, "purple"),
+        (Hues::Magenta, "magenta"),
+    ];
+    let tones = [
+        (Tone::Shadows, "shadows"),
+        (Tone::Midtones, "midtones"),
+        (Tone::Highlights, "highlights"),
+        (Tone::All, "global"),
+    ];
+    let parts = [(Part::Hue, "hue"), (Part::Saturation, "saturation"), (Part::Luminance, "luminance")];
+    let mut amounts = vec![(Amount::Balance, "/grading/balance".to_owned())];
+    amounts.push((Amount::Blending, "/grading/blending".to_owned()));
+    for (part, named) in parts {
+        amounts.extend(ranges.map(|(range, name)| (Amount::Range { range, part }, format!("/ranges/{name}/{named}"))));
+        amounts.extend(tones.map(|(tone, name)| (Amount::Tone { tone, part }, format!("/grading/{name}/{named}"))));
+    }
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    for (amount, place) in amounts {
+        let Scale { greatest, neutral, .. } = scale_of(amount);
+        editor.set_amount(amount, greatest);
+        editor.let_go();
+        editor.save().expect("saved");
+        let saved = json!(app.engine.library.shown_state(only_photo(&app)).expect("the edit"));
+        assert_eq!(saved["adjustments"].pointer(&place), Some(&json!(greatest)), "{amount:?} in {saved}");
+        editor.undo();
+        assert_eq!(editor.amount(amount), neutral);
+    }
+}
+
 const ALL: CropGrip = CropGrip { across: 0, down: 0 };
 
 fn assert_crop(editor: &PhotoEditor, expected: [f64; 4]) {
@@ -623,4 +664,100 @@ fn a_preset_of_exposure_alone_has_to_be_whole() {
         let server = with_pictures(&json!({ "adjustments": adjustments }));
         assert_eq!(opened(&refreshed(&server)).has_more_than_exposure(), has_more, "{adjustments}");
     }
+}
+
+fn at(from: f64, to: f64) -> CurvePoint {
+    CurvePoint { from, to }
+}
+
+#[test]
+fn a_tone_curve_is_bent_by_its_points() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let straight = editor.curve(Channel::All);
+    assert_eq!(straight.points, [at(0.0, 0.0), at(255.0, 255.0)]);
+    assert_eq!((straight.line.first(), straight.line.last()), (straight.points.first(), straight.points.last()));
+
+    assert_eq!(editor.add_curve_point(Channel::Red, at(100.0, 120.0)), Some(1));
+    editor.move_curve_point(Channel::Red, 1, at(300.0, 140.0));
+    editor.let_go();
+    assert_eq!(editor.curve(Channel::Red).points[1], at(251.0, 140.0));
+    assert_eq!(editor.curve(Channel::All), straight, "each channel has its own");
+    assert_eq!(editor.add_curve_point(Channel::Red, at(253.0, 10.0)), None, "there is no room");
+    assert!(editor.has_section(EditSection::Curves) && !editor.has_section(EditSection::Grading));
+    editor.reset_section(EditSection::Curves);
+    assert!(!editor.has_section(EditSection::Curves));
+    editor.undo();
+    editor.undo();
+    assert!(!editor.state().can_undo, "setting and dragging a point is one step");
+
+    assert_eq!(editor.split_curve(Channel::All), Some(1));
+    for index in [0, 2, u32::MAX] {
+        editor.remove_curve_point(Channel::All, index);
+        assert_eq!(editor.curve(Channel::All).points.len(), 3, "the ends stay");
+    }
+    editor.remove_curve_point(Channel::All, 1);
+    assert_eq!(editor.curve(Channel::All), straight);
+
+    while editor.can_split_curve(Channel::Blue) {
+        editor.split_curve(Channel::Blue).expect("there was room");
+    }
+    assert_eq!(editor.split_curve(Channel::Blue), None);
+    assert!(editor.can_split_curve(Channel::Green));
+}
+
+/// The server with one cropped photo that has one colour all over.
+fn plain(colour: [u8; 3]) -> Server {
+    let crop = json!({ "left": 0.5, "top": 0.5, "width": 0.5, "height": 0.5 });
+    let server = with_edited(&edit(&json!({ "crop": crop }), "pending"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn(colour));
+    server
+}
+
+#[test]
+fn the_white_balance_is_taken_from_a_place_in_the_crop() {
+    let server = plain([140, 120, 100]);
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert_eq!(editor.pick_white(1.5, 0.5), Picking::Beside);
+    assert_eq!(editor.pick_white(0.9, 0.9), Picking::Picked);
+    assert!(editor.amount(Amount::Temperature) < 0.0, "what was too warm gets colder");
+    editor.undo();
+    assert!(!editor.state().can_undo, "temperature and tint are one step");
+
+    for (colour, problem) in
+        [([255, 255, 255], Picking::TooBright), ([0, 0, 0], Picking::TooDark), ([30, 30, 220], Picking::TooColourful)]
+    {
+        let server = plain(colour);
+        let app = refreshed(&server);
+        let editor = opened(&app);
+        assert_eq!(editor.pick_white(0.5, 0.5), problem);
+        assert!(!editor.state().is_changed);
+    }
+}
+
+#[test]
+fn a_colour_in_the_photo_is_changed_by_its_ranges() {
+    let server = plain([200, 60, 50]);
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert_eq!(editor.aim(ColourPart::Saturation, -0.9, 3.0), []);
+    let ranges = editor.aim(ColourPart::Saturation, 0.5, 0.5);
+    assert_eq!(ranges.first(), Some(&ColourRange::Red));
+    let amount = Amount::Range { range: ColourRange::Red, part: ColourPart::Saturation };
+    for by in [-10.0, -30.0] {
+        editor.move_aimed(by);
+        assert_eq!(editor.amount(amount), by, "from where it was, not from the last move");
+    }
+    editor.let_go();
+    editor.undo();
+    assert!(!editor.state().can_undo && editor.amount(amount) == 0.0);
+
+    let server = plain([120; 3]);
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert_eq!(editor.aim(ColourPart::Hue, 0.5, 0.5), []);
+    editor.move_aimed(20.0);
+    assert!(!editor.state().is_changed, "there is nothing to hold");
 }

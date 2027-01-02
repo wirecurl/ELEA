@@ -1,7 +1,51 @@
-use elea_library::{MAX_TILT, Setting, Tilt};
+use elea_library::{ColorPart, MAX_TILT, Setting, Tilt};
 use elea_protocol::MAX_STRAIGHTEN;
 
 use super::editor::{PhotoEditor, lock};
+
+/// Hues whose colours are changed apart from the others, in the order of the core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum ColourRange {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Aqua,
+    Blue,
+    Purple,
+    Magenta,
+}
+
+impl ColourRange {
+    pub(super) const ALL: [Self; 8] =
+        [Self::Red, Self::Orange, Self::Yellow, Self::Green, Self::Aqua, Self::Blue, Self::Purple, Self::Magenta];
+}
+
+/// What gets a colour of its own, in the order of the core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum Tone {
+    Shadows,
+    Midtones,
+    Highlights,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum ColourPart {
+    Hue,
+    Saturation,
+    Luminance,
+}
+
+impl From<ColourPart> for ColorPart {
+    fn from(part: ColourPart) -> Self {
+        match part {
+            ColourPart::Hue => Self::Hue,
+            ColourPart::Saturation => Self::Saturation,
+            ColourPart::Luminance => Self::Luminance,
+        }
+    }
+}
 
 /// A number of an edit that has a slider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -17,6 +61,18 @@ pub enum Amount {
     Tint,
     Vibrance,
     Saturation,
+    Range {
+        range: ColourRange,
+        part: ColourPart,
+    },
+    Tone {
+        tone: Tone,
+        part: ColourPart,
+    },
+    /// Above 0 more tones count as light, below 0 more as dark.
+    Balance,
+    /// How far the tones run into each other.
+    Blending,
     /// In degrees, clockwise.
     Straighten,
     /// The perspective of the photo as it is seen, however it is turned.
@@ -44,6 +100,10 @@ impl From<Amount> for Place {
             Amount::Tint => Setting::Tint,
             Amount::Vibrance => Setting::Vibrance,
             Amount::Saturation => Setting::Saturation,
+            Amount::Range { range, part } => Setting::Range(range as usize, part.into()),
+            Amount::Tone { tone, part } => Setting::Tone(tone as usize, part.into()),
+            Amount::Balance => Setting::Balance,
+            Amount::Blending => Setting::Blending,
             Amount::Straighten => return Self::Straighten,
             Amount::Vertical => return Self::Tilt(Tilt::Vertical),
             Amount::Horizontal => return Self::Tilt(Tilt::Horizontal),
@@ -86,7 +146,8 @@ impl PhotoEditor {
         }
     }
 
-    /// Sets a number, or as far towards it as its slider goes and the photo is large enough for. Until [`Self::let_go`] all of it is one step.
+    /// Sets a number, or as far towards it as its slider goes and the photo is large enough for. Until [`Self::let_go`]
+    /// all of it is one step.
     pub fn set_amount(&self, amount: Amount, value: f64) {
         let mut editor = lock(&self.editor);
         match amount.into() {

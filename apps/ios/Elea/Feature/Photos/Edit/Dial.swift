@@ -136,9 +136,22 @@ extension Amount {
         case .tint: .editTint
         case .vibrance: .editVibrance
         case .saturation: .editSaturation
+        case .range(_, let part), .tone(_, let part): part.name
+        case .balance: .editBalance
+        case .blending: .editBlending
         case .straighten: .editStraighten
         case .vertical: .editPerspectiveVertical
         case .horizontal: .editPerspectiveHorizontal
+        }
+    }
+}
+
+extension ColourPart {
+    var name: LocalizedStringResource {
+        switch self {
+        case .hue: .editHue
+        case .saturation: .editSaturation
+        case .luminance: .editLuminance
         }
     }
 }

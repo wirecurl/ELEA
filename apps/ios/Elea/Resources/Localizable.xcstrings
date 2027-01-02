@@ -2474,6 +2474,23 @@
         }
       }
     },
+    "edit_balance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balance"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balance"
+          }
+        }
+      }
+    },
     "edit_blacks" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2487,6 +2504,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blacks"
+          }
+        }
+      }
+    },
+    "edit_blending" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überblendung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blending"
           }
         }
       }
@@ -2712,6 +2746,23 @@
         }
       }
     },
+    "edit_hue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbton"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hue"
+          }
+        }
+      }
+    },
     "edit_level" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2793,6 +2844,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This photo has an edit that this app can’t draw yet, such as masks or retouching. You can edit it in the web app."
+          }
+        }
+      }
+    },
+    "edit_luminance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helligkeit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luminance"
           }
         }
       }

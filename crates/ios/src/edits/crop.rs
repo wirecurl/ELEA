@@ -81,8 +81,8 @@ pub struct CropState {
     pub frame_width: f64,
     pub frame_height: f64,
     pub crop: CropBox,
-    /// From a place in the frame to the one in the photo, both 0 to 1 across and down: the rows of the matrix. Around the
-    /// crop, also outside of the frame, there may be nothing of the photo.
+    /// From a place in the frame to the one in the photo, both 0 to 1 across and down: the rows of the matrix. Around
+    /// the crop, also outside of the frame, there may be nothing of the photo.
     pub rows: Vec<f32>,
     /// As in a [`super::Drawing`], of the crop.
     pub corners: Option<Corners>,
@@ -131,8 +131,8 @@ impl PhotoEditor {
         lock(&self.editor).grab();
     }
 
-    /// Drags the crop by pixels of the frame since [`Self::grab_crop`], or from where it is without that, as far as there
-    /// is something of the photo. Until [`Self::let_go`] all of it is one step.
+    /// Drags the crop by pixels of the frame since [`Self::grab_crop`], or from where it is without that, as far as
+    /// there is something of the photo. Until [`Self::let_go`] all of it is one step.
     pub fn drag_crop(&self, grip: CropGrip, x: f64, y: f64) {
         lock(&self.editor).drag(Grip { x: grip.across, y: grip.down }, x, y);
     }
