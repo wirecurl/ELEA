@@ -7290,6 +7290,10 @@
         <translation>Keine Treffer</translation>
     </message>
     <message>
+        <source>Clear Filters</source>
+        <translation>Filter zurücksetzen</translation>
+    </message>
+    <message>
         <source>Select items</source>
         <translation>Objekte auswählen</translation>
     </message>

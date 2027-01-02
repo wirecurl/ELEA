@@ -604,6 +604,11 @@ FocusScope {
             blurSource: blurredScene
             backdrop: scene
             onBack: pages.pop()
+            onFiltersCleared: {
+                const before = pages.get(pages.depth - 2, StackView.DontLoad)
+                if (before instanceof SearchPage)
+                    before.clearFilters()
+            }
             onOpened: (scope, id, title) => root.open(scope, id, title)
             onTold: (text, undo) => root.tell(text, undo)
             onToldOfTrip: (text, undo) => root.tellOfTrip(text, undo)

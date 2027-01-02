@@ -17,6 +17,10 @@ LibraryPage {
             root.opened(Assets.Search, search.id, search.title)
     }
 
+    function clearFilters() {
+        search.clearFilters()
+    }
+
     PhotoQuery {
         id: search
         text: root.query

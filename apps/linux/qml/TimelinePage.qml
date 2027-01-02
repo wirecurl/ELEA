@@ -125,6 +125,8 @@ LibraryPage {
     readonly property string viewedPlace: viewer.shown.count > 0 ? viewer.shown.place(viewer.shownIndex) : ""
 
     signal back()
+    // Those of the search whose photos these are.
+    signal filtersCleared()
     // As TripActions tells it.
     signal toldOfTrip(string text, var undo)
     // These were taken out of a comparison and are in the trash now.
@@ -460,6 +462,17 @@ LibraryPage {
         root.scopeId = ""
     }
 
+    // Searches for the text alone, or has nothing left to search for.
+    function clearFilters() {
+        root.filtersCleared()
+        if (unfiltered.id === "") {
+            root.back()
+            return
+        }
+        root.title = unfiltered.title
+        root.scopeId = unfiltered.id
+    }
+
     function showPeriod(period, index) {
         if (period === root.period)
             return
@@ -745,6 +758,10 @@ LibraryPage {
         library: Library
         query: root.scope === Assets.Search ? root.scopeId : ""
         onFound: libraryAssets.reload()
+    }
+    PhotoQuery {
+        id: unfiltered
+        text: contentSearch.text
     }
 
     Item {
@@ -1091,6 +1108,15 @@ LibraryPage {
                   : [qsTr("Nothing in your library matches %1.").arg(contentSearch.summary), root.onlyTextsNote].filter(part => part !== "").join(" ")
             color: Theme.secondaryText
             font.pixelSize: 14
+        }
+        IconButton {
+            objectName: "clearFilters"
+            anchors.horizontalCenter: parent.horizontalCenter
+            height: 36
+            visible: contentSearch.status === ContentSearch.Status.Ready && unfiltered.id !== contentSearch.query
+            text: qsTr("Clear Filters")
+            fill: Theme.control
+            onClicked: root.clearFilters()
         }
     }
 

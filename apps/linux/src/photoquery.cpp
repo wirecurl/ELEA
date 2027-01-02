@@ -184,6 +184,14 @@ void PhotoQuery::remove(int index)
     }
 }
 
+void PhotoQuery::clearFilters()
+{
+    setCollection({});
+    setUnrated(false);
+    setStars(0);
+    setKeywords({});
+}
+
 QString PhotoQuery::id() const
 {
     return toQString(elea::bridge::search_id(search()));

@@ -1,5 +1,7 @@
 #include "assets.h"
+#include "contentsearch.h"
 #include "photolibrary.h"
+#include "photoquery.h"
 #include "selection.h"
 
 #include <QQmlComponent>
@@ -163,6 +165,77 @@ private slots:
         if (!title.isEmpty())
             QTRY_COMPARE(item(u"viewerBack"_s)->property("compact").toBool(), width < 1440);
         QTRY_VERIFY(apart({u"viewerBack"_s, u"viewerDates"_s, u"viewerTools"_s}));
+    }
+
+    void aSearchThatFindsNothingOffersToClearItsFilters_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("filtered");
+        QTest::newRow("a text and a filter") << u"beach"_s << true;
+        QTest::newRow("a filter") << QString() << true;
+        QTest::newRow("a text") << u"beach"_s << false;
+    }
+
+    void aSearchThatFindsNothingOffersToClearItsFilters()
+    {
+        QFETCH(const QString, text);
+        QFETCH(const bool, filtered);
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQuickWindow window;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+        window.show();
+
+        const auto current = [&shell] { return shell->property("page").value<QQuickItem *>(); };
+        int searchSection = 0;
+        for (const QVariant &destination : shell->property("destinations").toList()) {
+            if (destination.toMap().value(u"icon"_s) == u"search"_s)
+                break;
+            ++searchSection;
+        }
+        QVERIFY(QMetaObject::invokeMethod(shell.get(), "show", QVariant(searchSection)));
+        QQuickItem *searchPage = current();
+        auto *query = searchPage->findChild<PhotoQuery *>();
+        QVERIFY(query);
+        // Otherwise the page takes its text from the field.
+        QVERIFY(query->setProperty("text", text));
+        // Signed out, no server says that it knows them.
+        query->setProperty("takesLabels", true);
+        query->setStars(filtered ? 3 : 0);
+        QVERIFY(QMetaObject::invokeMethod(searchPage, "searchPhotos"));
+
+        QQuickItem *results = current();
+        QVERIFY(results != searchPage);
+        auto *search = results->findChild<ContentSearch *>();
+        QVERIFY(search);
+        QCOMPARE(search->query(), query->id());
+        auto *clear = results->findChild<QQuickItem *>(u"clearFilters"_s);
+        QVERIFY(clear);
+        search->setResult({elea::bridge::ErrorKind::Offline, {}, {}, elea::bridge::PictureSearch::Searched});
+        QVERIFY2(!clear->isVisible(), "the filters are not why");
+        search->setResult({elea::bridge::ErrorKind::None, {}, {}, elea::bridge::PictureSearch::Searched});
+        QCOMPARE(clear->isVisible(), filtered);
+        if (!filtered)
+            return;
+
+        QVERIFY(QMetaObject::invokeMethod(clear, "clicked"));
+        QCOMPARE(query->filters(), QStringList());
+        if (text.isEmpty()) {
+            QCOMPARE(current(), searchPage);
+            return;
+        }
+        QCOMPARE(current(), results);
+        QCOMPARE(search->query(), text);
+        QCOMPARE(results->property("title").toString(), u"“beach”"_s);
+        search->setResult({elea::bridge::ErrorKind::None, {}, {}, elea::bridge::PictureSearch::Searched});
+        QVERIFY(!clear->isVisible());
     }
 
     void photosLeftOutOfAChangeAreToldBesideItsUndo()

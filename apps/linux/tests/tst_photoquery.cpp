@@ -53,6 +53,13 @@ private slots:
         query.setKeywords({u"a"_s, u"b"_s, u"c"_s});
         query.remove(1);
         QCOMPARE(query.keywords(), (QStringList{u"a"_s, u"c"_s}));
+
+        query.setText(u"beach"_s);
+        query.setCollection(u"selfies"_s);
+        query.setUnrated(true);
+        query.clearFilters();
+        QCOMPARE(query.filters(), QStringList());
+        QCOMPARE(query.id(), u"beach"_s);
     }
 
     void noStarsAndSomeAreOneOrTheOther()

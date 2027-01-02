@@ -64,6 +64,8 @@ public:
     QString title() const;
 
     Q_INVOKABLE void remove(int index);
+    // Leaves the text.
+    Q_INVOKABLE void clearFilters();
 
 signals:
     void changed();
