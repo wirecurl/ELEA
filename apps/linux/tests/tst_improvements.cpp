@@ -7,6 +7,8 @@
 #include <QSignalSpy>
 #include <QThreadPool>
 
+#include <optional>
+
 using elea::bridge::ErrorKind;
 using elea::bridge::SubjectState;
 using Kind = Improvements::Kind;
@@ -333,6 +335,42 @@ private slots:
         m_library->subjectWorker().waitForDone();
     }
 
+    void personsAreAskedForOnceTheSkyIsAnswered_data()
+    {
+        QTest::addColumn<PhotoLibrary::SubjectAnswer>("sky");
+        QTest::addColumn<State>("state");
+        QTest::newRow("found") << foundTheSky() << State::Found;
+        QTest::newRow("none") << answered(SubjectState::NothingClear, ErrorKind::None) << State::None;
+        QTest::newRow("failed") << answered(SubjectState::Failed, ErrorKind::Offline) << State::Failed;
+    }
+
+    void personsAreAskedForOnceTheSkyIsAnswered()
+    {
+        QFETCH(const PhotoLibrary::SubjectAnswer, sky);
+        QFETCH(const State, state);
+        std::optional<HeldWorkers> held(m_library->subjectWorker());
+        searchForBoth();
+        answerWhatWasAsked(held);
+        all()->setAnswer(Of::Sky, sky);
+        QCoreApplication::sendPostedEvents(m_library.get());
+        QTRY_COMPARE(all()->skyState(), state);
+        // Had they been asked for before, they had failed by now.
+        QCOMPARE(all()->subjectState(), State::Searching);
+        held.reset();
+        QTRY_COMPARE(all()->subjectState(), State::Failed);
+    }
+
+    void personsDoNotWaitForTheSkyOnceSomeoneAsks()
+    {
+        std::optional<HeldWorkers> held(m_library->subjectWorker());
+        searchForBoth();
+        all()->choosePart(Of::Subject);
+        QCOMPARE(all()->skyState(), State::Searching);
+        answerWhatWasAsked(held);
+        QCoreApplication::sendPostedEvents(m_library.get());
+        QCOMPARE(all()->subjectState(), State::Failed);
+    }
+
     void personsAreImprovedTogetherOrOneByOne()
     {
         const HeldWorkers held(m_library->subjectWorker());
@@ -599,6 +637,24 @@ private:
         const QVariantList people = all()->people();
         const auto chosen = std::ranges::find_if(people, [](const QVariant &person) { return person.toMap().value(u"chosen"_s).toBool(); });
         return chosen == people.end() ? -1 : int(chosen - people.begin());
+    }
+
+    // The photo with the searches for its sky and for persons on, and the first of them running.
+    void searchForBoth()
+    {
+        show(cloudy());
+        QVERIFY(m_view->setProperty("sky", true) && m_view->setProperty("persons", true));
+        QCOMPARE(all()->skyState(), State::Searching);
+        QCOMPARE(all()->subjectState(), State::Searching);
+    }
+
+    // Has the library, which is signed in nowhere, fail at all it was asked until now. Nobody hears of that before the next
+    // events, and what is asked from now on waits again.
+    void answerWhatWasAsked(std::optional<HeldWorkers> &held)
+    {
+        held.reset();
+        m_library->subjectWorker().waitForDone();
+        held.emplace(m_library->subjectWorker());
     }
 
     // The photo with these persons found, and their improvements chosen.
