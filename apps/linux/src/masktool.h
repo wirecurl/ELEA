@@ -49,8 +49,8 @@ class MaskTool : public QObject
     // Whether masks can be of the subject of the photo or of its sky at once, as that was found already.
     Q_PROPERTY(bool knowsSubject READ knowsSubject NOTIFY changed)
     Q_PROPERTY(bool knowsSky READ knowsSky NOTIFY changed)
-    // How the search for one of them went, for the Sky or else for the Subject, and why it did not; meaningful when it
-    // Failed or found no Room.
+    // How the search for one of them went, and whether it was for the Sky or else the Subject. A problem tells why it Failed,
+    // and a full why there is NoRoom for what it found.
     Q_PROPERTY(Search search READ search NOTIFY searchChanged)
     Q_PROPERTY(Kind sought READ sought NOTIFY searchChanged)
     Q_PROPERTY(PhotoLibrary::Problem searchProblem READ searchProblem NOTIFY searchChanged)
