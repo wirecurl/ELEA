@@ -263,7 +263,7 @@ struct MaskControls: View {
             .pickerStyle(.inline)
             .labelsHidden()
         }
-        Toggle(isOn: Binding(get: { shape.isInverted && !shape.kind.isAround }, set: { _ in masking.invertShape() })) {
+        Toggle(isOn: Binding(get: { shape.isAround }, set: { _ in masking.invertShape() })) {
             Label(title: { Text(.editShapeInvert) }, icon: { Image(.lucideContrast) })
         }
         if shape.joining != nil {

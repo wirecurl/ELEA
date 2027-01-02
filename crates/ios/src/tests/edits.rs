@@ -206,6 +206,20 @@ fn a_mask_is_made_changed_copied_and_removed_step_by_step() {
 }
 
 #[test]
+fn what_is_around_a_subject_is_told_by_its_kind_alone() {
+    let server = with_pictures(&brighter_subject("subject"));
+    server.answers("GET", &map_address(), left_half());
+    let editor = opened(&refreshed(&server));
+    editor.add_shape(0, NewMask::Circle, MaskJoining::Add);
+    for index in 0..2 {
+        editor.invert_shape(shape_at(0, index));
+    }
+    let called: Vec<_> =
+        editor.masks().masks.remove(0).shapes.iter().map(|shape| (shape.kind, shape.is_around)).collect();
+    assert_eq!(called, [(MaskKind::Background, false), (MaskKind::Circle, true)]);
+}
+
+#[test]
 fn there_is_an_end_to_masks_and_to_their_shapes() {
     let editor = opened_with(&json!({}));
     for index in 0..8 {
@@ -357,7 +371,7 @@ fn a_mask_gets_further_shapes_which_join_the_others_step_by_step() {
     editor.join_shape(shape_at(0, 1), MaskJoining::Add);
     editor.invert_shape(shape_at(0, 1));
     editor.invert_shape(shape_at(0, 0));
-    assert!(shapes()[..2].iter().all(|shape| shape.is_inverted && shape.is_around));
+    assert!(shapes()[..2].iter().all(|shape| shape.is_around));
     assert!(!shapes()[3].is_around, "what the mask is only within is still that");
     editor.join_shape(shape_at(0, 0), MaskJoining::Subtract);
     assert_eq!(shapes()[0].joining, None, "there is nothing before the first one");

@@ -150,9 +150,8 @@ pub struct ShapeState {
     pub joining: Option<MaskJoining>,
     /// Among those that are called the same, from 1 on; `None` for the only one.
     pub number: Option<u32>,
-    /// Whether it stands for what is all around it.
+    /// Whether it stands for what is all around it, unless its kind says so already.
     pub is_around: bool,
-    pub is_inverted: bool,
     /// What of its circle has a number; `None` without one.
     pub circle: Option<MaskCircle>,
 }
@@ -362,8 +361,7 @@ pub(super) fn state_of(all: &[Mask], index: usize) -> Option<MaskState> {
         kind: name.kind.into(),
         joining: name.joining.map(Into::into),
         number: name.number.map(count),
-        is_around: name.is_around,
-        is_inverted: shape.inverted,
+        is_around: name.is_around && shape.subject.is_none(),
         circle: shape.circle.map(|circle| MaskCircle { feather: circle.feather, angle: circle.angle }),
     };
     let shapes: Vec<_> = masks::shape_names(mask).into_iter().zip(mask.shapes()).map(shape).collect();

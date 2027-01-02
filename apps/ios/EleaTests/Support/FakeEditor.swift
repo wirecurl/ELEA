@@ -90,7 +90,6 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
                 joining: joining,
                 number: nil,
                 isAround: false,
-                isInverted: false,
                 circle: kind == .circle ? MaskCircle(feather: 50, angle: 0) : nil
             )
         }
@@ -329,7 +328,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         return UInt32(count)
     }
     override func joinShape(place: MaskPlace, joining: MaskJoining) { change(place) { $0.joining = joining } }
-    override func invertShape(place: MaskPlace) { change(place) { $0.isInverted.toggle() } }
+    override func invertShape(place: MaskPlace) { change(place) { $0.isAround.toggle() } }
     override func removeShape(place: MaskPlace) {
         change { $0.masks[Int(place.mask)].state.shapes.remove(at: Int(place.shape)) }
     }
