@@ -23,6 +23,10 @@ pub(crate) struct EditChange {
     /// Also of a photo that is not among them, since it was edited again before this was undone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<Names>,
+    /// What this version did not know of the edits its photo had here or on the server when the user saved it, and which
+    /// that may overwrite. An earlier version left it out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub over: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -242,7 +246,7 @@ mod tests {
         ];
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: steps[1].edit.clone(), own_edit_at: Some(1) };
         let PhotoEditChange { edit, style: sent, steps, .. } =
-            read(&EditChange { request: saved(steps), photos: vec![photo], names: None });
+            read(&EditChange { request: saved(steps), photos: vec![photo], names: None, over: Vec::new() });
         assert_eq!((edit.adjustments.tint, json!(sent)), (4.0, style));
         assert_eq!((&steps[0].edit, &steps[0].style, &steps[0].name), (&untilted(), &None, &None));
         assert_eq!((&steps[1].edit, &steps[1].style), (&edit, &sent), "the server refuses other steps");
@@ -285,7 +289,7 @@ mod tests {
     fn only_a_server_that_draws_something_is_told_that_there_is_none() {
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
         let steps = vec![EditorStep { edit: None, preset: None }];
-        let change = EditChange { request: saved(steps), photos: vec![photo], names: None };
+        let change = EditChange { request: saved(steps), photos: vec![photo], names: None, over: Vec::new() };
         let fields = [
             ("masks", MASKS_SINCE, json!([])),
             ("retouch", RETOUCH_SINCE, json!([])),
@@ -305,7 +309,7 @@ mod tests {
 
     #[test]
     fn an_edit_of_a_photo_changed_elsewhere_is_told_as_one() {
-        let edit = Change::Edit(EditChange { request: saved(vec![]), photos: vec![], names: None });
+        let edit = Change::Edit(EditChange { request: saved(vec![]), photos: vec![], names: None, over: Vec::new() });
         assert_eq!(edit.failure(&Error::PictureChanged), ErrorKind::EditOutdated);
         assert_eq!(edit.failure(&Error::NotAPhoto), ErrorKind::NotAPhoto);
         assert_eq!(Change::Trash { ids: vec![] }.failure(&Error::PictureChanged), ErrorKind::PictureChanged);
@@ -322,7 +326,7 @@ mod tests {
             exact: true,
         };
         let edited = photos.map(|id| edited(id, edit(json!({ "tint": 4.0 }), json!(null))));
-        let change = EditChange { request, photos: edited.to_vec(), names: None };
+        let change = EditChange { request, photos: edited.to_vec(), names: None, over: Vec::new() };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
         let Some(Request::Command(CommandRequest { command: Command::AdjustPhotos(sent), .. })) =
             kept.request(Uuid::now_v7(), EDITING)
@@ -341,7 +345,12 @@ mod tests {
         let copied = [json!({ "tint": 4.0, "haze": 3 }), style.clone()];
         let mut edited =
             photos.map(|id| edited(id, Settings::made(None, &PhotoEdit::none().turned_by(1), copied.clone())));
-        let change = EditChange { request: EditRequest::Paste { copied: None }, photos: edited.to_vec(), names: None };
+        let change = EditChange {
+            request: EditRequest::Paste { copied: None },
+            photos: edited.to_vec(),
+            names: None,
+            over: Vec::new(),
+        };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
         let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         assert_eq!((&sent["command"]["assetIds"], &sent["command"]["style"]), (&json!(photos), &style));
@@ -350,7 +359,12 @@ mod tests {
         for photo in &mut edited {
             photo.edit = edit(json!({ "tint": 4.0 }), json!(null));
         }
-        let change = EditChange { request: EditRequest::Paste { copied: None }, photos: edited.to_vec(), names: None };
+        let change = EditChange {
+            request: EditRequest::Paste { copied: None },
+            photos: edited.to_vec(),
+            names: None,
+            over: Vec::new(),
+        };
         let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         let command = serde_json::from_value::<CommandRequest>(sent).expect("the server takes it").command;
         let Command::AdjustPhotos(sent) = command else { panic!("light and colour") };
@@ -362,7 +376,12 @@ mod tests {
             "mirrored": false, "quarterTurns": 0, "straighten": 0.0, "adjustments": { "temperature": 60.0 }, "raw": 1,
             "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
         }));
-        let change = EditChange { request: EditRequest::Paste { copied }, photos: edited.to_vec(), names: None };
+        let change = EditChange {
+            request: EditRequest::Paste { copied },
+            photos: edited.to_vec(),
+            names: None,
+            over: Vec::new(),
+        };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
         let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         assert_eq!(
@@ -380,7 +399,7 @@ mod tests {
     fn an_edit_back_to_the_file_is_sent_whole() {
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
         let steps = vec![EditorStep { edit: None, preset: None }];
-        let change = read(&EditChange { request: saved(steps), photos: vec![photo], names: None });
+        let change = read(&EditChange { request: saved(steps), photos: vec![photo], names: None, over: Vec::new() });
         assert_eq!((change.edit, change.style), (untilted(), None));
     }
 }

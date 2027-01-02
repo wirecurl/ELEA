@@ -256,14 +256,7 @@ impl Settings {
     #[must_use]
     pub fn is_of_a_later_version(&self, subjects: Subjects) -> bool {
         let has_crop_only = self.0.get("crop").and_then(Value::as_object).is_some_and(|crop| crop.len() == 4);
-        let is_known = |(name, value): &(&str, &Value)| match *name {
-            "adjustments" => true,
-            MASKS => Mask::all_known(*value).is_some_and(|masks| subjects.draws(&masks)),
-            RETOUCH => RetouchSpot::all_known(*value).is_some(),
-            EYES => RedEye::all_known(*value).is_some(),
-            RAW => value.as_u64().is_some_and(|process| process <= RAW_PROCESS.into()),
-            _ => false,
-        };
+        let is_known = |(name, value): &(&str, &Value)| *name == "adjustments" || is_known_part(name, value, subjects);
         let has_read_style = !self.0.contains_key(STYLE) || self.style().is_some();
         !self.is_readable() || !has_read_style || !has_crop_only || !self.others().iter().all(is_known)
     }
@@ -274,6 +267,26 @@ impl Settings {
         self.strict().is_some_and(|(edit, _)| {
             subjects.draws(edit.masks()) && edit.raw.is_none_or(|process| process <= RAW_PROCESS)
         })
+    }
+
+    /// What of it an app that draws these `subjects` does not know, whatever it changed in the rest; `None` when that is
+    /// nothing.
+    #[must_use]
+    pub fn unknown(&self, subjects: Subjects) -> Option<Value> {
+        if self.is_all_known(subjects) {
+            return None;
+        }
+        let Some(edit) = self.read() else { return Some(json!(self)) };
+        let (known, style) = (json!(edit), json!(self.style()));
+        let unknown = self.0.iter().filter_map(|(name, value)| {
+            let unknown = match name.as_str() {
+                MASKS | RETOUCH | EYES | RAW => (!is_known_part(name, value, subjects)).then(|| value.clone()),
+                STYLE => beside(value, &style),
+                _ => beside(value, known.get(name).unwrap_or_default()),
+            };
+            Some((name.clone(), unknown?))
+        });
+        Some(Value::Object(unknown.collect()))
     }
 
     /// Whether a photo is in the same state with both, as the server tells them apart. With what this version does not
@@ -354,6 +367,30 @@ impl Settings {
             .map(|(name, value)| (name.as_str(), value))
             .collect()
     }
+}
+
+/// Whether an app that draws these `subjects` knows all of a part of an edit that is beside light and colour.
+fn is_known_part(name: &str, value: &Value, subjects: Subjects) -> bool {
+    match name {
+        MASKS => Mask::all_known(value).is_some_and(|masks| subjects.draws(&masks)),
+        RETOUCH => RetouchSpot::all_known(value).is_some(),
+        EYES => RedEye::all_known(value).is_some(),
+        RAW => value.as_u64().is_some_and(|process| process <= RAW_PROCESS.into()),
+        _ => false,
+    }
+}
+
+/// What `raw` has that is not in `known`, as which this version reads it.
+fn beside(raw: &Value, known: &Value) -> Option<Value> {
+    if known.is_null() {
+        return Some(raw.clone());
+    }
+    let (fields, known) = raw.as_object().zip(known.as_object())?;
+    let rest: Map<_, _> = fields
+        .iter()
+        .filter_map(|(name, value)| Some((name.clone(), beside(value, known.get(name).unwrap_or_default())?)))
+        .collect();
+    (!rest.is_empty()).then_some(Value::Object(rest))
 }
 
 /// Whether two edits turn and crop alike, but for rounding.
@@ -630,6 +667,43 @@ pub(crate) mod tests {
         assert_eq!(Settings::quarters_between(Some(&edit), None), None);
         let brighter = settings(&json!({ "adjustments": { "exposure": 1 } }));
         assert_eq!(Settings::quarters_between(Some(&edit), Some(&brighter)), None);
+    }
+
+    #[test]
+    fn what_a_later_version_wrote_is_told_from_what_this_one_changes() {
+        let edited = |edit: &Value| settings(&merged(json!({ "adjustments": {} }), edit));
+        let unknown = |edit: Value| edited(&edit).unknown(Subjects::All);
+        assert_eq!(unknown(json!({ "adjustments": { "contrast": 5.0, "sharpness": { "amount": 3.0 } } })), None);
+        for (known, later) in [
+            (json!({ "adjustments": { "contrast": 5.0 } }), json!({ "adjustments": { "haze": 3 } })),
+            (
+                json!({ "adjustments": { "sharpness": { "amount": 3.0 } } }),
+                json!({ "adjustments": { "sharpness": { "mode": 1 } } }),
+            ),
+            (json!({ "perspective": { "vertical": 9.0 } }), json!({ "perspective": { "bend": 2.0 } })),
+            (json!({ "retouch": [dust()] }), json!({ "masks": [{ "fog": 1 }] })),
+            (json!({ "eyes": [eye(0.4)] }), json!({ "raw": 9, "lens": null })),
+            (json!({}), json!({ "adjustments": { "look": { "name": "dusk", "strength": 5.0, "tone": 1 } } })),
+        ] {
+            let both = merged(known.clone(), &later);
+            let found = unknown(both.clone()).unwrap_or_else(|| panic!("{both}"));
+            let without = merged(json!({}), &later);
+            assert_eq!(Some(&found), unknown(without).as_ref(), "{known} is no part of it");
+            assert_eq!(unknown(known), None);
+        }
+        let odd = json!({ "adjustments": { "contrast": { "low": 5 } } });
+        assert_eq!(unknown(odd.clone()), Some(json!(edited(&odd))), "all of what nobody reads");
+    }
+
+    fn merged(mut one: Value, other: &Value) -> Value {
+        if let (Value::Object(fields), Value::Object(more)) = (&mut one, other) {
+            for (name, value) in more {
+                let old = fields.remove(name).unwrap_or_default();
+                fields.insert(name.clone(), merged(old, value));
+            }
+            return one;
+        }
+        other.clone()
     }
 
     #[test]

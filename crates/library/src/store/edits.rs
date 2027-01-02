@@ -3,6 +3,7 @@
 use elea_editing::{Edits, Picture, Settings, Subjects};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::collections::Trait;
@@ -252,14 +253,24 @@ impl Store {
         Ok(Ok(undo))
     }
 
-    /// Refuses a queued change as [`Self::enqueue_edits`] would, by what the server has told of its photos since.
+    /// Refuses a queued change as [`Self::enqueue_edits`] would, by what the server has told of its photos since. What the
+    /// user saved is refused also over what this version does not know of an edit that came since.
     pub fn refuse_outdated(&self, change: &Change) -> Result<()> {
-        let Change::Edit(EditChange { request, photos, .. }) = change else { return Ok(()) };
+        let Change::Edit(EditChange { request, photos, over, .. }) = change else { return Ok(()) };
         let connection = lock(&self.reader);
+        let subjects = subjects_of_app(&connection)?;
         let mut edit = connection.prepare_cached("SELECT server_edit FROM assets WHERE id = ?1")?;
         for photo in photos {
             let now = edit.query_row([&photo.id], |row| read_edit(row, 0)).optional()?.flatten();
             refuse_loss(request, now.as_ref())?;
+            let is_saved = matches!(request, EditRequest::Edit { .. } | EditRequest::Save { .. });
+            if let Some(unknown) = now.filter(|_| is_saved).and_then(|now| now.unknown(subjects))
+                && !over.contains(&unknown)
+                // It is in this edit as well, which may have arrived without an answer.
+                && photo.edit.as_ref().and_then(|edit| edit.unknown(subjects)) != Some(unknown)
+            {
+                return Err(Error::LaterEdit);
+            }
         }
         Ok(())
     }
@@ -296,7 +307,7 @@ impl Store {
                     photos.push(before);
                 }
             }
-            let change = EditChange { request: EditRequest::Undo { command }, photos, names };
+            let change = EditChange { request: EditRequest::Undo { command }, photos, names, over: Vec::new() };
             insert_change(&transaction, &Change::Edit(change), None)?;
         }
         transaction.commit()?;
@@ -373,10 +384,33 @@ fn insert_edits(
     }
     let is_changed = is_changed || names.is_some();
     if is_changed || matches!(request, EditRequest::Edit { .. }) {
-        let change = EditChange { request, photos: after.clone(), names };
+        let over = match (&request, &before[..]) {
+            (EditRequest::Edit { .. }, [photo]) => unknown_of(transaction, photo)?,
+            _ => Vec::new(),
+        };
+        let change = EditChange { request, photos: after.clone(), names, over };
         insert_change(transaction, &Change::Edit(change), Some(command))?;
     }
     Ok(is_changed.then_some(EditUndo { command, before, after, names: undone }))
+}
+
+/// What this version does not know of the edit the server has of a photo and of those that are on their way to it. Each
+/// of them can be the last one by the time another change is sent.
+fn unknown_of(transaction: &Transaction<'_>, photo: &EditedPhoto) -> Result<Vec<Value>> {
+    let subjects = subjects_of_app(transaction)?;
+    let mut edits: Vec<Option<Settings>> = transaction
+        .prepare_cached("SELECT server_edit FROM assets WHERE id = ?1")?
+        .query_map([&photo.id], |row| read_edit(row, 0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut queued = transaction.prepare_cached("SELECT change FROM changes WHERE change ->> '$.kind' = 'edit'")?;
+    for change in queued.query_map([], |row| row.get(0))? {
+        if let Change::Edit(EditChange { photos, .. }) = change? {
+            edits.extend(photos.into_iter().filter(|queued| queued.id == photo.id).map(|queued| queued.edit));
+        }
+    }
+    let mut unknown: Vec<Value> = edits.into_iter().flatten().filter_map(|edit| edit.unknown(subjects)).collect();
+    unknown.dedup();
+    Ok(unknown)
 }
 
 /// Whether a photo is there and still shows an edit.
@@ -960,6 +994,96 @@ mod tests {
         album.sync("ready", &uncut(), None);
         assert_eq!(changes.each_ref().map(refused), [true; 4]);
         assert!(!refused(&Change::Trash { ids: vec![album.home.id(album.key).to_string()] }));
+    }
+
+    /// An edit this version reads, with `more` that it does not know.
+    fn later(more: &Value) -> Value {
+        let mut edit = json!(cropped());
+        edit.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
+        edit
+    }
+
+    /// Queues what the user saved as the edit of the photo, as a version that is shown again and the editor do.
+    fn saved(album: &Album, edit: &Value) -> i64 {
+        album.ask(|_| Settings::of(edit.clone()), &save()).expect("saved");
+        let last = "SELECT max(id) FROM changes";
+        lock(&album.home.store.reader).query_row(last, [], |row| row.get(0)).expect("the change")
+    }
+
+    fn is_refused(album: &Album, change: i64) -> bool {
+        let find = "SELECT change FROM changes WHERE id = ?1";
+        let change = lock(&album.home.store.reader).query_row(find, [change], |row| row.get(0)).expect("the change");
+        match album.home.store.refuse_outdated(&change) {
+            Ok(()) => false,
+            Err(Error::LaterEdit) => true,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
+    fn what_was_saved_before_a_later_version_edited_the_photo_does_not_overwrite_that() {
+        for more in [
+            json!({ "lens": 3 }),
+            json!({ "adjustments": { "haze": 3 } }),
+            json!({ "adjustments": { "contrast": 5.0, "grain": { "amount": 5.0, "colour": 1 } } }),
+            json!({ "masks": [{ "fog": 1 }] }),
+            json!({ "raw": 9 }),
+        ] {
+            let album = Album::new();
+            album.sync("ready", &later(&json!({})), None);
+            let own = saved(&album, &json!(PhotoEdit::none().turned_by(1)));
+            assert!(!is_refused(&album, own));
+            album.sync("ready", &later(&json!({ "adjustments": { "contrast": 9.0 } })), None);
+            assert!(!is_refused(&album, own), "the last one wins where all of both is known");
+            album.sync("ready", &later(&more), None);
+            assert!(is_refused(&album, own), "{more}");
+            // The server leaves the rest of the edit alone in these.
+            for request in [EditRequest::Paste { copied: None }, style(), EditRequest::Turn { quarters: 1 }] {
+                let photos =
+                    vec![EditedPhoto { id: album.home.id(album.key).to_string(), edit: None, own_edit_at: None }];
+                let change = EditChange { request, photos, names: None, over: Vec::new() };
+                assert!(album.home.store.refuse_outdated(&Change::Edit(change)).is_ok(), "{more}");
+            }
+            album.sync_without_edit();
+            assert!(!is_refused(&album, own), "it was taken back");
+        }
+    }
+
+    #[test]
+    fn what_is_shown_in_place_of_such_an_edit_on_purpose_goes_through() {
+        let album = Album::new();
+        let lens = later(&json!({ "lens": 3, "adjustments": { "haze": 3, "contrast": 5.0 } }));
+        album.sync("ready", &lens, None);
+        let plain = json!(PhotoEdit::none().turned_by(1));
+        let shown = saved(&album, &plain);
+        assert!(!is_refused(&album, shown));
+        let brighter = later(&json!({ "lens": 3, "adjustments": { "haze": 3, "contrast": 8.0 } }));
+        album.sync("ready", &brighter, None);
+        assert!(!is_refused(&album, shown), "nothing came that the user did not want to be gone");
+        album.sync("ready", &later(&json!({ "lens": 4 })), None);
+        assert!(is_refused(&album, shown));
+    }
+
+    #[test]
+    fn saves_in_a_row_are_not_in_the_way_of_each_other() {
+        let album = Album::new();
+        let hazy = |haze: i64, contrast: f64| later(&json!({ "adjustments": { "haze": haze, "contrast": contrast } }));
+        album.sync("ready", &later(&json!({})), None);
+        // The light of another photo, more contrast with it and then an older version.
+        let edits = [hazy(3, 1.0), hazy(3, 2.0), json!(PhotoEdit::none().turned_by(1))];
+        let changes = edits.each_ref().map(|edit| saved(&album, edit));
+        for (at, change) in changes.into_iter().enumerate() {
+            assert!(!is_refused(&album, change), "{at} before the sync");
+            album.sync("pending", &edits[at], None);
+            assert!(!is_refused(&album, change), "sent once more, as nobody heard the answer");
+        }
+        for change in &changes[..2] {
+            lock(&album.home.store.writer).execute("DELETE FROM changes WHERE id = ?1", [change]).expect("heard");
+        }
+        album.sync("ready", &edits[1], None);
+        assert!(!is_refused(&album, changes[2]), "after a refresh as well");
+        album.sync("ready", &hazy(4, 2.0), None);
+        assert!(is_refused(&album, changes[2]), "that is of somebody else");
     }
 
     #[test]
