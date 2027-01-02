@@ -1367,6 +1367,8 @@ private slots:
         tool()->setAnswer(foundThree());
         QCOMPARE(tool()->search(), MaskTool::Search::Running);
         QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, middleOf(part("canvas")));
+        // Left where it is, it would point at who is found there as soon as the next frame is drawn.
+        QTest::mouseMove(m_window.get(), QPoint(1, 1));
         QTRY_COMPARE(tool()->search(), MaskTool::Search::Choosing);
         QCOMPARE(told.takeLast().front().toString(), u"3 person(s) in the photo"_s);
         settleLayout();
