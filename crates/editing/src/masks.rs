@@ -594,7 +594,7 @@ pub fn with_mask_amount(mut mask: Mask, setting: Setting, value: f64) -> Mask {
     mask
 }
 
-fn place_of(adjustments: &mut MaskAdjustments, setting: Setting) -> Option<&mut f64> {
+pub(crate) fn place_of(adjustments: &mut MaskAdjustments, setting: Setting) -> Option<&mut f64> {
     Some(match setting {
         Setting::Exposure => &mut adjustments.exposure,
         Setting::Contrast => &mut adjustments.contrast,

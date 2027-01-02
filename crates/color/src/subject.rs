@@ -84,7 +84,7 @@ impl Subject {
     ///
     /// It is made for the shape of the photo and fills it. Under another photo it stays where it is in parts of the longer
     /// side, as all other shapes of a mask do, and there is nothing of it beyond its end.
-    fn in_cells(&self, size: (usize, usize)) -> Vec<f32> {
+    pub(crate) fn in_cells(&self, size: (usize, usize)) -> Vec<f32> {
         let scale = self.size.0.max(self.size.1) as f32 / size.0.max(size.1) as f32;
         let covered = |own: usize, cells: usize| {
             // A side of both may have been rounded by a cell.
