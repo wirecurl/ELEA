@@ -2322,6 +2322,14 @@
         <translation>Alles außer Person %1</translation>
     </message>
     <message>
+        <source>All people</source>
+        <translation>Alle Personen</translation>
+    </message>
+    <message>
+        <source>Everything but the people</source>
+        <translation>Alles außer den Personen</translation>
+    </message>
+    <message>
         <source>Brush</source>
         <translation>Pinsel</translation>
     </message>
@@ -4356,6 +4364,14 @@
     <message>
         <source>Everything but person %1</source>
         <translation>Alles außer Person %1</translation>
+    </message>
+    <message>
+        <source>All people</source>
+        <translation>Alle Personen</translation>
+    </message>
+    <message>
+        <source>Everything but the people</source>
+        <translation>Alles außer den Personen</translation>
     </message>
     <message>
         <source>Not set up yet. In the browser, the administration says what is missing under “Subject selection”.</source>

@@ -39,7 +39,9 @@ ColumnLayout {
         { value: MaskTool.Kind.Sky, name: "Sky", label: root.kindName(MaskTool.Kind.Sky), icon: "cloud" },
         { value: MaskTool.Kind.AroundSky, name: "AroundSky", label: root.kindName(MaskTool.Kind.AroundSky), icon: "mountain" },
         { value: MaskTool.Kind.Person, name: "Person", label: root.kindName(MaskTool.Kind.Person), icon: "person" },
-        { value: MaskTool.Kind.AroundPerson, name: "AroundPerson", label: root.kindName(MaskTool.Kind.AroundPerson), icon: "person-off" }
+        { value: MaskTool.Kind.AroundPerson, name: "AroundPerson", label: root.kindName(MaskTool.Kind.AroundPerson), icon: "person-off" },
+        { value: MaskTool.Kind.Everyone, name: "Everyone", label: root.kindName(MaskTool.Kind.Everyone), icon: "people" },
+        { value: MaskTool.Kind.AroundEveryone, name: "AroundEveryone", label: root.kindName(MaskTool.Kind.AroundEveryone), icon: "wallpaper" }
     ]
     readonly property var joinings: [
         { value: MaskTool.Joining.Add, name: "joinAdd", label: qsTr("Add"), icon: "squares-unite" },
@@ -86,6 +88,10 @@ ColumnLayout {
             return qsTr("Person")
         case MaskTool.Kind.AroundPerson:
             return qsTr("Everything but one person")
+        case MaskTool.Kind.Everyone:
+            return qsTr("All people")
+        case MaskTool.Kind.AroundEveryone:
+            return qsTr("Everything but the people")
         default:
             return qsTr("Brush")
         }
@@ -94,6 +100,7 @@ ColumnLayout {
     // Whether the name already says that it is everything around something.
     function isNamedAround(kind: int): bool {
         return kind === MaskTool.Kind.Background || kind === MaskTool.Kind.AroundSky || kind === MaskTool.Kind.AroundPerson
+                || kind === MaskTool.Kind.AroundEveryone
     }
 
     function maskName(index: int): string {

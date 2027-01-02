@@ -135,6 +135,10 @@ QString kindOf(MaskKind kind)
         return EditHistory::tr("Person");
     if (kind == MaskKind::AroundPerson)
         return EditHistory::tr("Everything but one person");
+    if (kind == MaskKind::Everyone)
+        return EditHistory::tr("All people");
+    if (kind == MaskKind::AroundEveryone)
+        return EditHistory::tr("Everything but the people");
     return kind == MaskKind::Circle ? EditHistory::tr("Circle") : EditHistory::tr("Brush");
 }
 

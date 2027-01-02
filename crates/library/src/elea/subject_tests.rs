@@ -34,9 +34,9 @@ fn dark_background(map: &str) -> Vec<Mask> {
     dark_around(vec![MaskSubject { map: map.to_owned(), kind: SubjectKind::Subject }])
 }
 
-/// All but the upper left quarter is dark with them.
-fn dark_around_both(server: &TestServer, asset: Uuid) -> Vec<Mask> {
-    dark_around([SubjectKind::Subject, SubjectKind::Sky].map(|kind| server.find_subject(asset, kind)).to_vec())
+/// All but the upper left quarter is dark with them, which are of `left` and the sky.
+fn dark_around_both(server: &TestServer, asset: Uuid, left: SubjectKind) -> Vec<Mask> {
+    dark_around([left, SubjectKind::Sky].map(|kind| server.find_subject(asset, kind)).to_vec())
 }
 
 fn edit_there(server: &TestServer, user: &User, asset_id: Uuid, masks: Vec<Mask>) {
@@ -77,7 +77,7 @@ fn masks_of_the_subject_and_the_sky_are_drawn_here_as_on_the_server_even_when_th
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
-    edit_there(&server, &anna, asset, dark_around_both(&server, asset));
+    edit_there(&server, &anna, asset, dark_around_both(&server, asset, SubjectKind::Subject));
     // First with an app that draws none, as before an update.
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, asset);
@@ -131,7 +131,7 @@ fn a_photo_is_never_shown_without_a_mask_whose_map_is_missing() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
-    edit_there(&server, &anna, asset, dark_around_both(&server, asset));
+    edit_there(&server, &anna, asset, dark_around_both(&server, asset, SubjectKind::Everyone));
     let directory = tempfile::tempdir().expect("temp dir");
     let secrets = MemorySecrets::default();
     let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);

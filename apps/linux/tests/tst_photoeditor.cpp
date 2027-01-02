@@ -1188,6 +1188,33 @@ private slots:
         QCOMPARE(titles().mid(0, 2), (QStringList{u"Everything but person 1 changed"_s, u"Everything but person 2 removed"_s}));
     }
 
+    // Only other apps make them.
+    void masksOfEveryoneAreNamedApartFromThoseOfOnePerson()
+    {
+        show(photo(300, 200));
+        openStates(R"([{"subject":{"map":"A","kind":"everyone"},"adjustments":{"exposure":1}},)"
+                   R"({"subject":{"map":"A","kind":"everyone"},"inverted":true,"adjustments":{"exposure":-1}},)"
+                   R"({"subject":{"map":"C","kind":"person"},"adjustments":{"exposure":1}}])",
+                   {u"All people 1 added, Everything but the people 1 added and 1 more"_s});
+        editor()->darkroom()->learnSubject(*foundSubject('a'));
+        editor()->darkroom()->learnSubject(*foundSubject('c'));
+        settleLayout();
+        click("state1");
+        QTRY_COMPARE(tool()->names().size(), 3);
+        choose("showHistory");
+        openMasks();
+        QCOMPARE(chips(), (QStringList{u"All people 1"_s, u"Everything but the people 1"_s, u"Person 1"_s}));
+        tool()->choose(1);
+        QVERIFY2(tool()->isInverted() && !part("invert")->property("on").toBool(), "its name says so");
+        tool()->remove();
+        tool()->choose(0);
+        tool()->invert();
+        QCOMPARE(chips(), (QStringList{u"Everything but the people 1"_s, u"Person 1"_s}));
+        choose("showHistory");
+        QCOMPARE(titles().mid(0, 2),
+                 (QStringList{u"Everything but the people 1 changed"_s, u"Everything but the people 1 removed"_s}));
+    }
+
     void masksAreOfTwoMapsAtMost()
     {
         show(photo(300, 200));

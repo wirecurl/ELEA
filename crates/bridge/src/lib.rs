@@ -1127,6 +1127,10 @@ mod ffi {
         Person,
         /// Everything but one of them.
         AroundPerson,
+        /// All persons in the photo together.
+        Everyone,
+        /// Everything but them.
+        AroundEveryone,
     }
 
     /// What the server finds in a photo for masks.

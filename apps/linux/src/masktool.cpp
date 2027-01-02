@@ -45,6 +45,10 @@ MaskTool::Kind toKind(MaskKind kind)
         return MaskTool::Kind::Person;
     case MaskKind::AroundPerson:
         return MaskTool::Kind::AroundPerson;
+    case MaskKind::Everyone:
+        return MaskTool::Kind::Everyone;
+    case MaskKind::AroundEveryone:
+        return MaskTool::Kind::AroundEveryone;
     default:
         return MaskTool::Kind::Brush;
     }
@@ -69,13 +73,17 @@ MaskKind toBridge(MaskTool::Kind kind)
         return MaskKind::Person;
     case MaskTool::Kind::AroundPerson:
         return MaskKind::AroundPerson;
+    case MaskTool::Kind::Everyone:
+        return MaskKind::Everyone;
+    case MaskTool::Kind::AroundEveryone:
+        return MaskKind::AroundEveryone;
     case MaskTool::Kind::Brush:
         break;
     }
     return MaskKind::Brush;
 }
 
-// What the server finds for a mask of this kind; nothing for one that is made by hand or of a person.
+// What the server finds for a mask of this kind; nothing for one that is made by hand or of persons.
 std::optional<SubjectKind> foundFor(MaskTool::Kind kind)
 {
     switch (kind) {
@@ -90,6 +98,8 @@ std::optional<SubjectKind> foundFor(MaskTool::Kind kind)
     case MaskTool::Kind::Brush:
     case MaskTool::Kind::Person:
     case MaskTool::Kind::AroundPerson:
+    case MaskTool::Kind::Everyone:
+    case MaskTool::Kind::AroundEveryone:
         break;
     }
     return std::nullopt;

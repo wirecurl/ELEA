@@ -116,8 +116,9 @@ class MaskTool : public QObject
     Q_PROPERTY(bool reshaping READ isReshaping WRITE setReshaping NOTIFY changed)
 
 public:
-    // Background is all around the subject, and AroundSky and AroundPerson everything but the sky and but one person.
-    enum class Kind { Gradient, Circle, Brush, Subject, Background, Sky, AroundSky, Person, AroundPerson };
+    // Background is all around the subject, and AroundSky, AroundPerson and AroundEveryone everything but the sky, but one
+    // person and but all of them. Masks of everyone come from other apps: none is made here.
+    enum class Kind { Gradient, Circle, Brush, Subject, Background, Sky, AroundSky, Person, AroundPerson, Everyone, AroundEveryone };
     Q_ENUM(Kind)
 
     enum class Joining { Add, Subtract, Within };
