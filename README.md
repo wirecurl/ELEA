@@ -361,7 +361,7 @@ mirror:
 
 EoMT also finds the persons, so a server with the models for the sky needs nothing else for them. **It tells persons
 apart and recognises nobody:** it says where in a photo somebody is, compares no faces and is independent of
-[Faces](#faces). So far only the web app offers it; the others show such photos as the server draws them.
+[Faces](#faces). The web app and the Android app offer it; the others show such photos as the server draws them.
 
 Nothing runs in the background: the server looks at a photo when somebody asks for one of these while editing, which
 takes some seconds, and keeps the answer. `elea-ml` needs 1.5 GB of free memory for a subject and 600 MB for the sky or

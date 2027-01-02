@@ -952,9 +952,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   as the other. A mask is of one subject at most, as its two workings lie between nothing and all of one, and the masks
   of a photo together are of two. Several masks may share a map. All apps offer it but the one for iOS, which leaves such
   an edit, or one of two maps, to the server.
-- **One person of several** is a subject as well, with `kind: "person"`. Two persons of a photo are two maps, so a mask is
-  of one of them, and what tells them apart is the map. Nothing says who it is. Apps that do not know it leave such an
-  edit to the server.
+- **One person of several** is a subject as well, with `kind: "person"`. Two persons of a photo are two maps, so a mask
+  is of one of them, and what tells them apart is the map. Nothing says who it is. The web app and the Android app offer
+  it, the others leave such an edit to the server.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.
@@ -1956,15 +1956,21 @@ of the curve or, where nothing has to scroll, the curve itself; a tap sets a poi
 - **The subject and the background** come from the plus of the masks as [in the web app](#masks), with the same rules for
   what is looked for. A row above the masks shows that, with a button that gives it up. The search outlasts a turn of the
   screen and ends with the editor. Android cuts off an app that nobody sees: if the connection breaks meanwhile, the app
-  asks once more when the user comes back, and the server takes up where it is. The map comes before the mask is added
-  and stays on the phone as long as an edit, a waiting change or a version names it, so such a photo is drawn offline as
-  well. Without the map the phone never draws the photo without the mask: the grid and the viewer keep the server's
-  picture, and the editor shows the photo without light and colour and says why. A mask that changes nothing yet takes
-  nothing from the photo: there the editor says that its area cannot be shown.
+  asks once more when the user comes back, and the server does not begin anew what it is at. The map comes before the
+  mask is added and stays on the phone as long as an edit, a waiting change or a version names it, so such a photo is
+  drawn offline as well. Without the map the phone never draws the photo without the mask: the grid and the viewer keep
+  the server's picture, and the editor shows the photo without light and colour and says why. A mask that changes
+  nothing yet takes nothing from the photo: there the editor says that its area cannot be shown.
 - **The sky and everything but that** are two further entries of that plus, with the rules of [the web app](#masks) for
   when they are there, what they are not possible with and what is told of them. An edit with two maps waits for both,
   is drawn with both and keeps both on the phone. The shader has the edges of the two subjects below each other in one
   texture, and works out the second one only where a photo has it.
+- **One person and everything but one** are two more, with the letters, the cut-outs and the rules of [the web
+  app](#masks). The choice takes the place of the controls, for which there is no room beside it. While it is open a tap
+  on the photo is for it alone and a swipe turns nothing. The phone has the maps of all persons before it lets one be
+  chosen, so the mask shows at once. Back, undo and leaving the masks end the choice and nothing else, and turning the
+  phone keeps it. A screen reader chooses from the cut-outs, whose names say the letter and whether somebody is on the
+  left, in the middle or on the right.
 - **[Retouching](#retouching)** takes all that one finger does on the photo. It takes hold of what is closest within
   20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
   top of the photo beside it, with no other mark than a line around the brush, the spot or the source it drags. A screen
