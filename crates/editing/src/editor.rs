@@ -417,6 +417,17 @@ impl Editor {
         self.change(from.dragged(self.size, grip, x, y), Some(Subject::Crop));
     }
 
+    /// Has the crop show the photo `factor` times as large around a point of it, as two fingers do bit by bit.
+    pub fn zoom(&mut self, factor: f64, x: f64, y: f64) {
+        self.change(self.draft().zoomed(self.size, factor, x, y), Some(Subject::Crop));
+    }
+
+    /// The ratio the crop has just now, whether it is kept to it or not.
+    #[must_use]
+    pub fn near_ratio(&self) -> Option<Ratio> {
+        self.draft().near_ratio(self.size)
+    }
+
     /// The end of a drag or of a key press.
     pub fn settle(&mut self) {
         self.held = None;
@@ -1247,6 +1258,22 @@ mod tests {
         assert_eq!((editor.state().pixel_width, editor.state().straighten.abs() < 1e-9), (3400, true));
         editor.undo();
         assert!(editor.state().plain);
+    }
+
+    #[test]
+    fn two_fingers_zoom_and_move_the_photo_in_one_step() {
+        let mut editor = Editor::new(SIZE, None, false);
+        for _ in 0..3 {
+            editor.zoom(1.25, 2000.0, 1500.0);
+            editor.drag(Grip { x: 0, y: 0 }, 10.0, 0.0);
+        }
+        editor.settle();
+        let crop = editor.state().crop;
+        assert!((crop.width - 4000.0 / 1.25_f64.powi(3)).abs() < 1e-6, "{crop:?}");
+        assert!(crop.left + crop.width / 2.0 > 2010.0, "{crop:?}");
+        assert_eq!(editor.near_ratio(), Some(Ratio::FourToThree));
+        editor.undo();
+        assert!(editor.state().plain && !editor.state().can_undo);
     }
 
     #[test]

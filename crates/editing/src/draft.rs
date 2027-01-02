@@ -7,6 +7,8 @@ use elea_protocol::{CropArea, MAX_STRAIGHTEN, MAX_TILT, MIN_CROP, Perspective, P
 const STEPS: f64 = 10.0;
 /// Far below a pixel: a crop lying on an edge may still slide along it.
 const HAIR: f64 = 1e-6;
+/// By what part a crop may miss a ratio and still be told to have it.
+const NEAR_RATIO: f64 = 0.01;
 /// How often the span is halved in which the largest crop is looked for, until that is far below a pixel.
 const HALVINGS: usize = 40;
 
@@ -20,6 +22,19 @@ pub enum Ratio {
     FourToThree,
     ThreeToTwo,
     SixteenToNine,
+}
+
+impl Ratio {
+    /// The longer side over the shorter one, for those that are the same for every photo.
+    fn long(self) -> Option<f64> {
+        match self {
+            Self::Free | Self::Original => None,
+            Self::Square => Some(1.0),
+            Self::FourToThree => Some(4.0 / 3.0),
+            Self::ThreeToTwo => Some(3.0 / 2.0),
+            Self::SixteenToNine => Some(16.0 / 9.0),
+        }
+    }
 }
 
 /// The two numbers of a perspective.
@@ -107,9 +122,14 @@ impl Draft {
         let frame = self.frame(size);
         let area = to_pixels(self.area, frame);
         let shaped = self.aspect(frame).map_or(area, |aspect| reshape(area, aspect, frame));
+        self.fitted(shaped, size)
+    }
+
+    /// The crop as large as it fits into what there is of the photo, and as close to where it is as it then can be.
+    fn fitted(&self, rect: Rect, size: Size) -> Rect {
         match self.limits(size) {
-            Limits::Straightened(..) => fit(shaped, frame, self.straighten),
-            Limits::Edges(edges) => fit_within(shaped, &edges),
+            Limits::Straightened(frame, straighten) => fit(rect, frame, straighten),
+            Limits::Edges(edges) => fit_within(rect, &edges),
         }
     }
 
@@ -254,6 +274,33 @@ impl Draft {
         Self { area: to_fractions(crop, frame), ..self }
     }
 
+    /// Has the crop show the photo `factor` times as large around the point `x`, `y` of it, as far as there is enough of
+    /// it.
+    pub fn zoomed(self, size: Size, factor: f64, x: f64, y: f64) -> Self {
+        if !(factor > 0.0 && factor.is_finite()) {
+            return self;
+        }
+        let frame = self.frame(size);
+        let start = self.crop(size);
+        let most = (start.width / smallest(frame.width)).min(start.height / smallest(frame.height));
+        let scale = 1.0 / factor.min(most.max(1.0));
+        let target = Rect {
+            left: x - (x - start.left) * scale,
+            top: y - (y - start.top) * scale,
+            width: start.width * scale,
+            height: start.height * scale,
+        };
+        Self { area: to_fractions(self.fitted(target, size), frame), ..self }
+    }
+
+    /// The ratio the crop has just now, whether it is kept to it or not.
+    pub fn near_ratio(&self, size: Size) -> Option<Ratio> {
+        let Rect { width, height, .. } = self.crop(size);
+        let shape = width.max(height) / width.min(height);
+        let fixed = [Ratio::Square, Ratio::FourToThree, Ratio::ThreeToTwo, Ratio::SixteenToNine];
+        fixed.into_iter().find(|ratio| ratio.long().is_some_and(|long| (shape / long - 1.0).abs() < NEAR_RATIO))
+    }
+
     /// Whether the photo is large enough for the draft: a small one straightened far, or cut to 16:9, is not.
     fn is_possible(&self, size: Size) -> bool {
         too_small(self.crop(size), self.frame(size)).iter().all(|missing| *missing <= HAIR)
@@ -264,10 +311,7 @@ impl Draft {
         let long = match self.ratio {
             Ratio::Free => return None,
             Ratio::Original => frame.width.max(frame.height) / frame.width.min(frame.height),
-            Ratio::Square => 1.0,
-            Ratio::FourToThree => 4.0 / 3.0,
-            Ratio::ThreeToTwo => 3.0 / 2.0,
-            Ratio::SixteenToNine => 16.0 / 9.0,
+            ratio => ratio.long()?,
         };
         Some(if self.upright { 1.0 / long } else { long })
     }
@@ -676,6 +720,65 @@ mod tests {
             assert_eq!(draft().tilted(LANDSCAPE, Tilt::Vertical, amount).edit(LANDSCAPE), PhotoEdit::none());
         }
         assert_eq!(draft().tilted(LANDSCAPE, Tilt::Horizontal, 500.0).tilt().horizontal, 100.0);
+    }
+
+    /// A crop in parts of the photo, as `PhotoDraftTest.kt` has them: what zooms and tells a ratio is held to its cases.
+    fn cut(size: Size, left: f64, top: f64, width: f64, height: f64) -> Draft {
+        Draft { area: CropArea { left, top, width, height }, ..Draft::of(&PhotoEdit::none(), size) }
+    }
+
+    #[test]
+    fn zooming_keeps_the_point_under_the_fingers() {
+        assert_crop(draft().zoomed(LANDSCAPE, 2.0, 1000.0, 3000.0), LANDSCAPE, [500.0, 1500.0, 2000.0, 1500.0]);
+    }
+
+    #[test]
+    fn zooming_out_ends_at_the_edges_and_zooming_in_at_64_pixels() {
+        let quarter = cut(LANDSCAPE, 0.0, 0.0, 0.5, 0.5);
+        assert_crop(quarter.zoomed(LANDSCAPE, 0.1, 500.0, 500.0), LANDSCAPE, [0.0, 0.0, 4000.0, 3000.0]);
+        let closest = quarter.zoomed(LANDSCAPE, 1000.0, 500.0, 500.0);
+        let height = |draft: Draft| draft.crop(LANDSCAPE).height;
+        assert!((height(closest) - 64.0).abs() < 1e-6, "{}", height(closest));
+        assert!(is_valid(closest, LANDSCAPE));
+        assert!((height(closest.zoomed(LANDSCAPE, 2.0, 500.0, 500.0)) - height(closest)).abs() < 1e-6);
+        for factor in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(quarter.zoomed(LANDSCAPE, factor, 500.0, 500.0), quarter);
+        }
+    }
+
+    #[test]
+    fn a_zoomed_crop_stays_inside_the_photo_wherever_it_goes() {
+        let straightened = cut(LANDSCAPE, 0.25, 0.25, 0.5, 0.5).straightened(LANDSCAPE, 12.0);
+        let kept = straightened.with_ratio(LANDSCAPE, Ratio::ThreeToTwo).expect("large enough");
+        for start in [straightened, kept, draft().turned(1).straightened(LANDSCAPE, -40.0)] {
+            for (x, y) in [(900.0, -700.0), (-5000.0, 5000.0), (40.0, 3000.0), (0.0, 0.0)] {
+                for factor in [0.3, 1.0, 3.0] {
+                    let zoomed = start.zoomed(LANDSCAPE, factor, x, y);
+                    assert!(is_valid(zoomed, LANDSCAPE), "{start:?} {factor} at {x}, {y}");
+                }
+            }
+        }
+        let Rect { width, height, .. } = kept.zoomed(LANDSCAPE, 1.7, 1200.0, 900.0).crop(LANDSCAPE);
+        assert!((width / height - 1.5).abs() < 1e-6, "it keeps its ratio");
+    }
+
+    #[test]
+    fn a_photo_in_perspective_is_zoomed_as_far_as_there_is_something_of_it() {
+        let tilted = draft().tilted(LANDSCAPE, Tilt::Vertical, 60.0);
+        let near = tilted.zoomed(LANDSCAPE, 3.0, 500.0, 400.0);
+        assert!(is_valid(near, LANDSCAPE));
+        assert!((tilted.crop(LANDSCAPE).width / 3.0 - near.crop(LANDSCAPE).width).abs() < 1e-6);
+        let back = near.zoomed(LANDSCAPE, 0.1, 500.0, 400.0).edit(LANDSCAPE).crop.width;
+        assert!((tilted.edit(LANDSCAPE).crop.width - back).abs() < 1e-6, "{back}");
+    }
+
+    #[test]
+    fn a_crop_tells_the_ratio_it_comes_by() {
+        let portrait = Size { width: 3000.0, height: 4000.0 };
+        assert_eq!(draft().near_ratio(LANDSCAPE), Some(Ratio::FourToThree));
+        assert_eq!(cut(LANDSCAPE, 0.0, 0.0, 0.75, 1.0).near_ratio(LANDSCAPE), Some(Ratio::Square));
+        assert_eq!(cut(portrait, 0.0, 0.0, 0.5, 0.5625).near_ratio(portrait), Some(Ratio::ThreeToTwo));
+        assert_eq!(cut(LANDSCAPE, 0.0, 0.0, 0.8, 1.0).near_ratio(LANDSCAPE), None);
     }
 
     #[test]
