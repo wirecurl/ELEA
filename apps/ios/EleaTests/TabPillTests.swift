@@ -15,4 +15,10 @@ struct TabPillTests {
         let (narrow, wide) = (width(of: open, in: 290), width(of: open, in: 700))
         #expect(narrow <= 290 && wide > 290, "\(narrow) \(wide)")
     }
+
+    @Test func `beside something the tabs stand below each other, all as wide as an icon`() {
+        let rail = TabPill(places: EditPart.allCases, selected: .colour, isRail: true) { _ in }
+        let size = UIHostingController(rootView: rail).sizeThatFits(in: CGSize(width: 400, height: 400))
+        #expect(size.width <= FullScreenSide.rail && size.height > 4 * size.width && size.height < 300, "\(size)")
+    }
 }

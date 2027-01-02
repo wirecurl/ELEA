@@ -14,6 +14,8 @@ private nonisolated let space = "pill"
 struct TabPill<Place: TabPlace>: View {
     let places: [Place]
     let selected: Place
+    /// Below each other, for a place beside something.
+    var isRail = false
     let onSelect: (Place) -> Void
 
     @State private var frames: [Place: CGRect] = [:]
@@ -31,10 +33,16 @@ struct TabPill<Place: TabPlace>: View {
     }
 
     private var pill: some View {
-        // Many tabs on a narrow phone leave no room for a name.
-        ViewThatFits(in: .horizontal) {
-            tabs(areNamed: true)
-            tabs(areNamed: false)
+        Group {
+            if isRail {
+                tabs(areNamed: false)
+            } else {
+                // Many tabs on a narrow phone leave no room for a name.
+                ViewThatFits(in: .horizontal) {
+                    tabs(areNamed: true)
+                    tabs(areNamed: false)
+                }
+            }
         }
         .padding(6)
         .coordinateSpace(.named(space))
@@ -47,7 +55,8 @@ struct TabPill<Place: TabPlace>: View {
     }
 
     private func tabs(areNamed: Bool) -> some View {
-        HStack(spacing: 2) {
+        let line = isRail ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+        return line {
             ForEach(places, id: \.self) { place in
                 TabButton(
                     place: place,
@@ -66,16 +75,18 @@ struct TabPill<Place: TabPlace>: View {
 
     private var slide: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .named(space))
-            .updating($hovered) { value, hovered, _ in hovered = place(at: value.location.x) ?? hovered }
+            .updating($hovered) { value, hovered, _ in hovered = place(at: value.location) ?? hovered }
             .onEnded { value in
-                guard let place = place(at: value.location.x) else { return }
+                guard let place = place(at: value.location) else { return }
                 if place != selected { chosenBySliding += 1 }
                 onSelect(place)
             }
     }
 
-    private func place(at x: CGFloat) -> Place? {
-        frames.first { $0.value.minX <= x && x < $0.value.maxX }?.key
+    private func place(at point: CGPoint) -> Place? {
+        frames.first { _, frame in
+            isRail ? frame.minY <= point.y && point.y < frame.maxY : frame.minX <= point.x && point.x < frame.maxX
+        }?.key
     }
 }
 
@@ -97,7 +108,7 @@ private struct TabButton<Place: TabPlace>: View {
                 }
             }
             .foregroundStyle(isActive ? Palette.inverseText : Palette.secondaryText)
-            .padding(.horizontal, isActive ? 16 : 12)
+            .padding(.horizontal, isActive && isNamed ? 16 : 12)
             .frame(minWidth: 46, minHeight: 46)
             .background(isActive ? Palette.text : .clear, in: .capsule)
             .contentShape(.capsule)

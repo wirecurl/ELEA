@@ -9,6 +9,8 @@ struct EditTouches: StageTouches {
     /// Nil while the controls have no number.
     let grip: DialGrip?
     let zoom: StageZoom
+    /// Hears when a finger begins to turn something, and when it is done whether that changed it.
+    let onTurn: (Turning) -> Void
     /// How a double tap gets there.
     let motion: Animation?
 
@@ -17,9 +19,9 @@ struct EditTouches: StageTouches {
 
     func stroke(at point: CGPoint) -> Stroke? {
         if tools.tool == .ranges {
-            return place(at: point).flatMap { tools.stroke(at: $0, onTick: Self.feel) }
+            return place(at: point).flatMap { tools.stroke(at: $0, onTick: Self.feel) }.flatMap(told)
         }
-        return grip.map { DialStroke($0, across: zoom.size.width, onTick: Self.feel) }
+        return grip.map { DialStroke($0, across: zoom.size.width, onTick: Self.feel) }.flatMap(told)
     }
 
     func hold(_ isHeld: Bool) { desk.preview.isPlain = isHeld && desk.state.hasColour }
@@ -36,6 +38,11 @@ struct EditTouches: StageTouches {
 
     func pinch(_ pinch: Pinch) { zoom.follow(pinch) }
 
+    private func told(_ stroke: Stroke) -> Stroke? {
+        guard let grip = tools.grip ?? grip else { return stroke }
+        return ToldStroke(stroke, value: grip.value, onTurn: onTurn)
+    }
+
     /// In what the edit leaves of the photo.
     private func place(at point: CGPoint) -> CGPoint? { desk.preview.part(at: point, on: zoom.size, shown: zoom.place) }
 
@@ -44,5 +51,40 @@ struct EditTouches: StageTouches {
         case .mark: marks.selectionChanged()
         case .stop: stops.impactOccurred()
         }
+    }
+}
+
+enum Turning: Equatable {
+    case begun
+    case done(isChanged: Bool)
+}
+
+/// Tells of what another stroke does.
+final class ToldStroke: Stroke {
+    let stroke: Stroke
+    private let value: () -> Double
+    private let onTurn: (Turning) -> Void
+    private let before: Double
+
+    init(_ stroke: Stroke, value: @escaping () -> Double, onTurn: @escaping (Turning) -> Void) {
+        (self.stroke, self.value, self.onTurn) = (stroke, value, onTurn)
+        before = value()
+    }
+
+    func begin(at point: CGPoint) {
+        stroke.begin(at: point)
+        onTurn(.begun)
+    }
+
+    func move(to point: CGPoint, isSure: Bool) { stroke.move(to: point, isSure: isSure) }
+
+    func end() {
+        stroke.end()
+        onTurn(.done(isChanged: value() != before))
+    }
+
+    func cancel() {
+        stroke.cancel()
+        onTurn(.done(isChanged: false))
     }
 }

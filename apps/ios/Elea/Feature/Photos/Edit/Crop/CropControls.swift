@@ -29,7 +29,7 @@ struct CropControls: View {
 
     @ViewBuilder private var tilts: some View {
         if desk.draws(.vertical) {
-            ForEach([Amount.vertical, .horizontal], id: \.self) { AmountSlider(grip: desk.grip(of: $0), isList: true) }
+            ForEach([Amount.vertical, .horizontal], id: \.self) { AmountSlider(grip: desk.grip(of: $0), line: .list) }
                 .padding(.horizontal, Metrics.titleMargin)
         }
     }

@@ -5,7 +5,7 @@ import SwiftUI
 struct ToneCurve: View {
     let desk: EditDesk
     @Bindable var table: CurveTable
-    let isList: Bool
+    let place: ControlPlace
 
     private static let channels = [
         SectionChoice(value: Channel.all, name: .editCurveMaster),
@@ -17,7 +17,10 @@ struct ToneCurve: View {
     var body: some View {
         VStack(spacing: 4) {
             SectionBar(desk: desk, section: .curves, choices: Self.channels, chosen: $table.channel)
-            CurveArea(table: table, isInList: isList).padding(.horizontal, Metrics.titleMargin)
+            CurveArea(table: table, isInList: place.isBeside)
+                // All of it shows beside the photo on a phone.
+                .frame(height: place == .narrow ? 160 : 180)
+                .padding(.horizontal, Metrics.titleMargin)
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(table.curve.points[table.current].told).type(.labelLarge).monospacedDigit()
@@ -37,8 +40,6 @@ struct ToneCurve: View {
 private struct CurveArea: View {
     let table: CurveTable
     let isInList: Bool
-
-    private static let height: CGFloat = 180
 
     var body: some View {
         GeometryReader { area in
@@ -62,7 +63,6 @@ private struct CurveArea: View {
             .onChange(of: area.size, initial: true) { table.size = area.size }
         }
         .onChange(of: isInList, initial: true) { table.isInList = isInList }
-        .frame(height: Self.height)
         .background(Palette.card, in: .rect(cornerRadius: 12))
         .sensoryFeedback(Marks.Tick.mark.feedback, trigger: table.ticks)
     }

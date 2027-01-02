@@ -113,10 +113,17 @@ struct PhotoToolsTests {
 
     @Test func `over the photo the tool that is on comes before the chosen number`() {
         desk.preview.stage = PixelSize(width: 0, height: 0)
-        let touches = EditTouches(desk: desk, tools: tools, grip: desk.grip(of: .contrast), zoom: StageZoom(desk), motion: nil)
-        #expect(touches.stroke(at: .zero) is DialStroke)
+        let touches = EditTouches(
+            desk: desk,
+            tools: tools,
+            grip: desk.grip(of: .contrast),
+            zoom: StageZoom(desk),
+            onTurn: { _ in },
+            motion: nil
+        )
+        #expect((touches.stroke(at: .zero) as? ToldStroke)?.stroke is DialStroke)
         tools.turn(.white, isOn: true)
-        #expect(touches.stroke(at: .zero) is DialStroke, "a swipe is no tap")
+        #expect((touches.stroke(at: .zero) as? ToldStroke)?.stroke is DialStroke, "a swipe is no tap")
         tools.turn(.ranges, isOn: true)
         #expect(touches.stroke(at: .zero) == nil, "beside the photo there is nothing to change")
         #expect(!touches.tap(at: .zero), "nor to tap")

@@ -12,10 +12,10 @@ const catalog = join(here, '../Elea/Resources/Icons.xcassets')
 const ICONS = [
   'aperture', 'archive', 'arrow-up-down', 'ban', 'battery-charging', 'bookmark-plus', 'calendar',
   'calendar-arrow-down', 'calendar-arrow-up', 'camera', 'carets-to-axis-dashed-vertical', 'check', 'chevron-down',
-  'chevron-right', 'chevrons-up-down', 'circle-check', 'circle-dot-dashed', 'circle-x', 'clock', 'clock-plus',
+  'chevron-left', 'chevron-right', 'chevrons-up-down', 'circle-check', 'circle-dot-dashed', 'circle-x', 'clock', 'clock-plus',
   'cloud-off', 'cloud-upload', 'columns-2', 'crop', 'ellipsis-vertical', 'eye', 'eye-off', 'file',
   'gallery-vertical-end', 'heart', 'hourglass', 'image-minus', 'images', 'info', 'layers', 'layers-2',
-  'list-filter-plus', 'log-out', 'map-pin', 'merge', 'minus', 'move-vertical', 'palette', 'pause', 'pencil',
+  'list-filter-plus', 'log-out', 'map-pin', 'maximize', 'merge', 'minimize', 'minus', 'move-vertical', 'palette', 'pause', 'pencil',
   'pipette', 'play', 'plus', 'redo-2', 'rotate-3d', 'rotate-ccw', 'rotate-ccw-clock', 'rotate-ccw-square',
   'rotate-cw-square', 'scan', 'scan-face', 'search', 'search-slash', 'search-x', 'server', 'sliders-horizontal',
   'smartphone', 'sparkles', 'square-dashed', 'square-library', 'square-plus', 'star', 'sun', 'sun-moon',

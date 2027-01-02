@@ -57,6 +57,9 @@ final class PhotoTools {
         }
     }
 
+    /// What a finger changes of the colour it is on.
+    var grip: DialGrip? { aimed?.first.map { desk.grip(of: .range(range: $0, part: part)) } }
+
     /// Makes grey what is at a place, 0 to 1 across and down the photo.
     func tap(at place: CGPoint) {
         switch tool {

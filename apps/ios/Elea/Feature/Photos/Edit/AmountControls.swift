@@ -18,14 +18,16 @@ struct AmountControls: View {
     let desk: EditDesk
     let part: EditPart
     let tables: SectionTables
-    let isList: Bool
+    let place: ControlPlace
     @Binding var chosen: EditChoice?
 
     private var shown: EditChoice? { chosen ?? part.first }
     private var amounts: [Amount] { desk.amounts(of: part) }
 
     var body: some View {
-        if isList {
+        switch place {
+        case .narrow: narrow
+        case .beside:
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(amounts, id: \.self, content: slider)
@@ -41,7 +43,7 @@ struct AmountControls: View {
                 }
                 .padding(.vertical, 8)
             }
-        } else {
+        case .below, .low:
             VStack(spacing: 4) {
                 switch shown {
                 case .amount(let amount): slider(amount)
@@ -54,19 +56,60 @@ struct AmountControls: View {
                     shown: shown
                 ) { chosen = $0 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, place == .low ? 0 : 8)
+        }
+    }
+
+    /// What there is to set with its values, of which only the chosen one has its slider, or the section that is open.
+    private var narrow: some View {
+        ScrollView {
+            if case .section(let section) = shown {
+                HStack(spacing: 0) {
+                    IconAction(icon: .lucideChevronLeft, name: .editListBack) { chosen = part.first }
+                    Text(section.name).type(.labelLarge).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                }
+                controls(of: section)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(amounts, id: \.self) { amount in
+                        if .amount(amount) == shown {
+                            slider(amount).background(Palette.card, in: .rect(cornerRadius: 16)).padding(.horizontal, 4)
+                        } else {
+                            let dial = desk.grip(of: amount).dial
+                            ListedChoice(name: dial.name, value: dial) { chosen = .amount(amount) }
+                        }
+                    }
+                    ForEach(part.sections, id: \.self) { section in
+                        ListedChoice(name: section.name, value: nil) { chosen = .section(section) }
+                    }
+                }
+            }
+        }
+        .contentMargins(.vertical, 4, for: .scrollContent)
+        // A section begins at its top, however far down the list it was chosen.
+        .id(section)
+    }
+
+    private var section: EditSection? { if case .section(let section) = shown { section } else { nil } }
+
+    private var line: AmountSlider.Line {
+        switch place {
+        case .below, .narrow: .stack
+        case .low: .single
+        case .beside: .list
         }
     }
 
     private func slider(_ amount: Amount) -> some View {
         VStack(spacing: 4) {
             let grip = desk.grip(of: amount)
-            AmountSlider(grip: grip, isList: isList, isChosen: .amount(amount) == shown, tool: tool(for: amount)) {
+            AmountSlider(grip: grip, line: line, isChosen: .amount(amount) == shown, tool: tool(for: amount)) {
                 chosen = .amount(amount)
             }
             if tables.shaped.contains(amount) {
                 ForEach(amount.shape, id: \.self) {
-                    AmountSlider(grip: desk.grip(of: $0), isList: true) { chosen = .amount(amount) }
+                    AmountSlider(grip: desk.grip(of: $0), line: .list) { chosen = .amount(amount) }
                 }
                 // Without any of it there is no shape to see.
                 .disabled(grip.dial.isNeutral)
@@ -97,18 +140,52 @@ struct AmountControls: View {
     private func controls(of section: EditSection) -> some View {
         @Bindable var tables = tables
         switch section {
-        case .curves: ToneCurve(desk: desk, table: tables.curve, isList: isList)
+        case .curves: ToneCurve(desk: desk, table: tables.curve, place: place)
         case .ranges: RangeControls(desk: desk, tools: tables.tools)
         case .grading: GradingControls(desk: desk, tone: $tables.tone)
         }
     }
 }
 
-/// A slider below its name and number, or in a list between them if there is room. There the one is marked that a swipe
-/// over the photo turns.
+/// What is not chosen in a list, with its value, or without one what leads on.
+private struct ListedChoice: View {
+    let name: LocalizedStringResource
+    let value: Dial?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(name).type(.labelLarge).foregroundStyle(Palette.text).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if let value {
+                    Text(verbatim: value.told)
+                        .type(.labelLarge)
+                        .monospacedDigit()
+                        .foregroundStyle(value.isNeutral ? Palette.secondaryText : Palette.accent)
+                } else {
+                    Lucide(.lucideChevronRight, size: 20).foregroundStyle(Palette.secondaryText)
+                }
+            }
+            .padding(.horizontal, Metrics.titleMargin)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A slider below its name and number, or between them if there is room. In a list the one is marked that a swipe over the
+/// photo turns.
 struct AmountSlider: View {
+    enum Line {
+        case stack, list
+        /// With as little height as possible.
+        case single
+    }
+
     let grip: DialGrip
-    let isList: Bool
+    let line: Line
     var isChosen = false
     /// What sets it in another way, or more of it.
     var tool: IconAction?
@@ -120,7 +197,17 @@ struct AmountSlider: View {
     private static let least: CGFloat = 130
 
     var body: some View {
-        if isList, tool == nil {
+        if line == .single {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    name.lineLimit(1)
+                    slider.frame(minWidth: Self.least, idealWidth: Self.least)
+                    tool.padding(.vertical, -1)
+                    number
+                }
+                stack
+            }
+        } else if line == .list, tool == nil {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     name.lineLimit(1).frame(width: nameWidth, alignment: .leading)
@@ -137,8 +224,7 @@ struct AmountSlider: View {
     private var stack: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                name
-                Spacer(minLength: 0)
+                name.frame(maxWidth: .infinity, alignment: .leading)
                 // As high as the number, so that the slider stays where it is.
                 tool.padding(.vertical, -1)
                 number
@@ -152,7 +238,7 @@ struct AmountSlider: View {
         Text(grip.dial.name).type(.labelLarge).foregroundStyle(colour).accessibilityHidden(true)
     }
 
-    private var colour: Color { !isEnabled ? Palette.secondaryText : isList && isChosen ? Palette.accent : Palette.text }
+    private var colour: Color { !isEnabled ? Palette.secondaryText : line == .list && isChosen ? Palette.accent : Palette.text }
 
     private var slider: some View {
         DialSlider(grip: grip, onTouch: onChoose).frame(minHeight: 44)

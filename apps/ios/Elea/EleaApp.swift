@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct EleaApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var session: Session
     @State private var backup: Backup
     @State private var preferences = Preferences()

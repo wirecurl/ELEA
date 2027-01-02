@@ -1,7 +1,8 @@
 import EleaEngine
 import SwiftUI
 
-/// The photo in its edit, and the controls of one part of it: below it, or beside it where the page is wide or low.
+/// The photo in its edit, and the controls of one part of it: below it, or beside it where the page is wide or low. In full
+/// screen they leave the photo as much room as they can, and a phone turns as that lies.
 struct EditPage: View {
     let desk: EditDesk
     let onClose: () -> Void
@@ -12,16 +13,24 @@ struct EditPage: View {
     @State private var chosen: [EditPart: EditChoice] = [:]
     @State private var sections: SectionTables
     @State private var zoom: StageZoom
+    @State private var isFull = false
+    /// How the screen is turned for that, which waits while the photo is cropped.
+    @State private var isAcross = false
+    @State private var isTurning = false
+    /// Whether somebody knows by now that a finger on the photo changes what is chosen.
+    @AppStorage("photoSwiped") private var hasSwiped = false
+    @ScaledMetric(relativeTo: .subheadline) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let low: CGFloat = 480
-    private static let panel: CGFloat = 360
+    private static let panel: CGFloat = 392
 
     init(desk: EditDesk, onClose: @escaping () -> Void) {
         (self.desk, self.onClose) = (desk, onClose)
         _table = State(initialValue: CropTable(desk))
         _sections = State(initialValue: SectionTables(desk))
         _zoom = State(initialValue: StageZoom(desk))
+        _isAcross = State(initialValue: desk.crop.crop.width > desk.crop.crop.height)
     }
 
     var body: some View {
@@ -29,23 +38,35 @@ struct EditPage: View {
             let size = page.size
             if size.width > size.height * 1.2 || size.height < Self.low {
                 HStack(spacing: 0) {
-                    stage
+                    if isFull { parts(isRail: true).frame(width: FullScreenSide.rail).modifier(fading) }
+                    stage.ignoresSafeArea(.container, edges: isFull ? .vertical : [])
                     VStack(spacing: 0) {
-                        bar
-                        controls(isBeside: true).frame(maxHeight: .infinity)
-                        parts.padding(.bottom, 4)
+                        bar(isNarrow: isFull)
+                        controls(isFull ? .narrow : .beside)
+                            .frame(maxHeight: .infinity)
+                            // The column grows no further with the text, which would break within words.
+                            .dynamicTypeSize(...(isFull ? .xxxLarge : .accessibility5))
+                        if !isFull { parts(isRail: false).padding(.bottom, 4) }
                     }
-                    .frame(width: min(Self.panel, size.width / 2))
+                    .modifier(GlidingWidth(side(of: page)))
+                    .animation(motion, value: isWide)
+                    .modifier(fading)
                 }
             } else {
                 VStack(spacing: 0) {
-                    bar
+                    bar(isNarrow: false).modifier(fading)
                     stage
-                    controls(isBeside: false)
-                    parts.padding(.bottom, page.safeAreaInsets.floatingOffset)
+                    Group {
+                        controls(isFull ? .low : .below)
+                        parts(isRail: false).padding(.bottom, page.safeAreaInsets.floatingOffset)
+                    }
+                    .modifier(fading)
                 }
             }
         }
+        .statusBarHidden(isFull)
+        .persistentSystemOverlays(isFull ? .hidden : .automatic)
+        .screenTurned(across: isFull ? isAcross : nil) { isFull = false }
         .background(Palette.page)
         .allowsHitTesting(!desk.isSaving)
         .sheet(isPresented: $isKeeping) { PresetSheet(desk: desk) }
@@ -64,23 +85,57 @@ struct EditPage: View {
         }
         .task(id: desk.session.presetChanges) { await desk.looks.read() }
         .onChange(of: zoom.scale) { desk.preview.enlargement = zoom.scale }
-        .onChange(of: part) { sections.tools.stop() }
+        .onChange(of: part) {
+            sections.tools.stop()
+            followPhoto()
+        }
+        .onChange(of: lies, followPhoto)
         .onChange(of: chosen) { sections.tools.stop() }
-        .accessibilityAction(.escape, close)
+        .accessibilityAction(.escape) { if isFull { isFull = false } else { close() } }
     }
 
-    private var bar: some View {
-        EditBar(desk: desk, onClose: close) {
+    private func bar(isNarrow: Bool) -> some View {
+        EditBar(desk: desk, isNarrow: isNarrow, isFull: $isFull, onClose: close) {
             Task { if await desk.save() { onClose() } }
         }
     }
 
-    @ViewBuilder
-    private func controls(isBeside: Bool) -> some View {
+    /// Whether the photo is wider than high.
+    private var lies: Bool { desk.crop.crop.width > desk.crop.crop.height }
+
+    private func followPhoto() {
+        if part != .crop || !isFull { isAcross = lies }
+    }
+
+    /// Whether the controls are more than a list of numbers.
+    private var isWide: Bool {
         switch part {
-        case .looks: LookControls(desk: desk, isGrid: isBeside) { isKeeping = true }
-        case .crop: CropControls(desk: desk, table: table, isList: isBeside)
-        case .light, .colour, .detail: AmountControls(desk: desk, part: part, tables: sections, isList: isBeside, chosen: $chosen[part])
+        case .looks, .crop: true
+        case .light, .colour, .detail: if case .section = chosen[part] { true } else { false }
+        }
+    }
+
+    private func side(of page: GeometryProxy) -> CGFloat {
+        guard isFull else { return min(Self.panel, page.size.width / 2) }
+        let crop = desk.crop.crop
+        let height = page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom
+        return FullScreenSide.width(
+            beside: crop.width / crop.height,
+            in: CGSize(width: page.size.width, height: height),
+            isWide: isWide,
+            textScale: textScale
+        )
+    }
+
+    /// Lets the controls go while a finger turns something on the photo, which is what one looks at then.
+    private var fading: some ViewModifier { Fading(isGone: isFull && isTurning) }
+
+    @ViewBuilder
+    private func controls(_ place: ControlPlace) -> some View {
+        switch part {
+        case .looks: LookControls(desk: desk, isGrid: place.isBeside) { isKeeping = true }
+        case .crop: CropControls(desk: desk, table: table, isList: place.isBeside)
+        case .light, .colour, .detail: AmountControls(desk: desk, part: part, tables: sections, place: place, chosen: $chosen[part])
         }
     }
 
@@ -93,8 +148,8 @@ struct EditPage: View {
         }
     }
 
-    private var parts: some View {
-        TabPill(places: EditPart.allCases, selected: part) { next in
+    private func parts(isRail: Bool) -> some View {
+        TabPill(places: EditPart.allCases, selected: part, isRail: isRail) { next in
             withAnimation(motion) { part = next }
         }
     }
@@ -104,9 +159,14 @@ struct EditPage: View {
     private var stage: some View {
         CropStage(desk: desk, table: table, zoom: zoom, isCropping: part == .crop)
             .overlay { touched }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, isFull ? 0 : 8)
+            .padding(.vertical, isFull ? 0 : 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                if isFull, isTurning, let grip = sections.tools.grip ?? turned {
+                    TurnSign(dial: grip.dial, subject: sections.tools.grip == nil ? nil : sections.tools.told).transition(.opacity)
+                }
+            }
             .overlay(alignment: .bottom) { notes.padding(.bottom, 12) }
     }
 
@@ -115,7 +175,7 @@ struct EditPage: View {
         if part == .crop {
             TouchSurface { CropRecognizer(table) }.accessibilityHidden(true)
         } else {
-            let touches = EditTouches(desk: desk, tools: sections.tools, grip: turned, zoom: zoom, motion: motion)
+            let touches = EditTouches(desk: desk, tools: sections.tools, grip: turned, zoom: zoom, onTurn: follow, motion: motion)
             TouchSurface {
                 StageRecognizer(touches)
             } update: {
@@ -129,8 +189,15 @@ struct EditPage: View {
         }
     }
 
+    private func follow(_ turning: Turning) {
+        withAnimation(.easeOut(duration: 0.15)) { isTurning = turning == .begun }
+        if turning == .done(isChanged: true) { hasSwiped = true }
+    }
+
     /// What two fingers do, for who cannot use them here.
     @ViewBuilder private var zooming: some View {
+        // The full screen has no room for its icon.
+        if desk.state.hasColour { Button(action: { desk.preview.isPlain.toggle() }, label: { Text(.editCompareSpoken) }) }
         Button(action: { zoom.grow(isLarger: true) }, label: { Text(.makeLarger) })
         if zoom.isEnlarged {
             Button(action: { zoom.grow(isLarger: false) }, label: { Text(.makeSmaller) })
@@ -144,7 +211,11 @@ struct EditPage: View {
     private var notes: some View {
         VStack(spacing: 8) {
             NoticePill(notices: desk.session.notices)
-            if let told = sections.tools.told {
+            if isFull, !hasSwiped, turned != nil, sections.tools.tool == nil, !isTurning {
+                // VoiceOver moves the slider.
+                FloatingNote(text: Text(.editSwipeHint)).accessibilityHidden(true).allowsHitTesting(false)
+            }
+            if let told = sections.tools.told, !(isFull && isTurning) {
                 FloatingNote(text: Text(verbatim: told))
                     .onChange(of: told, initial: true) { AccessibilityNotification.Announcement(told).post() }
             }
@@ -164,27 +235,80 @@ struct EditBar: View {
     static let margin: CGFloat = 8
 
     let desk: EditDesk
+    /// In two rows.
+    let isNarrow: Bool
+    @Binding var isFull: Bool
     let onClose: () -> Void
     let onSave: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            IconAction(icon: .lucideX, name: .editClose, action: onClose)
-            Spacer(minLength: 0)
-            IconAction(icon: .lucideUndo2, name: .undo, action: desk.undo).disabled(!desk.state.canUndo)
-            IconAction(icon: .lucideRedo2, name: .editRedo, action: desk.redo).disabled(!desk.state.canRedo)
-            CompareAction(preview: desk.preview).disabled(!desk.state.hasColour)
-            IconMenu(icon: .lucideEllipsisVertical, name: .moreActions) {
-                MenuAction(icon: .lucideRotateCcw, name: .editReset, action: desk.reset).disabled(desk.state.isPlain)
+        Group {
+            if isNarrow {
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        close
+                        Spacer(minLength: 0)
+                        steps
+                        screen
+                    }
+                    HStack(spacing: 0) {
+                        more
+                        Spacer(minLength: 0)
+                        save
+                    }
+                }
+                .padding(.horizontal, 4)
+            } else {
+                // Holding the photo compares as well.
+                ViewThatFits(in: .horizontal) {
+                    line(compares: !isFull)
+                    line(compares: false)
+                }
+                .padding(.horizontal, Self.margin)
             }
-            Spacer(minLength: 0)
-            SaveButton(isBusy: desk.isSaving, action: onSave).disabled(!desk.canSave)
         }
-        .padding(.horizontal, Self.margin)
         .padding(.vertical, 4)
         // As the system's own bars: they keep their size and show what is held in large.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
+
+    private func line(compares: Bool) -> some View {
+        HStack(spacing: 0) {
+            close
+            Spacer(minLength: 0)
+            steps
+            if compares { CompareAction(preview: desk.preview).disabled(!desk.state.hasColour) }
+            screen
+            more
+            Spacer(minLength: 0)
+            save
+        }
+    }
+
+    private var close: some View { IconAction(icon: .lucideX, name: .editClose, action: onClose) }
+
+    @ViewBuilder private var steps: some View {
+        IconAction(icon: .lucideUndo2, name: .undo, action: desk.undo).disabled(!desk.state.canUndo)
+        IconAction(icon: .lucideRedo2, name: .editRedo, action: desk.redo).disabled(!desk.state.canRedo)
+    }
+
+    private var screen: some View {
+        IconAction(icon: isFull ? .lucideMinimize : .lucideMaximize, name: isFull ? .editFullLeave : .editFull) { isFull.toggle() }
+    }
+
+    private var more: some View {
+        IconMenu(icon: .lucideEllipsisVertical, name: .moreActions) {
+            MenuAction(icon: .lucideRotateCcw, name: .editReset, action: desk.reset).disabled(desk.state.isPlain)
+        }
+    }
+
+    private var save: some View { SaveButton(isBusy: desk.isSaving, action: onSave).disabled(!desk.canSave) }
+}
+
+private struct Fading: ViewModifier {
+    let isGone: Bool
+
+    func body(content: Content) -> some View { content.opacity(isGone ? 0 : 1) }
 }
 
 private struct SaveButton: View {

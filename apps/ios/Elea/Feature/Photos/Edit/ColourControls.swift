@@ -58,7 +58,7 @@ private struct AmountLines: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(amounts, id: \.self) { AmountSlider(grip: desk.grip(of: $0), isList: true) }
+            ForEach(amounts, id: \.self) { AmountSlider(grip: desk.grip(of: $0), line: .list) }
         }
         .padding(.horizontal, Metrics.titleMargin)
     }
