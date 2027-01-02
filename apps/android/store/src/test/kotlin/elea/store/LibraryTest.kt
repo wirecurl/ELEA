@@ -1005,6 +1005,23 @@ class LibraryTest {
             )
         }
 
+    @Test
+    fun `an edit that changes nothing is not the same as one that is refused`() =
+        test { library ->
+            val key = library.with(asset(1, edit = edit(rendering = 0x900, settings = settings(quarterTurns = 1))))
+            media = { refusal(503, "unavailable") }
+            val photo = longArrayOf(key)
+
+            suspend fun turnedFrom(colour: String) =
+                library.edit(EditChange.Set(PhotoEdit(quarterTurns = 1), "{}", from = colour), photo)
+            val same = turnedFrom("{}")
+            assertTrue("it is turned already", same != null && same.undo == null)
+            sync = { answer(page(assets = listOf(asset(1, edit = hazy)), cursor = "9")) }
+            library.refresh()
+            assertNull(turnedFrom("{}"))
+            assertEquals("unknown_edit", library.refused.first().code)
+        }
+
     private fun contrast(amount: Int) = """{"adjustments":{"contrast":$amount.0}}"""
 
     /** What the server is asked for about photos and edits from the call on, in order. */

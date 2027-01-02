@@ -72,6 +72,11 @@ public enum class Problem {
     STORAGE,
 }
 
+/** An edit that was possible, and what takes it back; null when everything was like that before. */
+public class EditDone<out U : Any> internal constructor(
+    public val undo: U?,
+)
+
 /** Where the library stands with the server. */
 public data class SyncStatus(
     val syncing: Boolean = false,
@@ -1412,19 +1417,22 @@ public class Library private constructor(
         withContext(Dispatchers.IO) { database.look { shownOf(it, keys) }.map { (_, taken) -> taken.moment } }
 
     /**
-     * Changes how the photos with these [keys] are shown, as [change] does assets. Says what takes it back; null when it
-     * changed nothing, or was not possible, about which [refused] tells.
+     * Changes how the photos with these [keys] are shown, as [change] does assets. Null when it was not possible, about
+     * which [refused] tells.
      */
     public suspend fun edit(
         change: EditChange,
         keys: LongArray,
-    ): EditUndo? {
-        var undo: EditUndo? = null
-        enqueue {
-            undo = changes.enqueue(change, keys)
-            undo != null
-        }
-        return undo
+    ): EditDone<EditUndo>? = edited { changes.enqueue(change, keys) }
+
+    private suspend fun <U : Any> edited(change: () -> U?): EditDone<U>? {
+        var undo: U? = null
+        val isPossible =
+            enqueue {
+                undo = change()
+                undo != null
+            }
+        return if (isPossible) EditDone(undo) else null
     }
 
     /**
@@ -1450,16 +1458,8 @@ public class Library private constructor(
      * Gives the photos with these [keys] the light and colour copied last in place of their own, as [change] does assets.
      * Null without any or when it was not possible, about which [refused] tells.
      */
-    public suspend fun pasteColour(keys: LongArray): Restyling.Done? {
-        val change = EditChange.Paste(copiedColour.value ?: return null)
-        var undo: EditUndo? = null
-        val isDone =
-            enqueue {
-                undo = changes.enqueue(change, keys)
-                undo != null
-            }
-        return if (isDone) Restyling.Done(undo) else null
-    }
+    public suspend fun pasteColour(keys: LongArray): EditDone<EditUndo>? =
+        copiedColour.value?.let { edit(EditChange.Paste(it), keys) }
 
     /** Which of the photos with these [keys] a style can be laid on. */
     public suspend fun stylable(keys: LongArray): Stylable =
@@ -1501,20 +1501,13 @@ public class Library private constructor(
         }
 
     /**
-     * Shows only [part] of the video with this [key], all of it if that is the whole, as [change] does assets. Says
-     * what takes it back; null when it changed nothing, or was not possible, about which [refused] tells.
+     * Shows only [part] of the video with this [key], all of it if that is the whole, as [change] does assets. Null when
+     * it was not possible, about which [refused] tells.
      */
     public suspend fun trim(
         key: Long,
         part: VideoTrim,
-    ): TrimUndo? {
-        var undo: TrimUndo? = null
-        enqueue {
-            undo = changes.trim(key, part)
-            undo != null
-        }
-        return undo
-    }
+    ): EditDone<TrimUndo>? = edited { changes.trim(key, part) }
 
     /** Takes a trim back, as far as the video was not trimmed again since, also after the server took it. */
     public suspend fun undo(undo: TrimUndo): Boolean =

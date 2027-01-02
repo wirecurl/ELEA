@@ -46,6 +46,7 @@ class PhotoEditsTest {
     private class Store : EditStore {
         val done = mutableListOf<String>()
         var changes = true
+        var isPossible = true
         var hasColour = true
         var pastes: Int? = 3
         var drawing = CompletableDeferred(Unit)
@@ -56,8 +57,13 @@ class PhotoEditsTest {
         ): Pair<Int, suspend () -> Unit>? {
             val what = "$change of ${keys.toList()}"
             done += what
-            return if (changes) keys.size to suspend { done += "undo $what" } else null
+            return made(keys.size) { done += "undo $what" }
         }
+
+        private fun made(
+            count: Int,
+            undo: suspend () -> Unit,
+        ) = if (isPossible) (if (changes) count else 0) to undo else null
 
         override suspend fun copyColour(keys: LongArray): Boolean = hasColour.also { done += "copy ${keys.toList()}" }
 
@@ -67,16 +73,16 @@ class PhotoEditsTest {
         override suspend fun trim(
             key: Long,
             part: VideoTrim?,
-        ): (suspend () -> Unit)? {
+        ): Pair<Int, suspend () -> Unit>? {
             drawing.await()
             done += "trim $key to $part"
-            return if (changes) suspend { done += "undo trim of $key" } else null
+            return made(1) { done += "undo trim of $key" }
         }
 
         override suspend fun change(
             change: VersionChange,
             key: Long,
-        ): Boolean = changes.also { done += "$change of $key" }
+        ): Boolean = isPossible.also { done += "$change of $key" }
 
         override suspend fun draw(key: Long) {
             drawing.await()
@@ -192,7 +198,8 @@ class PhotoEditsTest {
             edits.save(1, trail(turned))
             runCurrent()
             assertEquals(emptyList<EditMade>(), told)
-            assertFalse("the editor closes all the same", edits.isSaving)
+            assertFalse(edits.isSaving)
+            assertEquals("the editor closes all the same", 1, edits.saves)
         }
 
     @Test
@@ -290,12 +297,36 @@ class PhotoEditsTest {
             assertEquals(listOf(Edited.SAVED_AS to "Upright"), told.map { it.what to it.name })
             assertNull("there is no edit to take back", told.single().undo)
             assertEquals("the editor closes", 1, edits.saves)
+        }
 
-            store.changes = false
-            edits.save(1, trail, VersionNames("Upright"))
-            runCurrent()
-            assertEquals("why it failed is told elsewhere", 1, told.size)
-            assertEquals(2, edits.saves)
+    @Test
+    fun `what was refused leaves the editor open, and can be saved again`() =
+        runTest {
+            store.isPossible = false
+            val edits = edits()
+            val asItWas = Trail(Step(PhotoDraft.of(turned, PhotoSize(400, 300)), brighter))
+            val saves =
+                listOf(
+                    { edits.save(1, trail(turned)) },
+                    { edits.save(1, trail(turned), VersionNames("Upright", "Version 1")) },
+                    { edits.save(1, asItWas, VersionNames("Upright")) },
+                    { edits.trim(1, VideoTrim(0, 5_000)) },
+                )
+            for (save in saves) {
+                save()
+                runCurrent()
+                assertFalse(edits.isSaving)
+            }
+            assertEquals("why it failed is told elsewhere", emptyList<EditMade>(), told)
+            assertEquals(0, edits.saves)
+            assertFalse("nothing new to draw", "draw 1" in store.done)
+
+            store.isPossible = true
+            saves.forEach {
+                it()
+                runCurrent()
+            }
+            assertEquals(4, edits.saves)
         }
 
     @Test
@@ -345,7 +376,7 @@ class PhotoEditsTest {
             var renamed = 0
             edits.rename(1, "a", "b") { renamed += 1 }
             runCurrent()
-            store.changes = false
+            store.isPossible = false
             edits.rename(1, "b", "c") { renamed += 1 }
             edits.drop(1, "b", PhotoState(turned, "{}"))
             edits.keep(1, "d")

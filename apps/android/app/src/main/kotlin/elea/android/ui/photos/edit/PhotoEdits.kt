@@ -24,6 +24,8 @@ import elea.core.ApiException
 import elea.core.VideoTrim
 import elea.core.subjects
 import elea.store.EditChange
+import elea.store.EditDone
+import elea.store.EditUndo
 import elea.store.Library
 import elea.store.PhotoState
 import elea.store.Rendition
@@ -88,7 +90,7 @@ internal class EditMade(
 
 /** What of the library edits need. */
 internal interface EditStore {
-    /** How many photos it changed, and what takes that back; null when it changed nothing. */
+    /** How many photos it changed, and what takes that back; null when it was not possible, which the library tells. */
     suspend fun edit(
         change: EditChange,
         keys: LongArray,
@@ -97,14 +99,14 @@ internal interface EditStore {
     /** Copies the light and colour of the photo among these [keys]; false when it has none of its own. */
     suspend fun copyColour(keys: LongArray): Boolean
 
-    /** Gives photos what was copied, as [edit] does; it changed none when their number is 0. Null when it failed. */
+    /** Gives photos what was copied, as [edit] does. */
     suspend fun pasteColour(keys: LongArray): Pair<Int, suspend () -> Unit>?
 
-    /** Shows only the [part] of the video with this [key], for null all of it; null when it changed nothing. */
+    /** Shows only the [part] of the video with this [key], for null all of it, as [edit] does. */
     suspend fun trim(
         key: Long,
         part: VideoTrim?,
-    ): (suspend () -> Unit)?
+    ): Pair<Int, suspend () -> Unit>?
 
     /** Changes the versions of the photo with this [key]; false when it did not. */
     suspend fun change(
@@ -122,27 +124,29 @@ private class LibraryEdits(
     override suspend fun edit(
         change: EditChange,
         keys: LongArray,
-    ): Pair<Int, suspend () -> Unit>? =
-        library.edit(change, keys)?.let { undo -> undo.count to suspend { library.undo(undo) } }
+    ): Pair<Int, suspend () -> Unit>? = library.edit(change, keys)?.let(::counted)
+
+    private fun counted(done: EditDone<EditUndo>): Pair<Int, suspend () -> Unit> =
+        (done.undo?.count ?: 0) to suspend { done.undo?.let { library.undo(it) } }
 
     override suspend fun copyColour(keys: LongArray): Boolean = library.copyColour(keys)
 
     override suspend fun pasteColour(keys: LongArray): Pair<Int, suspend () -> Unit>? =
-        library.pasteColour(keys)?.let { done ->
-            (done.undo?.count ?: 0) to suspend { done.undo?.let { library.undo(it) } }
-        }
+        library.pasteColour(keys)?.let(::counted)
 
     override suspend fun trim(
         key: Long,
         part: VideoTrim?,
-    ): (suspend () -> Unit)? {
+    ): Pair<Int, suspend () -> Unit>? {
         val shown =
             part ?: library
                 .asset(key)
                 .first()
                 ?.wholeMs
-                ?.let(VideoTrim::whole) ?: return null
-        return library.trim(key, shown)?.let { undo -> suspend { library.undo(undo) } }
+                ?.let(VideoTrim::whole) ?: return 0 to {}
+        return library.trim(key, shown)?.let { done ->
+            (if (done.undo == null) 0 else 1) to suspend { done.undo?.let { library.undo(it) } }
+        }
     }
 
     override suspend fun change(
@@ -170,7 +174,10 @@ internal class PhotoEdits(
     var isSaving by mutableStateOf(false)
         private set
 
-    /** How many edits were saved here. One may be done before anybody sees that it [isSaving]. */
+    /**
+     * How many edits were saved here, without those that were not possible. One may be done before anybody sees that it
+     * [isSaving].
+     */
     var saves by mutableIntStateOf(0)
         private set
 
@@ -182,15 +189,19 @@ internal class PhotoEdits(
         told.trySend(made)
     }
 
+    private fun tellChange(made: EditMade) {
+        if (made.what != Edited.UNCHANGED) tell(made)
+    }
+
     fun turn(
         quarters: Int,
         keys: LongArray,
     ) {
-        work.launch { change(Edited.TURNED, EditChange.Turn(quarters), keys)?.let(told::trySend) }
+        work.launch { change(Edited.TURNED, EditChange.Turn(quarters), keys)?.let(::tellChange) }
     }
 
     fun reset(keys: LongArray) {
-        work.launch { change(Edited.RESET, EditChange.Reset, keys)?.let(told::trySend) }
+        work.launch { change(Edited.RESET, EditChange.Reset, keys)?.let(::tellChange) }
     }
 
     fun copyColour(keys: LongArray) {
@@ -232,7 +243,7 @@ internal class PhotoEdits(
         val maps = subjects.filter { it.name in names }.map { it.content.toByteString() }
         val opened = trail.steps.first()
         val change = EditChange.Set(draft.edit, colour.text, masks, retouch, steps, keep, maps, opened.colour.text)
-        change(what, change, longArrayOf(key), keep?.name.orEmpty()).also { store.draw(key) }
+        change(what, change, longArrayOf(key), keep?.name.orEmpty())?.also { store.draw(key) }
     }
 
     /** Has the photo with this [key] show a [state] of it that is called [name]. That lasts as long as saving it does. */
@@ -247,7 +258,7 @@ internal class PhotoEdits(
             } else {
                 EditChange.Set(state.edit, state.colour, state.masks, state.retouch)
             }
-        change(Edited.SHOWN, change, longArrayOf(key), name).also { store.draw(key) }
+        change(Edited.SHOWN, change, longArrayOf(key), name)?.also { store.draw(key) }
     }
 
     /** Keeps a [state] of the photo with this [key], or without one what it shows, as a version with this [name]. */
@@ -289,19 +300,21 @@ internal class PhotoEdits(
         part: VideoTrim?,
     ) = saving {
         val what = if (part == null) Edited.UNTRIMMED else Edited.TRIMMED
-        store.trim(key, part)?.let { EditMade(what, 1, undo = it) }
+        store.trim(key, part)?.let { (count, undo) -> madeOf(what, count, undo = undo) }
     }
 
-    /** Does one [save] at a time, and tells what it made. */
+    /** Does one [save] at a time, and tells what it made; null for one that was not possible. */
     private fun saving(save: suspend () -> EditMade?) {
         if (isSaving) return
         isSaving = true
         work.launch {
             try {
-                save()?.let(::tell)
+                save()?.let {
+                    tellChange(it)
+                    saves += 1
+                }
             } finally {
                 isSaving = false
-                saves += 1
             }
         }
     }
@@ -311,7 +324,14 @@ internal class PhotoEdits(
         change: EditChange,
         keys: LongArray,
         name: String = "",
-    ): EditMade? = store.edit(change, keys)?.let { (count, undo) -> EditMade(what, count, name, undo) }
+    ): EditMade? = store.edit(change, keys)?.let { (count, undo) -> madeOf(what, count, name, undo) }
+
+    private fun madeOf(
+        what: Edited,
+        count: Int,
+        name: String = "",
+        undo: suspend () -> Unit,
+    ) = if (count == 0) EditMade(Edited.UNCHANGED) else EditMade(what, count, name, undo)
 
     fun undo(made: EditMade) {
         work.launch { made.undo?.invoke() }
