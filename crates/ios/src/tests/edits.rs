@@ -1,5 +1,8 @@
-use super::*;
+use std::ops::Deref;
+
 use elea_library::{Improved, Improvement, PresetNote, PresetNoteKind, Unsuited};
+
+use super::*;
 
 /// As the sync has an edit with these settings beside a whole photo that lies as its file does.
 fn edit(further: &Value, state: &str) -> Value {
@@ -73,9 +76,23 @@ fn making() -> ResponseTemplate {
     ResponseTemplate::new(409).set_body_json(json!({ "error": "not_ready", "message": "" }))
 }
 
-fn opened(app: &App) -> Arc<PhotoEditor> {
+/// An editor that may ask the server, which has to be there as long.
+struct Opened<'server> {
+    editor: Arc<PhotoEditor>,
+    server: PhantomData<&'server Server>,
+}
+
+impl Deref for Opened<'_> {
+    type Target = PhotoEditor;
+
+    fn deref(&self) -> &PhotoEditor {
+        &self.editor
+    }
+}
+
+fn opened<'server>(app: &App<'server>) -> Opened<'server> {
     match app.engine.open_editor(only_photo(app)).expect("an answer") {
-        Opening::Ready { editor } => editor,
+        Opening::Ready { editor } => Opened { editor, server: app.server },
         instead => panic!("{instead:?}"),
     }
 }
@@ -143,8 +160,9 @@ fn masks_are_drawn_with_the_light_and_colour_of_the_photo() {
 }
 
 /// The photo of 400 x 200 with such an edit, open.
+/// For what asks the server for nothing.
 fn opened_with(further: &Value) -> Arc<PhotoEditor> {
-    opened(&refreshed(&with_pictures(further)))
+    opened(&refreshed(&with_pictures(further))).editor
 }
 
 fn shape_at(mask: u32, shape: u32) -> MaskPlace {
@@ -520,7 +538,8 @@ fn a_mask_is_left_only_where_the_photo_is_so_bright() {
 
 #[test]
 fn a_mask_is_left_in_the_colour_of_a_place() {
-    let editor = opened(&refreshed(&plain([200, 60, 50])));
+    let server = plain([200, 60, 50]);
+    let editor = opened(&refreshed(&server));
     let tint = || editor.masks().masks[0].tint;
     editor.add_mask(NewMask::Circle);
     assert_eq!((editor.pick_mask_tint(0, 1.5, 0.5), tint()), (Picking::Beside, None));
@@ -959,7 +978,8 @@ fn what_an_older_server_does_not_draw_is_told_and_stays_in_the_edit() {
     for (level, grains, refines, tilts) in
         [(1, false, false, false), (2, true, false, false), (5, true, false, true), (6, true, true, true)]
     {
-        let editor = opened(&refreshed(&with_leaning(level)));
+        let server = with_leaning(level);
+        let editor = opened(&refreshed(&server));
         assert!(grain.iter().all(|&amount| editor.draws(amount) == grains), "grain at {level}");
         assert!(refining.iter().all(|&amount| editor.draws(amount) == refines), "sharpness and noise at {level}");
         assert_eq!(editor.draws(Amount::Vertical), tilts);
@@ -2172,7 +2192,8 @@ fn stage(editor: &PhotoEditor, improvement: Option<Improvement>, strength: u8) -
 
 #[test]
 fn the_sky_is_improved_by_what_suits_it() {
-    let editor = opened(&refreshed(&with_sky([70, 130, 220])));
+    let server = with_sky([70, 130, 220]);
+    let editor = opened(&refreshed(&server));
     let before = editor.improvable(Improved::Sky);
     let nothing = Improvable { map: None, is_of_persons: false, is_full: false, laid: None, choices: vec![] };
     assert_eq!((before, editor.improvement_starts(LEFT)), (nothing, None), "it is not found yet");
@@ -2196,7 +2217,8 @@ fn the_sky_is_improved_by_what_suits_it() {
 
 #[test]
 fn an_improvement_is_laid_on_turned_and_taken_away_beside_other_masks() {
-    let editor = opened(&refreshed(&with_sky([70, 130, 220])));
+    let server = with_sky([70, 130, 220]);
+    let editor = opened(&refreshed(&server));
     look_for(&editor, Sought::Sky);
     assert_eq!(editor.add_mask(NewMask::Circle), Some(0));
     let laid = || editor.improvable(Improved::Sky).laid.map(|laid| (laid.improvement, laid.strength, laid.mask));
@@ -2242,7 +2264,8 @@ fn an_improvement_is_known_again_and_changed_without_the_server() {
 
 #[test]
 fn a_photo_that_is_full_says_what_is_in_the_way_of_an_improvement() {
-    let editor = opened(&refreshed(&with_sky([70, 130, 220])));
+    let server = with_sky([70, 130, 220]);
+    let editor = opened(&refreshed(&server));
     look_for(&editor, Sought::Sky);
     while editor.add_mask(NewMask::Gradient).is_some() {}
     let made = editor.masks().masks.len();
