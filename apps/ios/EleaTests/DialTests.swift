@@ -45,12 +45,23 @@ struct DialTests {
         #expect(sums.tick(from: 0.1 + 0.2, to: 0.3) == nil && sums.tick(from: 0.3, to: 0.1 + 0.2) == nil)
     }
 
+    @Test func `the marks are those of the core`() {
+        let hue = Amount.tone(tone: .all, part: .hue).dial(at: 0).marks
+        #expect(hue.tick(from: 14, to: 15) == .mark && hue.tick(from: 5, to: 14) == nil)
+        let radius = Amount.sharpnessRadius.dial(at: 1).marks
+        #expect(radius.tick(from: 1.4, to: 1.5) == .mark && radius.tick(from: 1.5, to: 1.9) == nil)
+        #expect(radius.tick(from: 0.9, to: 1) == .stop, "where it changes nothing")
+        let degrees = Amount.straighten.dial(at: 0).marks
+        #expect(degrees.tick(from: 1.9, to: 2) == .mark && degrees.tick(from: 2, to: 2.9) == nil)
+    }
+
     @Test func `a number is told in its steps and with its sign`() {
         func told(_ amount: Amount, _ place: Double) -> String { amount.dial(at: amount.dial(at: 0).step(at: place)).told }
         let point = Locale.current.decimalSeparator ?? "."
         #expect(told(.exposure, 0.333) == "+0\(point)35" && told(.exposure, -1) == "-1\(point)00" && told(.exposure, 0.01) == "0\(point)00")
         #expect(told(.contrast, 12.4) == "+12" && told(.contrast, -0.4) == "0" && told(.contrast, -3) == "-3")
         #expect(told(.evenLight, 40) == "40", "it does not go below 0")
+        #expect(told(.sharpnessRadius, 1.23) == "1\(point)2", "in pixels")
     }
 
     @Test func `each number has a slider of its own that begins where it changes nothing`() {
@@ -61,7 +72,7 @@ struct DialTests {
         for amount in all {
             let neutral = scaleOf(amount: amount).neutral
             let dial = amount.dial(at: neutral)
-            #expect(dial.isNeutral && dial.range.contains(0), "\(amount)")
+            #expect(dial.isNeutral && dial.range.contains(neutral), "\(amount)")
             #expect(dial.step(at: dial.range.upperBound) == dial.range.upperBound, "\(amount)")
         }
         #expect(Amount.exposure.dial(at: 0).range == -5...5 && Amount.evenLight.dial(at: 0).range == 0...100)

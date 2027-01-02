@@ -53,8 +53,8 @@ final class PhotoEditing {
 final class EditDesk {
     let preview: EditPreview
     let looks: Looks
-    /// Whether the server draws a photo in perspective.
-    let drawsPerspective: Bool
+    /// What the server does not draw, and so cannot be set.
+    private let undrawn: Set<Amount>
     private(set) var state: EditState
     private(set) var crop: CropState
     /// Whether the photo is being cropped, straightened or tilted.
@@ -75,7 +75,7 @@ final class EditDesk {
         self.editor = editor
         self.session = session
         (state, crop, curves) = (editor.state(), editor.crop(), ToneCurves(of: editor))
-        drawsPerspective = editor.drawsPerspective()
+        undrawn = Set(EditPart.allAmounts.filter { !editor.draws(amount: $0) })
         preview = EditPreview(of: editor, by: developer)
         looks = Looks(for: editor, session: session, side: side)
         looks.onChange = { [weak self] in self?.changed() }
@@ -108,6 +108,8 @@ final class EditDesk {
             remember: remember
         )
     }
+
+    func draws(_ amount: Amount) -> Bool { !undrawn.contains(amount) }
 
     private func value(of amount: Amount) -> Double { amounts[amount] ?? 0 }
 

@@ -12,8 +12,8 @@ struct Dial: Equatable {
     /// What the places along it stand for; without any it shows how far it is from 0.
     var track: [Color] = []
 
-    /// From one mark to the next: a finger feels that it moves, and no humming.
-    var stepsPerMark = 5.0
+    /// From one mark that a finger feels to the next.
+    var mark = 5.0
 
     var isNeutral: Bool { value == neutral }
 
@@ -31,7 +31,7 @@ struct Dial: Equatable {
         (place / step).rounded() * step + 0
     }
 
-    var marks: Marks { Marks(range: range, every: step * stepsPerMark, neutral: neutral) }
+    var marks: Marks { Marks(range: range, every: mark, neutral: neutral) }
 }
 
 /// A dial with what it turns.
@@ -97,23 +97,18 @@ extension Marks.Tick {
 }
 
 extension Amount {
-    /// Exposure is in stops, straightening in degrees, the rest in percent.
-    private var step: Double {
-        switch self {
-        case .exposure: 0.05
-        case .straighten: 0.1
-        default: 1
-        }
-    }
-
     /// The dial at a value. What a tone is coloured with also depends on its hue, in degrees.
     func dial(at value: Double, hue: Double = 0) -> Dial {
         let scale = scaleOf(amount: self)
-        let range = scale.least...scale.greatest
-        var dial = Dial(name: name, value: value, range: range, step: step, neutral: scale.neutral, track: track(hue: hue))
-        // One for each degree, as on the ruler.
-        if self == .straighten { dial.stepsPerMark = 10 }
-        return dial
+        return Dial(
+            name: name,
+            value: value,
+            range: scale.least...scale.greatest,
+            step: scale.step,
+            neutral: scale.neutral,
+            track: track(hue: hue),
+            mark: scale.mark
+        )
     }
 
     private var name: LocalizedStringResource {
@@ -132,6 +127,21 @@ extension Amount {
         case .range(_, let part), .tone(_, let part): part.name
         case .balance: .editBalance
         case .blending: .editBlending
+        case .texture: .editTexture
+        case .clarity: .editClarity
+        case .dehaze: .editDehaze
+        case .sharpness: .editSharpness
+        case .sharpnessRadius: .editSharpnessRadius
+        case .sharpnessProtection: .editSharpnessProtection
+        case .noise: .editNoise
+        case .colourNoise: .editNoiseColour
+        case .vignette: .editVignette
+        case .vignetteMidpoint: .editVignetteMidpoint
+        case .vignetteFeather: .editVignetteFeather
+        case .vignetteRoundness: .editVignetteRoundness
+        case .grain: .editGrain
+        case .grainSize: .editGrainSize
+        case .grainRoughness: .editGrainRoughness
         case .straighten: .editStraighten
         case .vertical: .editPerspectiveVertical
         case .horizontal: .editPerspectiveHorizontal

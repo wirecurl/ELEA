@@ -191,7 +191,7 @@ fn each_slider_sets_a_number_of_its_own_and_stops_at_its_ends() {
     let app = refreshed(&server);
     let editor = opened(&app);
     for (place, amount) in AMOUNTS.into_iter().enumerate() {
-        let Scale { least, greatest, neutral } = scale_of(amount);
+        let Scale { least, greatest, neutral, .. } = scale_of(amount);
         assert!(least <= neutral && neutral < greatest, "{amount:?}");
         assert_eq!(editor.amount(amount), neutral, "{amount:?} was set by another one");
         for (wanted, set) in [(greatest * 2.0, greatest), (least - 1.0, least), (f64::NAN, neutral)] {
@@ -245,6 +245,92 @@ fn ranges_and_tones_are_set_by_their_names() {
     }
 }
 
+#[test]
+fn details_are_set_by_their_names() {
+    let amounts = [
+        (Amount::Texture, "/texture"),
+        (Amount::Clarity, "/clarity"),
+        (Amount::Dehaze, "/dehaze"),
+        (Amount::Sharpness, "/sharpness/amount"),
+        (Amount::SharpnessRadius, "/sharpness/radius"),
+        (Amount::SharpnessProtection, "/sharpness/protection"),
+        (Amount::Noise, "/noise"),
+        (Amount::ColourNoise, "/colorNoise"),
+        (Amount::Vignette, "/vignette/amount"),
+        (Amount::VignetteMidpoint, "/vignette/midpoint"),
+        (Amount::VignetteFeather, "/vignette/feather"),
+        (Amount::VignetteRoundness, "/vignette/roundness"),
+        (Amount::Grain, "/grain/amount"),
+        (Amount::GrainSize, "/grain/size"),
+        (Amount::GrainRoughness, "/grain/roughness"),
+    ];
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    // A shape is only told of something that has one.
+    for amount in [Amount::Sharpness, Amount::Vignette, Amount::Grain] {
+        editor.set_amount(amount, 50.0);
+    }
+    editor.let_go();
+    for (amount, place) in amounts {
+        let before = editor.amount(amount);
+        let Scale { greatest, .. } = scale_of(amount);
+        editor.set_amount(amount, greatest);
+        editor.let_go();
+        editor.save().expect("saved");
+        let saved = json!(app.engine.library.shown_state(only_photo(&app)).expect("the edit"));
+        assert_eq!(saved["adjustments"].pointer(place), Some(&json!(greatest)), "{amount:?} in {saved}");
+        editor.undo();
+        assert_eq!(editor.amount(amount), before);
+    }
+}
+
+#[test]
+fn sliders_go_in_steps_from_mark_to_mark() {
+    let hue = |tone| Amount::Tone { tone, part: ColourPart::Hue };
+    for (amount, step, mark) in [
+        (Amount::Exposure, 0.05, 0.25),
+        (Amount::Contrast, 1.0, 5.0),
+        (Amount::SharpnessRadius, 0.1, 0.5),
+        (Amount::Straighten, 0.1, 1.0),
+        (hue(Tone::All), 1.0, 15.0),
+        (Amount::Range { range: ColourRange::Red, part: ColourPart::Hue }, 1.0, 5.0),
+    ] {
+        let scale = scale_of(amount);
+        assert_eq!((scale.step, scale.mark), (step, mark), "{amount:?}");
+    }
+}
+
+#[test]
+fn what_an_older_server_does_not_draw_is_told_and_stays_in_the_edit() {
+    let refining =
+        [Amount::Sharpness, Amount::SharpnessRadius, Amount::SharpnessProtection, Amount::Noise, Amount::ColourNoise];
+    let grain = [Amount::Grain, Amount::GrainSize, Amount::GrainRoughness];
+    for (level, grains, refines, tilts) in
+        [(1, false, false, false), (2, true, false, false), (5, true, false, true), (6, true, true, true)]
+    {
+        let editor = opened(&refreshed(&with_leaning(level)));
+        assert!(grain.iter().all(|&amount| editor.draws(amount) == grains), "grain at {level}");
+        assert!(refining.iter().all(|&amount| editor.draws(amount) == refines), "sharpness and noise at {level}");
+        assert_eq!(editor.draws(Amount::Vertical), tilts);
+        assert!([Amount::Exposure, Amount::Dehaze, Amount::Vignette].iter().all(|&amount| editor.draws(amount)));
+    }
+
+    let detail = json!({ "sharpness": { "amount": 30 }, "noise": 20, "grain": { "amount": 40 } });
+    let server = with_edited(&edit(&json!({ "adjustments": detail }), "ready"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert!(!editor.draws(Amount::Sharpness) && !editor.draws(Amount::Grain), "a server of the first version");
+    assert!(editor.drawing(true).grain.is_some(), "and still it shows");
+    editor.set_amount(Amount::Exposure, 1.0);
+    editor.save().expect("saved");
+    let saved = json!(app.engine.library.shown_state(only_photo(&app)).expect("the edit"));
+    for (place, value) in [("/sharpness/amount", 30.0), ("/noise", 20.0), ("/grain/amount", 40.0), ("/exposure", 1.0)] {
+        assert_eq!(saved["adjustments"].pointer(place).and_then(Value::as_f64), Some(value), "{place} in {saved}");
+    }
+}
+
 const ALL: CropGrip = CropGrip { across: 0, down: 0 };
 
 fn assert_crop(editor: &PhotoEditor, expected: [f64; 4]) {
@@ -270,7 +356,8 @@ fn a_photo_is_straightened_and_tilted_as_far_as_it_is_large_enough_for() {
     let app = refreshed(&server);
     let editor = opened(&app);
     for (amount, greatest) in [(Amount::Straighten, 45.0), (Amount::Vertical, 100.0), (Amount::Horizontal, 100.0)] {
-        assert_eq!(scale_of(amount), Scale { least: -greatest, greatest, neutral: 0.0 });
+        let Scale { least, greatest: most, neutral, .. } = scale_of(amount);
+        assert_eq!((least, most, neutral), (-greatest, greatest, 0.0));
         editor.set_amount(amount, f64::NAN);
         assert_eq!(editor.amount(amount), 0.0);
         editor.set_amount(amount, -2.0 * greatest);
@@ -371,7 +458,7 @@ fn a_photo_is_levelled_by_its_lines_in_one_step() {
     let server = with_leaning(0);
     let app = refreshed(&server);
     let editor = opened(&app);
-    assert!(!editor.draws_perspective());
+    assert!(!editor.draws(Amount::Vertical));
     assert_eq!(editor.level(), Levelling::Changed);
     let degrees = editor.amount(Amount::Straighten);
     assert!((degrees.abs() - 3.0).abs() < 0.5, "{degrees}");
@@ -380,7 +467,7 @@ fn a_photo_is_levelled_by_its_lines_in_one_step() {
     editor.undo();
     assert_eq!((editor.amount(Amount::Straighten), editor.state().can_undo), (0.0, false));
 
-    assert!(opened(&refreshed(&with_leaning(99))).draws_perspective());
+    assert!(opened(&refreshed(&with_leaning(99))).draws(Amount::Vertical));
     let server = with_pictures(&json!({}));
     assert_eq!(opened(&refreshed(&server)).level(), Levelling::Unclear);
 }

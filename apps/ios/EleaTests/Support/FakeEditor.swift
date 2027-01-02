@@ -28,6 +28,8 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var strengths: [Double] = []
         var drags = 0
         var amounts: [Amount: Double] = [:]
+        /// What the server is too old for.
+        var undrawn: Set<Amount> = []
         /// The points of the tone curves that are bent.
         var curves: [Channel: [CurvePoint]] = [:]
         /// Where the white balance was taken, and what comes of it.
@@ -190,7 +192,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func letGo() { change { $0.drags += 1 } }
 
     override func crop() -> CropState { now.crop }
-    override func drawsPerspective() -> Bool { true }
+    override func draws(amount: Amount) -> Bool { !now.undrawn.contains(amount) }
     override func takesRatio(ratio: Ratio) -> Bool { ratio != .sixteenToNine }
     override func setRatio(ratio: Ratio) {
         change {

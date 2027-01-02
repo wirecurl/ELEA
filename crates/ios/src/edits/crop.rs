@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use elea_library::{Editor, Grip, Levelling as Came, Projection, Ratio as Kept, Rect};
 
+use super::amounts::Amount;
 use super::editor::{PhotoEditor, lock};
 use super::negative::{Corners, corners, rows};
 
@@ -121,11 +122,6 @@ impl PhotoEditor {
         CropState::of(&lock(&self.editor))
     }
 
-    /// Whether the server draws a photo in perspective, without which none is to be made.
-    pub fn draws_perspective(&self) -> bool {
-        self.library.account().is_some_and(|account| account.draws_perspective())
-    }
-
     /// Takes hold of the crop as it is, for [`Self::drag_crop`].
     pub fn grab_crop(&self) {
         lock(&self.editor).grab();
@@ -169,7 +165,7 @@ impl PhotoEditor {
     /// screen.
     pub fn level(&self) -> Levelling {
         let room = Arc::clone(&lock(&self.negative).room);
-        match lock(&self.editor).level(&room, self.draws_perspective()) {
+        match lock(&self.editor).level(&room, self.draws(Amount::Vertical)) {
             Came::Changed => Levelling::Changed,
             Came::Level => Levelling::Level,
             Came::Unclear => Levelling::Unclear,

@@ -28,7 +28,7 @@ struct CropControls: View {
     }
 
     @ViewBuilder private var tilts: some View {
-        if desk.drawsPerspective {
+        if desk.draws(.vertical) {
             ForEach([Amount.vertical, .horizontal], id: \.self) { AmountSlider(grip: desk.grip(of: $0), isList: true) }
                 .padding(.horizontal, Metrics.titleMargin)
         }
@@ -51,7 +51,7 @@ struct CropControls: View {
                 .disabled(grip.dial.isNeutral)
                 .accessibilityLabel(Text(.editLevel))
                 HStack(spacing: 0) {
-                    if desk.drawsPerspective, !isList {
+                    if desk.draws(.vertical), !isList {
                         IconAction(icon: .lucideRotate3D, name: .editPerspective, isOn: showsTilts) { showsTilts.toggle() }
                     }
                     Spacer(minLength: 0)
