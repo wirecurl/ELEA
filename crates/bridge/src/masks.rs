@@ -8,8 +8,8 @@ use elea_library::masks::{
 };
 use elea_library::stroke::{Brush, room_in};
 use elea_library::{
-    BrightnessRange, BrushStroke, Coverage, Improvement, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold,
-    MaskSubject, NEW_TOLERANCE, Setting, Sought, SubjectKind, SubjectMap, TintRange,
+    BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, MaskSubject,
+    NEW_TOLERANCE, Setting, Sought, SubjectKind, SubjectMap, TintRange,
 };
 
 use crate::{Darkroom, Development, Editor, FoundSubject, at, empty_image, ffi, of_index, picked, place, texels};
@@ -35,19 +35,6 @@ pub struct MaskArea {
     mask: Mask,
     /// And the place of its shape.
     stroke: Option<(usize, BrushStroke)>,
-}
-
-impl From<Improvement> for ffi::Improvement {
-    fn from(improvement: Improvement) -> Self {
-        match improvement {
-            Improvement::Bluer => Self::Bluer,
-            Improvement::Dramatic => Self::Dramatic,
-            Improvement::Evening => Self::Evening,
-            Improvement::Brighter => Self::Brighter,
-            Improvement::StandOut => Self::StandOut,
-            Improvement::GreyAround => Self::GreyAround,
-        }
-    }
 }
 
 impl From<MaskKind> for ffi::MaskKind {
@@ -199,7 +186,7 @@ impl Editor {
 
     /// What is known of this kind, before all else that which `mask` is of already: it takes no other. Of the persons it is
     /// who was chosen last, as another mask may be of somebody else.
-    fn subject<'a>(&'a self, kind: SubjectKind, mask: Option<&'a Mask>) -> Option<&'a MaskSubject> {
+    pub(crate) fn subject<'a>(&'a self, kind: SubjectKind, mask: Option<&'a Mask>) -> Option<&'a MaskSubject> {
         let used = match kind {
             SubjectKind::Person => Vec::new(),
             _ => Mask::subjects_of(self.0.masks()),

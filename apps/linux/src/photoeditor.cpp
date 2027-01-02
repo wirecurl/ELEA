@@ -248,6 +248,13 @@ void PhotoEditor::setState()
     emit edited();
 }
 
+void PhotoEditor::learn(const elea::bridge::FoundSubject &found)
+{
+    m_darkroom.learnSubject(found);
+    m_editor->use_subject(found);
+    emit changed();
+}
+
 void PhotoEditor::develop()
 {
     m_darkroom.setLight(m_unretouched ? m_editor->light()->without_retouching() : m_editor->light());

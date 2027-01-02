@@ -820,12 +820,6 @@ private slots:
     }
 
 private:
-    static PhotoLibrary::SubjectAnswer foundTheSky()
-    {
-        return std::make_shared<const elea::bridge::SubjectAnswer>(
-            elea::bridge::SubjectAnswer{elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundSky()});
-    }
-
     static PhotoLibrary::PersonsAnswer personsFound(std::initializer_list<Somebody> all)
     {
         return std::make_shared<const elea::bridge::PersonsAnswer>(elea::bridge::PersonsAnswer{

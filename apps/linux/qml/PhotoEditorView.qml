@@ -407,6 +407,15 @@ FocusScope {
         active: root.part === PhotoEditorView.Part.Masks && !root.historyShown && !comparing.on
     }
 
+    Improvements {
+        id: improving
+        objectName: "improvements"
+        editor: draft
+        findsSky: root.sky
+        active: root.part === PhotoEditorView.Part.Looks && !root.historyShown
+        onRearranged: maskTool.stopJoining()
+    }
+
     SpotTool {
         id: spotTool
         objectName: "spotTool"
@@ -933,15 +942,51 @@ FocusScope {
             Page {
                 id: lookPage
 
-                LookControls {
-                    objectName: "lookControls"
+                ColumnLayout {
                     x: lookPage.slack
                     y: x
                     width: lookPage.availableWidth - 2 * x
-                    editor: draft
-                    active: root.part === PhotoEditorView.Part.Looks && !root.historyShown
-                    onSaid: text => note.say(text)
-                    onOpened: item => lookPage.show(item)
+                    spacing: 16
+
+                    ImprovementChips {
+                        objectName: "improvementChips"
+                        Layout.fillWidth: true
+                        visible: improving.offersSky
+                        improvements: improving
+                    }
+                    LookControls {
+                        objectName: "lookControls"
+                        Layout.fillWidth: true
+                        visible: improving.part === Improvements.Part.Photo
+                        editor: draft
+                        active: root.part === PhotoEditorView.Part.Looks && !root.historyShown && improving.part === Improvements.Part.Photo
+                        onSaid: text => note.say(text)
+                        onOpened: item => lookPage.show(item)
+                    }
+                    ImprovementControls {
+                        objectName: "improvementControls"
+                        Layout.fillWidth: true
+                        visible: improving.part !== Improvements.Part.Photo
+                        editor: draft
+                        improvements: improving
+                        tool: maskTool
+                        onOpened: item => lookPage.show(item)
+                        onTold: text => root.Accessible.announce(text)
+                        onAdjusted: mask => {
+                            root.part = PhotoEditorView.Part.Masks
+                            maskTool.choose(mask, 0)
+                        }
+                    }
+                    AppLabel {
+                        objectName: "improvementHint"
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: root.missesSubjects ? qsTr("The sky or people can be improved on their own, too. “Subject selection” has to be on for that, in the browser in the administration.")
+                              : root.missesSky ? qsTr("The sky or people can be improved on their own, too. In the browser, the administration says what is still missing for that under “Subject selection”.") : ""
+                        wrapMode: Text.Wrap
+                        color: Theme.secondaryText
+                        font.pixelSize: 12
+                    }
                 }
             }
             Page {

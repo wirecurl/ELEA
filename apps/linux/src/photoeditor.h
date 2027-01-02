@@ -181,6 +181,8 @@ public:
             return result;
         }
     }
+    // Lets masks be of what the server found in the photo, which changes nothing of it.
+    void learn(const elea::bridge::FoundSubject &found);
     // Where it is developed for a PhotoPreview.
     Darkroom *darkroom();
 

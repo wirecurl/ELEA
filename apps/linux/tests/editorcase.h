@@ -161,6 +161,12 @@ protected:
         return answered(elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None);
     }
 
+    static PhotoLibrary::SubjectAnswer foundTheSky()
+    {
+        return std::make_shared<const elea::bridge::SubjectAnswer>(
+            elea::bridge::SubjectAnswer{elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundSky()});
+    }
+
     // Which only a server that draws them lets one change.
     void openMasks()
     {

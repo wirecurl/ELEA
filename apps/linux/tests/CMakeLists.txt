@@ -93,7 +93,7 @@ target_link_libraries(tst_people PRIVATE eleauiplugin)
 elea_test(tst_peoplepage)
 target_link_libraries(tst_peoplepage PRIVATE eleauiplugin)
 # In several parts, for one alone would take longer than all the others.
-foreach(name tst_photoeditor tst_editorfinds tst_editordetail)
+foreach(name tst_photoeditor tst_editorfinds tst_editordetail tst_improvements)
     elea_test(${name})
     target_sources(${name} PRIVATE editorcase.h)
     target_link_libraries(${name} PRIVATE eleauiplugin)

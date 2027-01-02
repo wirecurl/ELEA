@@ -82,6 +82,7 @@ qt_add_qml_module(eleaui
         src/household.cpp src/household.h
         src/idlewatch.cpp src/idlewatch.h
         src/imageprovider.cpp src/imageprovider.h
+        src/improvements.cpp src/improvements.h
         src/keywordoffer.cpp src/keywordoffer.h
         src/labeldraft.cpp src/labeldraft.h
         src/lookrun.cpp src/lookrun.h
@@ -206,6 +207,8 @@ qt_add_qml_module(eleaui
         qml/LightControls.qml
         qml/ColourControls.qml
         qml/DetailControls.qml
+        qml/ImprovementChips.qml
+        qml/ImprovementControls.qml
         qml/LookControls.qml
         qml/LookActions.qml
         qml/LookDialog.qml

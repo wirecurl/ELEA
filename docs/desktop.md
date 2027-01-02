@@ -503,6 +503,16 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   and the editor says why; there is no correction then. The presets come with every refresh and are kept in the store.
   The table of an imported look is named by its content, so the cache keeps it as it is; a look without its table cannot
   be chosen. Signing out removes both. A preset with settings only a newer version knows is counted, not offered.
+- **Improvements of the sky** (see [Concept](concept.md#masks)) have their place beside the looks, where chips choose
+  between the whole photo and its sky. What each is, whether it suits the photo and how strong it begins comes from
+  `crates/editing`, which reads the photo as it is kept here. The chip is there where the server said last that it finds
+  the sky, or where a mask of the photo tells where that is.
+  - **The search begins by itself** once the photo is open and ends with that photo. It has a thread of its own, so a mask
+    somebody asks for meanwhile does not wait behind it. What goes wrong is said only to those who choose the sky, which
+    tries once more. What it finds serves masks as well, and the other way round.
+  - **Offline** an improvement that was saved can be made stronger, replaced or taken away, as the maps of masks are kept
+    with the photo.
+  - The arrow keys go through the tiles, Enter lays one on, and once more takes it away, which a screen reader says.
 - **A look over many photos** is chosen on the first of them, from the menu of the bar for picked photos and the context
   menu, with the controls of the editor. Every photo is fitted on its own by its thumbnail, on up to four processors,
   with a handful of photos in memory at a time. Nothing is saved before all are fitted, so closing the dialog, signing

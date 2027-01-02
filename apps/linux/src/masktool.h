@@ -135,6 +135,8 @@ public:
     enum class Search { None, Running, NothingClear, Alone, Choosing, Failed, NoRoom };
     Q_ENUM(Search)
 
+    static Full toFull(elea::bridge::MaskFull full);
+
     explicit MaskTool(QObject *parent = nullptr);
     ~MaskTool() override;
 
@@ -223,6 +225,8 @@ public:
     Q_INVOKABLE void beginShape(MaskTool::Joining joining);
     // Also puts away what is told of the last one.
     Q_INVOKABLE void stopSearch();
+    // The same for one that is for a further shape, as the masks have other places now.
+    Q_INVOKABLE void stopJoining();
     // Who of `persons` is at a point of the frame, by their index; -1 for nobody.
     Q_INVOKABLE int personAt(QPointF at) const;
     Q_INVOKABLE void choosePerson(int index);

@@ -3415,6 +3415,97 @@
     </message>
 </context>
 <context>
+    <name>ImprovementChips</name>
+    <message>
+        <source>What should look better?</source>
+        <translation>Was soll besser werden?</translation>
+    </message>
+    <message>
+        <source>%1, is being looked for</source>
+        <translation>%1, wird gesucht</translation>
+    </message>
+    <message>
+        <source>Whole photo</source>
+        <translation>Ganzes Foto</translation>
+    </message>
+    <message>
+        <source>Sky</source>
+        <translation>Himmel</translation>
+    </message>
+</context>
+<context>
+    <name>ImprovementControls</name>
+    <message>
+        <source>This may take some seconds.</source>
+        <translation>Das kann einige Sekunden dauern.</translation>
+    </message>
+    <message>
+        <source>Bluer</source>
+        <translation>Blauer</translation>
+    </message>
+    <message>
+        <source>Dramatic</source>
+        <translation>Dramatisch</translation>
+    </message>
+    <message>
+        <source>Evening light</source>
+        <translation>Abendlicht</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <comment>improvement</comment>
+        <translation>Ohne</translation>
+    </message>
+    <message>
+        <source>This sky is almost only white. There is nothing in it to bring out.</source>
+        <translation>Dieser Himmel ist fast nur weiß. Darin gibt es nichts, was sich hervorholen lässt.</translation>
+    </message>
+    <message>
+        <source>There is nothing here that suits a dark night sky.</source>
+        <translation>Für einen dunklen Nachthimmel gibt es hier nichts Passendes.</translation>
+    </message>
+    <message>
+        <source>This sky glows already and would not get any nicer.</source>
+        <translation>Dieser Himmel leuchtet schon von selbst und wird davon nicht schöner.</translation>
+    </message>
+    <message>
+        <source>“Bluer” is missing because there is hardly any blue in this sky.</source>
+        <translation>„Blauer“ fehlt, weil dieser Himmel kaum Blau enthält.</translation>
+    </message>
+    <message>
+        <source>“Dramatic” is missing because there are hardly any clouds.</source>
+        <translation>„Dramatisch“ fehlt, weil kaum Wolken zu sehen sind.</translation>
+    </message>
+    <message>
+        <source>“Evening light” is missing because this sky is all blue.</source>
+        <translation>„Abendlicht“ fehlt, weil dieser Himmel ganz blau ist.</translation>
+    </message>
+    <message>
+        <source>“Evening light” is missing because it would turn this sky greenish.</source>
+        <translation>„Abendlicht“ fehlt, weil dieser Himmel davon grünlich würde.</translation>
+    </message>
+    <message>
+        <source>“%1” was taken away.</source>
+        <translation>„%1“ wurde weggenommen.</translation>
+    </message>
+    <message>
+        <source>Sky</source>
+        <translation>Himmel</translation>
+    </message>
+    <message>
+        <source>Adjust: go on with it as masks</source>
+        <translation>Anpassen: als Masken weiter bearbeiten</translation>
+    </message>
+    <message>
+        <source>Strength</source>
+        <translation>Stärke</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+</context>
+<context>
     <name>InfoPanel</name>
     <message>
         <source>Add name…</source>
@@ -5159,6 +5250,14 @@
 </context>
 <context>
     <name>PhotoEditorView</name>
+    <message>
+        <source>The sky or people can be improved on their own, too. “Subject selection” has to be on for that, in the browser in the administration.</source>
+        <translation>Auch der Himmel oder Personen allein lassen sich verbessern. Dafür muss im Browser in der Verwaltung die „Motivauswahl“ eingeschaltet sein.</translation>
+    </message>
+    <message>
+        <source>The sky or people can be improved on their own, too. In the browser, the administration says what is still missing for that under “Subject selection”.</source>
+        <translation>Auch der Himmel oder Personen allein lassen sich verbessern. Was dafür noch fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“.</translation>
+    </message>
     <message>
         <source>Back to the original.</source>
         <translation>Es gilt wieder das Original.</translation>

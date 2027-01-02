@@ -130,24 +130,6 @@ MaskJoining toBridge(MaskTool::Joining joining)
     return MaskJoining::Add;
 }
 
-MaskTool::Full toFull(MaskFull full)
-{
-    switch (full) {
-    case MaskFull::Masks:
-        return MaskTool::Full::Masks;
-    case MaskFull::Parts:
-        return MaskTool::Full::Parts;
-    case MaskFull::Shapes:
-        return MaskTool::Full::Shapes;
-    case MaskFull::Subjects:
-        return MaskTool::Full::Subjects;
-    case MaskFull::OtherSubject:
-        return MaskTool::Full::OtherSubject;
-    default:
-        return MaskTool::Full::Nothing;
-    }
-}
-
 MaskGrip toBridge(MaskTool::Grip grip)
 {
     switch (grip) {
@@ -216,6 +198,24 @@ bool isOfPerson(MaskTool::Kind kind)
 }
 
 } // namespace
+
+MaskTool::Full MaskTool::toFull(MaskFull full)
+{
+    switch (full) {
+    case MaskFull::Masks:
+        return MaskTool::Full::Masks;
+    case MaskFull::Parts:
+        return MaskTool::Full::Parts;
+    case MaskFull::Shapes:
+        return MaskTool::Full::Shapes;
+    case MaskFull::Subjects:
+        return MaskTool::Full::Subjects;
+    case MaskFull::OtherSubject:
+        return MaskTool::Full::OtherSubject;
+    default:
+        return MaskTool::Full::Nothing;
+    }
+}
 
 MaskTool::MaskTool(QObject *parent)
     : QObject(parent)
@@ -844,6 +844,12 @@ void MaskTool::setAnswer(const PhotoLibrary::PersonsAnswer &answer)
     take();
 }
 
+void MaskTool::stopJoining()
+{
+    if (m_wanted && m_wanted->joining)
+        stopSearch();
+}
+
 // Goes on with the answer, though not while something is held: another mask would come under it, or a choice.
 void MaskTool::take()
 {
@@ -900,8 +906,7 @@ void MaskTool::finish(const PhotoLibrary::PersonsAnswer &answer)
 
 void MaskTool::addFound(const elea::bridge::FoundSubject &found, const Wanted &wanted)
 {
-    m_editor->darkroom()->learnSubject(found);
-    m_editor->change([&found](elea::bridge::Editor &editor) { editor.use_subject(found); });
+    m_editor->learn(found);
     // Others may have come since it was asked for.
     if (const Full full = fullFor(wanted); full != Full::Nothing) {
         setSearch(Search::NoRoom, PhotoLibrary::Problem::None, full);

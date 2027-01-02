@@ -13,6 +13,7 @@ use elea_library::{
 
 use criteria::{criteria_are_set, new_criteria};
 use eyes::{EyeAnswer, EyeTask, EyeTool, most_eyes, new_eye_tool};
+use improvements::{Improvable, improvements_of};
 use masks::{
     MaskArea, Stroke, brush_radius, most_mask_shapes, most_masks, most_shapes, new_tolerance, number, subject_kind,
 };
@@ -24,6 +25,7 @@ use versions::{CopiedVersions, PhotoState, PhotoStates, new_copied_versions, ori
 mod contents;
 mod criteria;
 mod eyes;
+mod improvements;
 mod labels;
 mod masks;
 mod persons;
@@ -1541,6 +1543,51 @@ mod ffi {
         GreyAround,
     }
 
+    /// What of a photo they are for.
+    #[repr(u32)]
+    enum Improved {
+        Sky,
+        /// All persons, one of them or what else the photo is of.
+        Subject,
+    }
+
+    /// Why one does not suit a photo, as `elea_library::Unsuited` has it.
+    #[repr(u32)]
+    enum Unsuited {
+        Nothing,
+        White,
+        Dark,
+        Glowing,
+        NoBlue,
+        NoClouds,
+        OnlyBlue,
+        Greenish,
+        Alone,
+        Colourless,
+    }
+
+    /// How strong one begins in a photo, 1 to 100; 0 when it is `unsuited`.
+    struct ImprovementStart {
+        improvement: Improvement,
+        strength: u32,
+        unsuited: Unsuited,
+    }
+
+    /// The one a photo has. With a `strength` of 0 it has none, and nothing else is meaningful.
+    struct LaidImprovement {
+        improvement: Improvement,
+        strength: u32,
+        /// The first of its masks.
+        mask: u32,
+        subject: Box<Improvable>,
+    }
+
+    /// A photo with an improvement, which is meaningful unless it is `full`.
+    struct ImprovedStage {
+        full: MaskFull,
+        stage: Box<Stage>,
+    }
+
     /// What a change of a photo did, or a part of that.
     #[repr(u32)]
     enum PhraseKind {
@@ -2676,6 +2723,29 @@ mod ffi {
         fn use_subject(self: &mut Editor, found: &FoundSubject);
         /// Whether they may be of one of this kind, which is known by the masks there are or since then.
         fn has_subject(self: &Editor, kind: SubjectKind) -> bool;
+        /// What of a photo an improvement can be of, if that is known.
+        type Improvable;
+        fn is_any(self: &Improvable) -> bool;
+        fn is_same(self: &Improvable, other: &Improvable) -> bool;
+        /// What masks may be of, as `has_subject` has it.
+        fn improvable(self: &Editor, kind: SubjectKind) -> Box<Improvable>;
+        /// In the order in which they are offered.
+        fn improvements_of(improved: Improved) -> Vec<Improvement>;
+        /// How they begin in the photo without its edit. Empty when next to nothing of the subject is there, or the room does
+        /// not know where.
+        fn starts_on(self: &Darkroom, subject: &Improvable) -> Vec<ImprovementStart>;
+        fn improvement(self: &Editor, improved: Improved) -> LaidImprovement;
+        /// Puts one in the place of that which the photo has, or with a `strength` of 0 none. What follows one that is `held`
+        /// by a slider belongs to the same step. What there is no room for changes nothing.
+        fn improve(
+            self: &mut Editor,
+            subject: &Improvable,
+            improvement: Improvement,
+            strength: u32,
+            held: bool,
+        ) -> MaskFull;
+        /// What that would make of the photo.
+        fn improved(self: &Editor, subject: &Improvable, improvement: Improvement, strength: u32) -> ImprovedStage;
         /// Adds a mask that changes nothing yet, a gradient or a circle to the middle of what the crop leaves; its place, -1
         /// when there is no room for one or it is to be of a subject and none is known.
         fn add_mask(self: &mut Editor, kind: MaskKind) -> i32;

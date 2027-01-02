@@ -445,7 +445,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     m_pool.setMaxThreadCount(1);
     m_longWorker.setMaxThreadCount(1);
     m_pictureWorker.setMaxThreadCount(1);
-    m_subjectWorker.setMaxThreadCount(1);
+    m_subjectWorker.setMaxThreadCount(2);
     const QByteArray codecs = decodedCodecs();
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();

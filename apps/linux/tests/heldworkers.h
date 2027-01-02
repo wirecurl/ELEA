@@ -11,18 +11,19 @@
 class HeldWorkers
 {
 public:
-    // The library has a single worker of each kind.
     explicit HeldWorkers(PhotoLibrary &library)
         : HeldWorkers(library.workers())
     {
     }
     explicit HeldWorkers(QThreadPool &workers)
     {
-        workers.start([held = m_held] { held->acquire(); });
+        for (; m_count < workers.maxThreadCount(); ++m_count)
+            workers.start([held = m_held] { held->acquire(); });
     }
-    ~HeldWorkers() { m_held->release(); }
+    ~HeldWorkers() { m_held->release(m_count); }
     Q_DISABLE_COPY_MOVE(HeldWorkers)
 
 private:
+    int m_count = 0;
     std::shared_ptr<QSemaphore> m_held = std::make_shared<QSemaphore>();
 };
