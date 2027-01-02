@@ -471,7 +471,11 @@ private slots:
         click("improvement3");
         const QQuickItem *laid = part("chosenImprovement");
         QTRY_VERIFY(page->property("contentY").toReal() > 0);
-        QVERIFY(laid->mapToItem(page, QPointF(0, laid->height())).y() <= page->height());
+        // The name of the chosen tile may take a line more in its weight, which moves that down with the next frame.
+        QTRY_VERIFY(laid->mapToItem(page, QPointF(0, laid->height())).y() <= page->height());
+        // And stays there once the view is let go of.
+        const qreal end = laid->mapToItem(page, QPointF(0, laid->height())).y() + page->property("contentY").toReal();
+        QVERIFY(end < page->property("contentHeight").toReal());
     }
 
     void onePersonIsNotAskedFor()

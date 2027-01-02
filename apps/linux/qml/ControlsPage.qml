@@ -7,12 +7,18 @@ ScrollView {
 
     // What the content may reach over its edges by; the view cuts off the rest.
     readonly property real slack: 8
-    // What to show with the next frame, as what got the focus. One that just appeared has its place only once that is
-    // laid out.
+    // What to show with the next frame. One that just appeared, or that something above it makes room for, has its place
+    // only once that is laid out.
     property Item reached: null
 
-    // Scrolls no further than it takes to see all of an item, and not at all where everything has room.
+    // Brings all of an item into view, now and where the next frame has it.
     function show(item: Item) {
+        root.scrollTo(item)
+        root.reached = item
+    }
+
+    // Scrolls no further than it takes, and not at all where everything has room.
+    function scrollTo(item: Item) {
         const view = root.contentItem as Flickable
         // The layouts around one that just came up have not made room for it yet.
         const around = []
@@ -29,6 +35,8 @@ ScrollView {
     }
 
     contentWidth: availableWidth
+    // By itself the view leaves out how far down the content begins, which is also how much room there is below it.
+    contentHeight: root.contentChildren.length > 0 ? root.contentChildren[0].implicitHeight + 2 * root.contentChildren[0].y : 0
 
     Connections {
         target: root.Window.window
@@ -38,7 +46,6 @@ ScrollView {
             for (let item = focused; item !== null; item = item.parent) {
                 if (item === root.contentItem) {
                     root.show(focused)
-                    root.reached = focused
                     return
                 }
             }
@@ -46,7 +53,7 @@ ScrollView {
         // Follows the layout of a frame.
         function onAfterAnimating() {
             if (root.reached !== null)
-                root.show(root.reached)
+                root.scrollTo(root.reached)
             root.reached = null
         }
     }
