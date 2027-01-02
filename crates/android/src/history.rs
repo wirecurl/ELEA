@@ -108,6 +108,8 @@ fn kind_name(kind: MaskKind) -> &'static str {
         MaskKind::Background => "BACKGROUND",
         MaskKind::Sky => "SKY",
         MaskKind::AroundSky => "AROUND_SKY",
+        MaskKind::Person => "PERSON",
+        MaskKind::AroundPerson => "AROUND_PERSON",
     }
 }
 
@@ -207,7 +209,7 @@ exported! { "elea.engine.Native"
         let size = Rows::new(0..height, width, height)?.full;
         let history: Value = serde_json::from_str(&text(env, &history)?).map_err(|_| Error::History)?;
         let entries = history.get("entries").and_then(Value::as_array).ok_or(Error::History)?;
-        Ok(HISTORIES.keep(elea_editing::versions(entries, size, Subjects::All)))
+        Ok(HISTORIES.keep(elea_editing::versions(entries, size, Subjects::NoPersons)))
     }
 
     fn close_history<'local>(_env, history: jlong) -> () {

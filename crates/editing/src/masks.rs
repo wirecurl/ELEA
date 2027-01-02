@@ -48,9 +48,14 @@ pub enum MaskKind {
     Sky,
     /// Everything but the sky.
     AroundSky,
+    /// One of the persons in the photo.
+    Person,
+    /// Everything but one of them.
+    AroundPerson,
 }
 
-/// What a mask of a photo is called: its kind, and its number among those of that kind, from 1 on.
+/// What a mask of a photo is called: its kind, and its number among those of that kind, from 1 on. That of a person is
+/// the number of the person, which all but them has as well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaskName {
     pub kind: MaskKind,
@@ -190,9 +195,27 @@ impl MaskMap {
 /// What the masks of a photo are called.
 #[must_use]
 pub fn mask_name(masks: &[Mask], index: usize) -> Option<MaskName> {
-    let kind = kind_of(masks.get(index)?);
-    let number = masks[..=index].iter().filter(|mask| kind_of(mask) == kind).count();
+    let mask = masks.get(index)?;
+    let kind = kind_of(mask);
+    let number = match &mask.subject {
+        Some(subject) if subject.kind == SubjectKind::Person => number_of_person(masks, subject),
+        _ => masks[..=index].iter().filter(|mask| kind_of(mask) == kind).count(),
+    };
     Some(MaskName { kind, number })
+}
+
+/// Among the persons that masks are named after, in the order of their first masks.
+fn number_of_person(masks: &[Mask], person: &MaskSubject) -> usize {
+    let mut before: Vec<_> = masks
+        .iter()
+        .filter_map(|mask| mask.subject.as_ref())
+        .take_while(|subject| *subject != person)
+        .filter(|subject| subject.kind == SubjectKind::Person)
+        .map(|subject| &subject.map)
+        .collect();
+    before.sort_unstable();
+    before.dedup();
+    before.len() + 1
 }
 
 #[must_use]
@@ -210,11 +233,12 @@ fn kind_of_shape(shape: &MaskShape<'_>, is_around: bool) -> MaskKind {
         (Some(_), ..) => MaskKind::Gradient,
         (_, Some(_), _) => MaskKind::Circle,
         (_, _, Some(subject)) => match (subject.kind, is_around) {
-            // Edits with a mask of a person are left to the server, so none is ever named.
-            (SubjectKind::Subject | SubjectKind::Person, false) => MaskKind::Subject,
-            (SubjectKind::Subject | SubjectKind::Person, true) => MaskKind::Background,
+            (SubjectKind::Subject, false) => MaskKind::Subject,
+            (SubjectKind::Subject, true) => MaskKind::Background,
             (SubjectKind::Sky, false) => MaskKind::Sky,
             (SubjectKind::Sky, true) => MaskKind::AroundSky,
+            (SubjectKind::Person, false) => MaskKind::Person,
+            (SubjectKind::Person, true) => MaskKind::AroundPerson,
         },
         _ => MaskKind::Brush,
     }
@@ -958,6 +982,31 @@ mod tests {
         }
         let taken = joined_as(joined(&background, Joining::Add).parts.remove(0), Joining::Subtract);
         assert_eq!(kind_of_part(&taken), MaskKind::Subject, "what lies around it is what is left");
+    }
+
+    #[test]
+    fn a_mask_of_a_person_has_the_number_of_the_person() {
+        let of = |map: &str, kind, inverted| Mask {
+            subject: Some(MaskSubject { map: map.repeat(32), kind }),
+            inverted,
+            ..Mask::default()
+        };
+        let person = |map, inverted| of(map, SubjectKind::Person, inverted);
+        let masks = [
+            of("0a", SubjectKind::Subject, false),
+            person("5b", true),
+            person("0a", false),
+            person("5b", true),
+            person("5b", false),
+        ];
+        let names: Vec<_> = (0..masks.len()).filter_map(|index| mask_name(&masks, index)).collect();
+        let name = |kind, number| MaskName { kind, number };
+        let (of, around) = (MaskKind::Person, MaskKind::AroundPerson);
+        assert_eq!(
+            names,
+            [name(MaskKind::Subject, 1), name(around, 1), name(of, 2), name(around, 1), name(of, 1)],
+            "whoever has the first mask is the first, with all masks of them and around them"
+        );
     }
 
     #[test]

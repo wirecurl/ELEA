@@ -22,26 +22,27 @@ const RETOUCH: &str = "retouch";
 const EYES: &str = "eyes";
 const RAW: &str = "raw";
 
-/// What an app does with masks of the subject of a photo and of its sky.
+/// What an app does with masks of what the server finds in a photo.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Subjects {
     /// It leaves edits with them to the server, as those of a later version.
     #[default]
     Unknown,
-    /// It draws the subject and the sky, two of them in one photo as well.
+    /// It draws the subject and the sky, two of them in one photo as well. It has no words for a person yet, so it
+    /// leaves edits with one to the server.
+    NoPersons,
     All,
 }
 
 impl Subjects {
     fn draws(self, masks: &[Mask]) -> bool {
-        match (self, &Mask::subjects_of(masks)[..]) {
-            (_, []) => true,
-            // No app has words for a person yet, so it could not tell what such a mask is of.
-            (Self::All, subjects) => {
-                subjects.len() <= MAX_SUBJECTS && subjects.iter().all(|subject| subject.kind != SubjectKind::Person)
-            }
-            (Self::Unknown, _) => false,
-        }
+        let subjects = Mask::subjects_of(masks);
+        subjects.len() <= MAX_SUBJECTS
+            && subjects.iter().all(|subject| match self {
+                Self::Unknown => false,
+                Self::NoPersons => subject.kind != SubjectKind::Person,
+                Self::All => true,
+            })
     }
 }
 
@@ -665,26 +666,30 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sky_and_a_second_subject_are_for_apps_that_draw_them_and_stay() {
+    fn every_kind_and_a_second_subject_are_for_apps_that_draw_them_and_stay() {
         let of = |map: &str, kind: &str| json!({ "subject": { "map": map.repeat(32), "kind": kind } });
         let subject = json!({ "subject": { "map": "0a".repeat(32) } });
         let third = json!([subject, of("5b", "sky"), of("77", "sky")]);
+        // By apps without persons, and by those with all there is.
         for (masks, is_drawn) in [
-            (json!([of("5b", "sky")]), true),
-            (json!([subject, of("5b", "sky")]), true),
-            (json!([subject, { "subject": { "map": "5b".repeat(32) } }]), true),
-            (json!([of("5b", "person")]), false),
-            (json!([subject, of("5b", "person")]), false),
-            (json!([of("5b", "moon")]), false),
-            (third, false),
+            (json!([of("5b", "sky")]), [true, true]),
+            (json!([subject, of("5b", "sky")]), [true, true]),
+            (json!([subject, { "subject": { "map": "5b".repeat(32) } }]), [true, true]),
+            (json!([of("5b", "person")]), [false, true]),
+            (json!([subject, of("5b", "person")]), [false, true]),
+            (json!([of("77", "person"), of("5b", "person")]), [false, true]),
+            (json!([of("5b", "moon")]), [false, false]),
+            (third, [false, false]),
         ] {
             let later = settings(&json!({ "adjustments": { "contrast": 5.0 }, "masks": masks }));
             assert!(
                 later.is_of_a_later_version(Subjects::Unknown) && !later.is_all_known(Subjects::Unknown),
                 "{masks}"
             );
-            assert_eq!(later.is_of_a_later_version(Subjects::All), !is_drawn, "{masks}");
-            assert_eq!(later.is_all_known(Subjects::All), is_drawn, "{masks}");
+            for (subjects, is_drawn) in [Subjects::NoPersons, Subjects::All].into_iter().zip(is_drawn) {
+                assert_eq!(later.is_of_a_later_version(subjects), !is_drawn, "{subjects:?} {masks}");
+                assert_eq!(later.is_all_known(subjects), is_drawn, "{subjects:?} {masks}");
+            }
             let after = Settings::turned_by(Some(&later), 1).expect("an edit");
             assert_eq!(Settings::to_send(Some(&after)).0["masks"], masks);
         }

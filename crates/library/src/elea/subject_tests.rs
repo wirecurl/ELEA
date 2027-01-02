@@ -174,7 +174,7 @@ fn a_mask_of_one_person_is_left_to_the_server() {
     let asset = server.upload_quarters(&anna);
     edit_there(&server, &anna, asset, dark_around(vec![server.find_subject(asset, SubjectKind::Person)]));
     let directory = tempfile::tempdir().expect("temp dir");
-    let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::All);
+    let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::NoPersons);
     library.sign_in_elea(&server.url, &anna.username, PASSWORD, DEVICE).expect("sign in");
     wait_until(&events, || library.timeline(&Scope::Library).expect("timeline").len() == 1);
     let key = key_of(&library, &Scope::Library, asset);

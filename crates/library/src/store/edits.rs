@@ -22,14 +22,22 @@ pub(super) fn read_edits(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Res
     Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file, subjects })
 }
 
-fn subjects(drawn: bool) -> Subjects {
-    if drawn { Subjects::All } else { Subjects::Unknown }
+fn subjects(number: i64) -> Subjects {
+    [Subjects::NoPersons, Subjects::All].into_iter().find(|subjects| number_of(*subjects) == number).unwrap_or_default()
 }
 
-/// Lets SQL on this connection ask whether the app draws masks of the subject and of the sky.
+const fn number_of(subjects: Subjects) -> i64 {
+    match subjects {
+        Subjects::Unknown => 0,
+        Subjects::NoPersons => 1,
+        Subjects::All => 2,
+    }
+}
+
+/// Lets SQL on this connection ask which masks of what the server finds the app draws.
 pub(super) fn tell_of_subjects(connection: &Connection, subjects: Subjects) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
-    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(subjects == Subjects::All))
+    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(number_of(subjects)))
 }
 
 pub(super) fn subjects_of_app(connection: &Connection) -> rusqlite::Result<Subjects> {
@@ -843,6 +851,19 @@ mod tests {
         let summary = store.edit_summary(album.key).expect("summary").expect("the photo");
         assert_eq!((summary.shown, summary.later), (true, false));
         assert_eq!(store.stylable(&[album.key]).expect("which").photos, [album.key]);
+    }
+
+    #[test]
+    fn a_mask_of_a_person_is_drawn_only_by_an_app_with_words_for_persons() {
+        for (subjects, is_drawn) in [(Subjects::NoPersons, false), (Subjects::All, true)] {
+            let album = Album::of(subjects);
+            let mut edit = json!(cropped());
+            edit["masks"] = json!([{ "subject": { "map": "5b".repeat(32), "kind": "person" }, "inverted": true }]);
+            album.sync("pending", &edit, None);
+            assert_eq!(matches!(album.picture(), Picture::Made(_)), is_drawn, "{subjects:?}");
+            let summary = album.home.store.edit_summary(album.key).expect("summary").expect("the photo");
+            assert_eq!(summary.later, !is_drawn, "{subjects:?}");
+        }
     }
 
     #[test]
