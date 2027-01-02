@@ -39,10 +39,23 @@ apple() {
 
 groups_of() { codesign -d --entitlements - --xml "$1" 2>/dev/null | plutil -extract keychain-access-groups.0 raw - 2>/dev/null; }
 
+# The crates in the app that say of themselves that they are cryptography.
+encryption() {
+  LC_ALL=C comm -12 \
+    <(cargo metadata --locked --format-version 1 |
+      jq -r '.packages[] | select(.categories + .keywords | index("cryptography")) | .name' | LC_ALL=C sort -u) \
+    <(cargo tree --locked --package elea-ios --target aarch64-apple-ios --edges normal --prefix none |
+      cut -d ' ' -f 1 | LC_ALL=C sort -u)
+}
+
 archive() {
   local team number app group
   team=$(setting DEVELOPMENT_TEAM)
   : "${team:?is missing: DEVELOPMENT_TEAM in Config/Local.xcconfig}"
+  if ! diff Config/encryption.txt <(encryption) >&2; then
+    echo "the encryption in the app is not what was stated to Apple, see \"TestFlight\" in the README" >&2
+    exit 1
+  fi
   # Apple takes each number once and only a higher one than the last: the minute in UTC is both.
   number=$(date -u +%Y%m%d%H%M)
   rm -rf "$out"

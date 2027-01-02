@@ -1,0 +1,15 @@
+aws-lc-rs
+base64ct
+block-buffer
+const-oid
+crypto-common
+digest
+rustls
+rustls-pki-types
+rustls-webpki
+security-framework
+sha2
+siphasher
+subtle
+tokio-rustls
+zeroize

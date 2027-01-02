@@ -54,6 +54,10 @@ What is stated to Apple has to stay true:
   (rustls with AWS-LC) for HTTPS and hashes files with SHA-256: standard algorithms in addition to those of the system,
   none of its own. That is not the exemption for apps that use only the encryption of iOS. Apple wants the French
   declaration for it once the app is in the App Store in France.
+  The answer holds as long as the encryption stays the same. `archive` stops when the crates for it differ from
+  `Config/encryption.txt`, but sees only those that call themselves `cryptography`. Another library or algorithm,
+  end-to-end encryption and a release in the App Store need a new decision by the owner of the account, and only then a
+  new list.
 
 `node scripts/lucide-icons.mjs` writes the icons of Lucide that its list names into the asset catalog; it reads them
 from the web app's packages (`pnpm install` in `apps/web`).
