@@ -1613,16 +1613,24 @@ public class Library private constructor(
         (if (ofPeople) peopleRevision else revision).update { it + 1 }
     }
 
-    /** Sends queued changes one at a time. One that cannot get through now holds up those after it. */
+    /**
+     * Sends queued changes one at a time. One that cannot get through now holds up those after it. After the server was
+     * out of sight, an edit goes only once a sync has told what it did meanwhile. No sync waits for the queue.
+     */
     private suspend fun send() {
         var failures = 0
         while (true) {
             try {
                 val next = if (status.value.signedOut) null else changes.next()
-                if (next == null) outbox.receive() else send(next)
-                failures = 0
+                if (next?.field?.overwritesEdits == true && !catchUp()) {
+                    failures += 1
+                } else {
+                    if (next == null) outbox.receive() else send(next)
+                    failures = 0
+                }
             } catch (e: ApiException) {
                 report(e)
+                loseSight()
                 failures += 1
             } catch (_: SQLiteException) {
                 mutableStatus.update { it.copy(problem = Problem.STORAGE) }
@@ -1754,6 +1762,7 @@ public class Library private constructor(
         while (true) {
             val opened = TimeSource.Monotonic.markNow()
             var connected = false
+            loseSight()
             try {
                 api.changeEvents {
                     connected = true
@@ -1762,6 +1771,8 @@ public class Library private constructor(
             } catch (e: ApiException) {
                 // A stream that breaks off says nothing yet; the next try shows whether the server is still there.
                 if (!connected) report(e)
+            } finally {
+                loseSight()
             }
             if (opened.elapsedNow() >= HEALTHY) failures = 0
             failures += 1
@@ -1773,6 +1784,24 @@ public class Library private constructor(
     private val syncing = Mutex()
     private var covered = 0L
 
+    private val begunSyncs = AtomicLong()
+    private val lastSuccess = AtomicLong()
+
+    /** The syncs that had begun when the server was last out of sight: only a later one knows all it did by then. */
+    private val lastBlind = AtomicLong()
+
+    /** Notes that the server may do what nobody here is told of. */
+    private fun loseSight() = lastBlind.set(begunSyncs.get())
+
+    /** Syncs if that was so since the last time, and says whether the store knows what the server did by then. */
+    private suspend fun catchUp(): Boolean {
+        fun isDone() = lastSuccess.get() > lastBlind.get()
+        if (isDone()) return true
+        refresh()
+        // It woke the queue, which would ask a server that syncs but takes no changes again and again without a pause.
+        return isDone().also { if (it) outbox.tryReceive() }
+    }
+
     /**
      * Brings the store up to date; [status] tells how that went. Only one sync runs at a time: whoever asks meanwhile
      * waits for one that begins after they asked.
@@ -1782,6 +1811,7 @@ public class Library private constructor(
         syncing.withLock {
             if (covered >= request || status.value.signedOut) return
             val covers = requested.get()
+            val number = begunSyncs.incrementAndGet()
             mutableStatus.update { it.copy(syncing = true) }
             try {
                 // What the server had before all that follows is in what follows, and no change needs to stay on top.
@@ -1801,6 +1831,7 @@ public class Library private constructor(
                 }
                 told?.let(household.inbox::keep)
                 mutableStatus.update { it.copy(complete = true, problem = null) }
+                lastSuccess.set(number)
                 refreshed.update { it + 1 }
                 outdated.trySend(Unit)
                 // The server answers again; changes that wait for it need not wait any longer.

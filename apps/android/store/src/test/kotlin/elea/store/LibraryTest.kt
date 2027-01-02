@@ -13,6 +13,7 @@ import elea.media.hashed
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -1002,6 +1003,125 @@ class LibraryTest {
                     ?.edit
                     ?.colour,
             )
+        }
+
+    private fun contrast(amount: Int) = """{"adjustments":{"contrast":$amount.0}}"""
+
+    /** What the server is asked for about photos and edits from the call on, in order. */
+    private fun answering(
+        edit: String,
+        command: () -> MockResponse = { answer("{}") },
+    ): List<String> {
+        val order = CopyOnWriteArrayList<String>()
+        sync = {
+            order += "sync"
+            answer(page(assets = listOf(asset(1, edit = edit)), cursor = "9"))
+        }
+        media = { answer("""{"version":"1","needsSetup":false,"passkeys":true,"editing":13}""") }
+        posted = { _, _ ->
+            order += "command"
+            command()
+        }
+        return order
+    }
+
+    /** One photo with two edits that wait, as the server is away. */
+    private suspend fun Library.withWaiting(): LongArray {
+        val photo = longArrayOf(with(elea.store.asset(1)))
+        posted = { _, _ -> refusal(503, "unavailable") }
+        sync = { refusal(503, "unavailable") }
+        for (amount in 5..6) edit(EditChange.Set(PhotoEdit(), contrast(amount)), photo)
+        status.first { it.waiting == 2 && it.problem == Problem.SERVER && !it.syncing }
+        return photo
+    }
+
+    private val hazy = edit(rendering = 0x900, settings = settings(more = ""","adjustments":{"haze":3}"""))
+
+    @Test
+    fun `what a later app did while an edit waited is known before that is sent`() {
+        for (isRestarted in listOf(false, true)) {
+            var photo = longArrayOf()
+            lateinit var order: List<String>
+            val check: suspend (Library) -> Unit = { library ->
+                // Has the library try what waits once more.
+                library.edit(EditChange.Turn(1), photo)
+                repeat(2) { assertEquals("unknown_edit", library.refused.first().code) }
+                library.status.first { it.waiting == 0 }
+                assertEquals("only the turn", listOf("sync", "command"), order.take(2))
+                assertEquals(1, order.count { it == "command" })
+            }
+            test { library ->
+                photo = library.withWaiting()
+                if (!isRestarted) {
+                    order = answering(hazy)
+                    check(library)
+                }
+            }
+            if (isRestarted) {
+                order = answering(hazy)
+                test { check(it) }
+            }
+            folder.root.resolve(ME).deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `edits that waited are sent in their order after one sync`() =
+        test { library ->
+            val photo = library.withWaiting()
+            val order = answering(edit(rendering = 0x900))
+            library.edit(EditChange.Turn(1), photo)
+            library.status.first { it.waiting == 0 }
+            assertEquals(listOf("sync", "command", "command", "command"), order.take(4))
+        }
+
+    @Test
+    fun `a server that syncs and takes no edits is not asked without a pause`() =
+        test { library ->
+            val photo = library.withWaiting()
+            val order = answering(edit(rendering = 0x900)) { refusal(503, "unavailable") }
+            library.edit(EditChange.Turn(1), photo)
+            while ("command" !in order) delay(20)
+            delay(500)
+            assertEquals(listOf("sync", "command"), order)
+        }
+
+    @Test
+    fun `an edit waits, and the library says why, while nobody can read what the server tells`() =
+        test { library ->
+            val photo = library.withWaiting()
+            val order = answering(hazy)
+            sync = { answer("<html>") }
+            library.edit(EditChange.Turn(1), photo)
+            library.status.first { it.problem == Problem.SERVER && !it.syncing }
+            assertEquals(3, library.status.value.waiting)
+            assertEquals("not even the turn overtakes them", emptyList<String>(), order)
+
+            sync = { answer(page(assets = listOf(asset(1)), cursor = "9")) }
+            library.refresh()
+            library.status.first { it.waiting == 0 }
+            assertEquals(List(3) { "command" }, order)
+        }
+
+    @Test
+    fun `what a later app did while nobody followed the library is known before an edit is sent`() =
+        test { library ->
+            val photo = longArrayOf(library.with(asset(1)))
+            val opened = CountDownLatch(1)
+            events = {
+                opened.countDown()
+                answer("event: change\ndata: {\"seq\":1}\n\n")
+            }
+            withContext(Dispatchers.Default) {
+                val following = launch { library.follow(flowOf(Unit)) }
+                withContext(Dispatchers.IO) { opened.await() }
+                following.cancelAndJoin()
+            }
+
+            val order = answering(hazy)
+            library.edit(EditChange.Set(PhotoEdit(), contrast(5)), photo)
+            assertEquals("unknown_edit", library.refused.first().code)
+            assertEquals(0, order.count { it == "command" })
         }
 
     @Test

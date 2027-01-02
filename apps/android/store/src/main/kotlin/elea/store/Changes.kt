@@ -139,6 +139,9 @@ internal enum class Field(
     /** Whether it is about how photos are shown. */
     val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_STYLE, PHOTO_UNDO)
 
+    /** Whether it takes the place of what the edits of its photos were before. */
+    val overwritesEdits: Boolean get() = this == PHOTO_EDIT || this == PHOTO_STYLE
+
     /** Whether it is about the versions of a photo alone. */
     val isOfVersions: Boolean get() = this in setOf(VERSION_KEPT, VERSION_RENAMED, VERSION_DROPPED)
 

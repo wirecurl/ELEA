@@ -1040,7 +1040,7 @@ internal fun isOutdated(
     change: QueuedChange,
     rules: EditRules,
 ): Boolean =
-    change.field in listOf(Field.PHOTO_EDIT, Field.PHOTO_STYLE) &&
+    change.field.overwritesEdits &&
         change.assetIds.any { id ->
             val now =
                 connection.query("SELECT settings FROM edits WHERE asset_id = ?", id) { it.getText(0) }.firstOrNull()
