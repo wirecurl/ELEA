@@ -36,13 +36,14 @@ struct PersonStage: View {
 /// What a person is called while one of them is chosen. VoiceOver has it from the name of their cut-out.
 private struct PersonLetter: View {
     let letter: String
+    var isSmall = false
 
     var body: some View {
         Text(verbatim: letter)
-            .type(.labelLarge)
+            .type(isSmall ? .bodySmall : .labelLarge, weight: .medium)
             .dynamicTypeSize(.large)
             .foregroundStyle(Palette.mark)
-            .frame(width: 24, height: 24)
+            .frame(width: isSmall ? 18 : 24, height: isSmall ? 18 : 24)
             .background(Palette.markEdge, in: .circle)
             .accessibilityHidden(true)
     }
@@ -137,23 +138,25 @@ extension PersonChoice {
     }
 }
 
-private struct CutOut: View {
+struct CutOut: View {
     let picture: UIImage?
     let letter: String
+    var isSmall = false
 
     var body: some View {
-        Color.clear
-            .frame(width: PersonChoice.cut.width, height: PersonChoice.cut.height)
+        let size = isSmall ? Improvements.cut : PersonChoice.cut
+        return Color.clear
+            .frame(width: size.width, height: size.height)
             .background(Palette.inactive)
             .overlay { if let picture { Image(uiImage: picture).resizable().scaledToFit() } }
             .clipShape(.rect(cornerRadius: 10, style: .continuous))
-            .overlay(alignment: .bottomLeading) { PersonLetter(letter: letter).padding(3) }
+            .overlay(alignment: .bottomLeading) { PersonLetter(letter: letter, isSmall: isSmall).padding(isSmall ? 1 : 3) }
             .padding(4)
             .contentShape(.rect)
     }
 }
 
-private extension PersonSide {
+extension PersonSide {
     var name: LocalizedStringResource {
         switch self {
         case .left: .editPersonsLeft

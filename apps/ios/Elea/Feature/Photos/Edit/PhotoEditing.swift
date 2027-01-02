@@ -346,15 +346,21 @@ final class EditDesk {
     /// Names who is at a place.
     func person(at place: CGPoint) -> String? { editor.personAt(x: place.x, y: place.y) }
 
-    /// Where somebody is in what the crop leaves of the photo, and what they look like in a picture of this shape and so many
-    /// pixels high.
-    func shape(of person: String, cut: CGSize, height: CGFloat) async -> (CGImage?, UIImage?) {
+    /// Where somebody is in what the crop leaves of the photo.
+    func area(ofPerson map: String) async -> CGImage? {
         let editor = editor
-        let shape = try? await blocking {
-            let picture = editor.personPicture(map: person, aspect: cut.width / cut.height, height: UInt32(height))
-            return (editor.personArea(map: person).flatMap(CGImage.covering), picture.flatMap(LoadedPicture.init)?.image)
-        }
-        return shape ?? (nil, nil)
+        return (try? await blocking { editor.personArea(map: map).flatMap(CGImage.covering) }) ?? nil
+    }
+
+    /// What somebody looks like, to be shown in this size on any screen.
+    func picture(ofPerson map: String, size: CGSize) async -> UIImage? {
+        let editor = editor
+        return
+            (try? await blocking {
+                editor.personPicture(map: map, aspect: size.width / size.height, height: UInt32(size.height * 3)).flatMap(
+                    LoadedPicture.init
+                )
+            })?.image
     }
 
     /// Where a mask is.

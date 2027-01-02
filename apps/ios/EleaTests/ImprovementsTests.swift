@@ -15,6 +15,7 @@ struct ImprovementsTests {
         desk = EditDesk(editor, session: Session(device: "") { _ in throw Problem.Unreachable }, developer: try Developer(), side: 2)
         improvements = Improvements(desk, rest: .zero)
         editor.change {
+            $0.missing = [.person]
             $0.starts["sky"] = [
                 ImprovementStart(improvement: .bluer, suit: .suits(strength: 55)),
                 ImprovementStart(improvement: .dramatic, suit: .not(reason: .noClouds)),
@@ -197,5 +198,134 @@ struct ImprovementsTests {
         #expect(improvements.told == told.joined(separator: " "))
         improvements.choose(try tile(.bluer))
         #expect(editor.now.improved.isEmpty)
+    }
+
+    /// The server finds persons as well, and these are in the photo: all of them and then each.
+    private func meet(_ somebody: [SomebodyState] = [], sky: Finding = .nothingClear, persons: Finding = .found) {
+        let suits = [Improvement.brighter, .standOut, .greyAround].map { ImprovementStart(improvement: $0, suit: .suits(strength: 50)) }
+        editor.change {
+            $0.missing = []
+            $0.somebody = somebody
+            $0.findings = [sky, persons]
+            for map in somebody.map(\.map) + ["subject"] { $0.starts[map] = suits }
+        }
+    }
+
+    private static let group = [somebody("all", nil), somebody("one", .left), somebody("other", .right)]
+
+    private static func somebody(_ map: String, _ side: PersonSide?, isFree: Bool = true) -> SomebodyState {
+        SomebodyState(map: map, side: side, isFree: isFree, isChosen: false)
+    }
+
+    /// Has the server be done with the sky and then with the persons.
+    private func look() async throws {
+        improvements.follow()
+        for count in 1...2 {
+            answer()
+            try await until { editor.now.sought.count == count }
+        }
+        try await until { improvements.state(of: .somebody) != .searching }
+    }
+
+    @Test func `persons are looked for after the sky`() async throws {
+        meet(Self.group)
+        improvements.follow()
+        #expect(improvements.parts == [.photo, .sky, .somebody] && improvements.sought(of: .somebody) == .person)
+        try await look()
+        #expect(editor.now.sought == [.sky, .person] && improvements.state(of: .somebody) == .found)
+        improvements.open(.somebody)
+        #expect(improvements.tiles.map(\.improvement) == [nil, .brighter, .standOut, .greyAround] && improvements.told == nil)
+        #expect(
+            improvements.choices.map(\.letter) == [nil, "A", "B"] && improvements.choices.map(\.state.isChosen) == [true, false, false]
+        )
+    }
+
+    @Test func `who asks for persons does not wait for the sky`() async throws {
+        meet(Self.group, sky: .found)
+        improvements.follow()
+        improvements.open(.somebody)
+        #expect(improvements.state == .searching && improvements.told == String(localized: .editPersonsSearching))
+        for _ in 1...2 { answer() }
+        try await until { improvements.state == .found && improvements.state(of: .sky) == .found }
+        #expect(Set(editor.now.sought) == [.sky, .person] && editor.now.sought.count == 2)
+    }
+
+    @Test func `an improvement goes over to who is chosen next`() async throws {
+        meet(Self.group)
+        try await look()
+        improvements.open(.somebody)
+        change { improvements.choose(improvements.choices[1]) }
+        try await until { improvements.state == .found }
+        #expect(improvements.choices[1].state.isChosen && editor.now.improved.isEmpty)
+        change { improvements.choose(try! tile(.brighter)) }
+        change { improvements.strength.onChange(70) }
+        let drags = editor.now.drags
+        change { improvements.choose(improvements.choices[2]) }
+        #expect(editor.now.improved == ["brighter 50", "brighter 70 of other"] && editor.now.drags == drags + 1)
+        change { improvements.choose(improvements.choices[2]) }
+        #expect(editor.now.improved.count == 2, "it is for them already")
+    }
+
+    @Test func `who has no room cannot be chosen, which it says`() async throws {
+        meet([Self.somebody("all", nil, isFree: false), Self.somebody("one", .left), Self.somebody("other", .right, isFree: false)])
+        try await look()
+        improvements.open(.somebody)
+        #expect(improvements.told == String(localized: .editPersonsFull) && improvements.choices[1].state.isChosen)
+        improvements.choose(improvements.choices[2])
+        #expect(editor.now.held == nil)
+    }
+
+    @Test func `somebody alone is not to be chosen`() async throws {
+        meet([Self.somebody("one", .middle)], persons: .alone)
+        try await look()
+        improvements.open(.somebody)
+        #expect(improvements.state == .found && improvements.choices.isEmpty && improvements.sought(of: .somebody) == .person)
+    }
+
+    @Test func `without anybody it is the subject, looked for only for who asks`() async throws {
+        meet(persons: .nothingClear)
+        try await look()
+        #expect(improvements.state(of: .somebody) == .unasked && improvements.sought(of: .somebody) == .subject)
+        improvements.open(.somebody)
+        #expect(improvements.state == .searching && improvements.told == String(localized: .editSubjectSearching))
+        answer()
+        try await until { improvements.state == .found }
+        #expect(editor.now.sought == [.sky, .person, .subject] && improvements.sought(of: .somebody) == .subject)
+        change { improvements.choose(try! tile(.standOut)) }
+        #expect(improvements.laid?.improvement == .standOut && editor.now.laidImprovements[.sky] == nil)
+    }
+
+    @Test func `a failure to find persons is not taken for nobody`() async throws {
+        meet(Self.group, persons: .failed(problem: .busy))
+        try await look()
+        improvements.open(.photo)
+        #expect(improvements.state(of: .somebody) == .failed(.busy) && improvements.sought(of: .somebody) == .person)
+        improvements.open(.somebody)
+        answer()
+        try await until { improvements.state == .found }
+        #expect(editor.now.sought == [.sky, .person, .person])
+    }
+
+    @Test func `the subject is not looked for where there is no room for it`() async throws {
+        meet(persons: .nothingClear)
+        editor.change { $0.somebodyIsFull = true }
+        try await look()
+        improvements.open(.somebody)
+        #expect(improvements.state == .full && improvements.told == String(localized: .editSubjectsMost) && editor.now.sought.count == 2)
+    }
+
+    @Test func `cut-outs are made once, and again when the photo lies otherwise`() async throws {
+        meet(Self.group)
+        try await look()
+        improvements.open(.somebody)
+        await improvements.draw()
+        await improvements.draw()
+        #expect(
+            editor.now.cutOuts == ["one", "other"] && improvements.choices.map { improvements.cut(of: $0) == nil } == [true, false, false]
+        )
+        editor.change { $0.crop = SampleSettings(name: "other", adjustments: "").edit.crop(width: 3000, height: 4000) }
+        desk.letGo()
+        await improvements.draw()
+        #expect(editor.now.cutOuts.count == 4)
     }
 }

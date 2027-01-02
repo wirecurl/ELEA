@@ -16,8 +16,8 @@ final class PersonChoice {
 
     /// What a cut-out of somebody is: upright, as most people are.
     static let cut = CGSize(width: 60, height: 80)
-    /// As fine as any screen has it.
-    private static let density: CGFloat = 3
+    /// What they are called, one after the other.
+    static let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
     let wanted: MaskSearch.Wanted
     private(set) var persons: [Choosable] = []
@@ -45,14 +45,14 @@ final class PersonChoice {
 
     private func read() {
         let all = desk.persons(for: wanted.joining == nil ? nil : wanted.index)
-        persons = zip(all, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").map { Choosable(state: $0, letter: String($1)) }
+        persons = zip(all, Self.letters).map { Choosable(state: $0, letter: String($1)) }
     }
 
     /// Has all of it as the photo lies now.
     func follow() async {
         read()
         for person in persons {
-            let (area, picture) = await desk.shape(of: person.id, cut: Self.cut, height: Self.cut.height * Self.density)
+            let (area, picture) = (await desk.area(ofPerson: person.id), await desk.picture(ofPerson: person.id, size: Self.cut))
             if Task.isCancelled { return }
             (areas[person.id], pictures[person.id]) = (area, picture)
         }

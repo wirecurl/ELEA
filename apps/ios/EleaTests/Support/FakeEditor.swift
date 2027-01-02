@@ -63,6 +63,8 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var findings: [Finding] = []
         var known: [Sought] = []
         var offer = Offer.ready
+        /// What the server does not find, whatever it offers else.
+        var missing: Set<Sought> = []
         var searchLimit: MaskLimit?
         /// Who is found, and who of them is at any place.
         var persons: [PersonState] = []
@@ -70,6 +72,13 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         /// What suits what is found, by its map, which is called as what was sought.
         var starts: [String: [ImprovementStart]] = [:]
         var skyIsFull = false
+        /// Who of those found can be improved, and whom that was last said of.
+        var somebody: [SomebodyState] = []
+        var held: String?
+        var isMet = false
+        var somebodyIsFull = false
+        /// Of whom a cut-out was made.
+        var cutOuts: [String] = []
         /// What is in the way of any improvement.
         var improvingLimit: MaskLimit?
         var laidImprovements: [Improved: LaidImprovement] = [:]
@@ -393,7 +402,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func setMaskAmount(index: UInt32, amount: Amount, value: Double) {
         change { $0.masks[Int(index)].state.amounts[amount] = value }
     }
-    override func offer(sought: Sought) -> Offer { now.offer }
+    override func offer(sought: Sought) -> Offer { now.missing.contains(sought) ? .none : now.offer }
     override func knows(sought: Sought, index: UInt32?) -> Bool { now.known.contains(sought) }
     override func limitFor(sought: Sought, index: UInt32?) -> MaskLimit? { now.searchLimit }
     override func find(sought: Sought, search: SubjectSearch) -> Finding {
@@ -402,17 +411,39 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
             $0.sought.append(sought)
             let finding = $0.findings.isEmpty ? .found : $0.findings.removeFirst()
             if finding == .found { $0.known.append(sought) }
+            if sought == .person, finding == .found || finding == .alone { $0.isMet = true }
             return finding
         }
     }
     override func persons(index: UInt32?) -> [PersonState] { now.persons }
     override func personAt(x: Double, y: Double) -> String? { now.tapped }
     override func personArea(map: String) -> MaskArea? { MaskArea(width: 2, height: 1, bytes: Data([0, 200])) }
-    override func personPicture(map: String, aspect: Double, height: UInt32) -> Picture? { .scene }
+    override func personPicture(map: String, aspect: Double, height: UInt32) -> Picture? {
+        change { $0.cutOuts.append(map) }
+        return .scene
+    }
     override func improvable(improved: Improved) -> Improvable {
-        let now = now
-        let map = now.known.contains(.sky) && !now.skyIsFull ? "sky" : nil
-        return Improvable(map: map, isOfPersons: false, isFull: now.skyIsFull, laid: now.laidImprovements[improved], choices: [])
+        let (now, laid) = (now, now.laidImprovements[improved])
+        if improved == .sky {
+            let map = now.known.contains(.sky) && !now.skyIsFull ? "sky" : nil
+            return Improvable(map: map, isOfPersons: false, isFull: now.skyIsFull, laid: laid, choices: [])
+        }
+        let found = now.isMet ? now.somebody : []
+        let person = now.held ?? found.first(where: \.isFree)?.map
+        let choices = found.map { SomebodyState(map: $0.map, side: $0.side, isFree: $0.isFree, isChosen: $0.map == person) }
+        return Improvable(
+            map: person ?? (now.known.contains(.subject) ? "subject" : nil),
+            isOfPersons: person != nil,
+            isFull: now.somebodyIsFull,
+            laid: laid,
+            choices: choices.count > 1 ? choices : []
+        )
+    }
+    override func chooseSomebody(map: String) {
+        change {
+            $0.held = map
+            if let laid = $0.laidImprovements[.subject] { $0.improved.append("\(laid.improvement) \(laid.strength) of \(map)") }
+        }
     }
     override func improvementStarts(map: String) -> [ImprovementStart]? { now.starts[map] }
     override func improving(map: String, improvement: Improvement?, strength: UInt8) -> Improving? {
@@ -426,7 +457,9 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func improve(map: String, improvement: Improvement?, strength: UInt8) {
         change {
             $0.improved.append(improvement.map { "\($0) \(strength)" } ?? "none")
-            $0.laidImprovements[.sky] = improvement.map { LaidImprovement(improvement: $0, strength: strength, mask: 0) }
+            $0.laidImprovements[map == "sky" ? .sky : .subject] = improvement.map {
+                LaidImprovement(improvement: $0, strength: strength, mask: 0)
+            }
         }
     }
     override func setImprovementStrength(improved: Improved, strength: UInt8) {

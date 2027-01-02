@@ -30,7 +30,7 @@ struct LookControls: View {
             if isGrid {
                 strength
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 0)], spacing: 4) { tiles(offers) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: LookTile.width), spacing: 0)], spacing: 4) { tiles(offers) }
                         .padding(.horizontal, EditBar.margin)
                     hints(shelves)
                 }
@@ -181,14 +181,18 @@ struct TileStrip<Place: Hashable, ID: Hashable, Content: View>: View {
     let name: LocalizedStringResource
     let place: Place
     let chosen: ID?
+    /// For a few tiles that leave room for long names.
+    var isWide = false
     @ViewBuilder let content: Content
-    @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 80
+    @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
 
     var body: some View {
         ScrollViewReader { strip in
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 0) {
-                    Group { content }.frame(width: min(width, LookTile.most))
+                let tiles = content.frame(width: min((isWide ? LookTile.wide : LookTile.width) * scale, LookTile.most))
+                Group {
+                    // One that is lazy is only as high as its first tiles, whose names may be shorter.
+                    if isWide { HStack(alignment: .top, spacing: 0) { tiles } } else { LazyHStack(alignment: .top, spacing: 0) { tiles } }
                 }
                 .padding(.horizontal, EditBar.margin)
             }
@@ -204,6 +208,9 @@ struct TileStrip<Place: Hashable, ID: Hashable, Content: View>: View {
 
 /// The photo in a look, with its `name` below.
 struct LookTile: View {
+    static let width: CGFloat = 80
+    /// With room for a longer name below a picture of the same size.
+    static let wide: CGFloat = 92
     /// As wide as it gets.
     static let most: CGFloat = 120
 
@@ -214,8 +221,8 @@ struct LookTile: View {
     var isAwaited = false
     /// It cannot be laid on now.
     var isAway = false
-    /// How many its name may take.
-    var lines = 1
+    /// Whether its name may be wider than the picture, and take two lines.
+    var isWide = false
     let action: () -> Void
 
     var body: some View {
@@ -232,11 +239,14 @@ struct LookTile: View {
                     .overlay {
                         if isChosen { RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.accent, lineWidth: 2) }
                     }
+                    .padding(.horizontal, isWide ? (Self.wide - Self.width) / 2 : 0)
                 Text(verbatim: name)
                     .type(.bodySmall)
                     .foregroundStyle(isChosen ? Palette.text : Palette.secondaryText)
-                    .lineLimit(lines)
+                    .lineLimit(isWide ? 2 : 1)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: isWide)
+                    .padding(.horizontal, isWide ? -3 : 0)
                     // A tile is no wider, and hardly anything of a name would be left.
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }

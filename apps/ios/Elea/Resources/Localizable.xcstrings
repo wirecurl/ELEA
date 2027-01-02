@@ -3426,6 +3426,23 @@
         }
       }
     },
+    "edit_improve_everyone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        }
+      }
+    },
     "edit_improve_glowing" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3562,6 +3579,23 @@
         }
       }
     },
+    "edit_improve_persons" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People"
+          }
+        }
+      }
+    },
     "edit_improve_photo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3630,6 +3664,23 @@
         }
       }
     },
+    "edit_improve_subject" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Motiv"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subject"
+          }
+        }
+      }
+    },
     "edit_improve_white" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3643,6 +3694,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This sky is almost only white. There is nothing in it to bring out."
+          }
+        }
+      }
+    },
+    "edit_improve_whom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für wen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For whom?"
           }
         }
       }
