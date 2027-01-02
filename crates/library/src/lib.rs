@@ -43,7 +43,7 @@ mod versions;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -262,8 +262,9 @@ struct Inner {
     events: Events,
     session: RwLock<Option<Session>>,
     refreshing: Mutex<Refreshing>,
-    /// How many refreshes have ended.
-    refreshed: tokio::sync::watch::Sender<u64>,
+    refreshed: tokio::sync::watch::Sender<Refreshed>,
+    /// The refreshes that had begun when the server was last out of reach: only a later one knows all it did by then.
+    outdated: AtomicU64,
     /// Which libraries timelines show.
     filter: Mutex<LibraryFilter>,
     /// The codecs the app's player decodes, comma-separated as the Elea API names them.
@@ -345,7 +346,8 @@ impl Library {
             events: Events(RwLock::new(Some(events))),
             session: RwLock::new(session),
             refreshing: Mutex::default(),
-            refreshed: tokio::sync::watch::Sender::new(0),
+            refreshed: tokio::sync::watch::Sender::default(),
+            outdated: AtomicU64::default(),
             filter: Mutex::new(LibraryFilter::All),
             codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
             developed: Mutex::default(),
@@ -1301,7 +1303,7 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
     let begun = inner.store.begin_refresh();
     let session = inner.live_session()?;
     let mut refreshing = lock(&inner.refreshing);
-    let ended = *inner.refreshed.borrow();
+    let ended = inner.refreshed.borrow().ended;
     if !refreshing.ask() {
         return Some(ended + 2);
     }
@@ -1364,15 +1366,18 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
         let result = result.and(inner.drop_gone_pictures());
         let mut refreshing = lock(&inner.refreshing);
         let again = refreshing.end();
-        inner.refreshed.send_modify(|ended| *ended += 1);
+        if result.is_ok() {
+            // The server answers again; changes that waited for it need not wait any longer. Before the end is told, as
+            // the queue that asked for this takes it back.
+            inner.wake.notify_one();
+        }
+        inner.refreshed.send_modify(|refreshed| refreshed.end(result.as_ref().err()));
         drop(refreshing);
         match result {
             Ok(()) => {
                 inner.events.send(Event::Changed);
                 inner.events.send(Event::RefreshFinished);
                 inner.albums_may_be_outdated();
-                // The server answers again; changes that waited for it need not wait any longer.
-                inner.wake.notify_one();
             }
             // That it got nowhere is nothing to tell whoever signed out.
             Err(_) if stay.has_ended() => inner.events.send(Event::RefreshFinished),
@@ -1383,6 +1388,15 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
         }
     });
     Some(ended + 1)
+}
+
+/// Waits until the store has all that the server had when this was asked. `None` when nobody is signed in any more, and
+/// otherwise why it could not get that.
+async fn caught_up(inner: &Arc<Inner>) -> Option<std::result::Result<(), Reason>> {
+    let mut refreshed = inner.refreshed.subscribe();
+    let last = refresh(inner)?;
+    let refreshed = refreshed.wait_for(|refreshed| refreshed.ended >= last).await.ok()?;
+    Some(refreshed.failure.clone().map_or(Ok(()), Err))
 }
 
 /// Follows the change events of an Elea server for as long as the session lasts, refreshing after them; replaces the
@@ -1397,7 +1411,12 @@ fn follow(inner: &Arc<Inner>) {
                 refresh(&inner);
             }
         };
-        elea::events::follow_paced(&client, changed).await;
+        let lost = || {
+            if let Some(inner) = library.upgrade() {
+                lose_sight(&inner);
+            }
+        };
+        elea::events::follow_paced(&client, changed, lost).await;
         if let Some(inner) = library.upgrade() {
             expire(&inner, &client);
         }
@@ -1431,7 +1450,8 @@ fn expire(inner: &Inner, client: &elea::Client) {
 
 /// Sends queued changes in order, one at a time, for as long as the library is open. A change the
 /// server cannot take now is tried again later and holds up the ones after it; a change it rejects
-/// is undone.
+/// is undone. After the server was out of reach, an edit is sent only once the store knows what it
+/// did meanwhile. No refresh waits for the queue, so one of them can always go on.
 fn start_sending(inner: &Arc<Inner>) {
     let library = Arc::downgrade(inner);
     let wake = Arc::clone(&inner.wake);
@@ -1457,6 +1477,45 @@ fn start_sending(inner: &Arc<Inner>) {
     });
 }
 
+/// What is known of the refreshes so far.
+#[derive(Debug, Default)]
+struct Refreshed {
+    /// How many have ended.
+    ended: u64,
+    /// Which of them was the last that got everything.
+    succeeded: u64,
+    /// Why the last one of them failed, if it did.
+    failure: Option<Reason>,
+}
+
+impl Refreshed {
+    fn end(&mut self, error: Option<&Error>) {
+        self.ended += 1;
+        self.failure = error.map(reason_of);
+        if error.is_none() {
+            self.succeeded = self.ended;
+        }
+    }
+}
+
+/// Notes that the server may do what nobody here is told of.
+fn lose_sight(inner: &Inner) {
+    let refreshing = lock(&inner.refreshing);
+    let begun = inner.refreshed.borrow().ended + u64::from(*refreshing != Refreshing::No);
+    inner.outdated.store(begun, Ordering::SeqCst);
+}
+
+fn is_caught_up(inner: &Inner) -> bool {
+    inner.refreshed.borrow().succeeded > inner.outdated.load(Ordering::SeqCst)
+}
+
+/// Why something waits, and in words.
+type Reason = (ErrorKind, String);
+
+fn reason_of(error: &Error) -> Reason {
+    (error.kind(), error.to_string())
+}
+
 #[derive(Debug, Default)]
 struct Sending {
     /// Attempts in a row that did not get through.
@@ -1480,10 +1539,48 @@ enum Next {
 
 impl Sending {
     fn wait(&mut self, inner: &Inner, error: &Error) -> Next {
+        self.wait_for(inner, reason_of(error))
+    }
+
+    fn wait_for(&mut self, inner: &Inner, reason: Reason) -> Next {
         self.tell_left_out(inner);
         self.failures = self.failures.saturating_add(1);
-        hold_up(inner, Some((error.kind(), error.to_string())));
+        lose_sight(inner);
+        hold_up(inner, Some(reason));
         Next::Later(MAX_RETRY_DELAY.min(Duration::from_secs(1 << self.failures.min(9))))
+    }
+
+    /// There is nothing to send, or nobody is signed in.
+    fn rest(&mut self, inner: &Arc<Inner>, is_signed_in: bool) -> Next {
+        if !is_signed_in {
+            lose_sight(inner);
+        }
+        // A refresh confirms what arrived and drops the sent changes from the queue.
+        if std::mem::take(&mut self.sent) {
+            refresh(inner);
+        }
+        self.tell_left_out(inner);
+        // Signed out while a change was held up, it no longer is.
+        self.failures = 0;
+        hold_up(inner, None);
+        Next::Idle
+    }
+
+    /// Has the store know what the server did while a change waited.
+    async fn catch_up(&mut self, inner: &Arc<Inner>) -> Next {
+        match caught_up(inner).await {
+            Some(Err(reason)) => self.wait_for(inner, reason),
+            Some(Ok(())) => {
+                // Else a server that syncs but takes no changes would be asked again and again without a pause.
+                tokio::select! {
+                    biased;
+                    () = inner.wake.notified() => {}
+                    () = std::future::ready(()) => {}
+                }
+                Next::Now
+            }
+            None => Next::Now,
+        }
     }
 
     /// Once for all the parts of a large change.
@@ -1524,23 +1621,17 @@ fn request_of(inner: &Inner, change: &Change, command_id: Uuid, editing: u32) ->
 async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
     if sending.stay.has_ended() {
         *sending = Sending { sent: sending.sent, ..Sending::default() };
+        lose_sight(inner);
     }
     let (session, (id, change)) = match (inner.live_session(), inner.store.next_change()) {
         (_, Err(error)) => return sending.wait(inner, &error),
         (Some(session), Ok(Some(next))) => (session, next),
-        _ => {
-            // A refresh confirms what arrived and drops the sent changes from the queue.
-            if std::mem::take(&mut sending.sent) {
-                refresh(inner);
-            }
-            sending.tell_left_out(inner);
-            // Signed out while a change was held up, it no longer is.
-            sending.failures = 0;
-            hold_up(inner, None);
-            return Next::Idle;
-        }
+        (session, _) => return sending.rest(inner, session.is_some()),
     };
     sending.stay = session.stay.clone();
+    if matches!(session.backend, Backend::Elea(_)) && change.may_overwrite() && !is_caught_up(inner) {
+        return sending.catch_up(inner).await;
+    }
     let sent = match &session.backend {
         Backend::Immich(client) => change.send(client).await.map(|()| Done::default()),
         Backend::Elea(client) => match session.stay.keep(|| inner.store.command_id(id)) {
@@ -1636,7 +1727,7 @@ fn waits(error: &Error) -> bool {
     }
 }
 
-fn hold_up(inner: &Inner, reason: Option<(ErrorKind, String)>) {
+fn hold_up(inner: &Inner, reason: Option<Reason>) {
     let mut held_up = lock(&inner.held_up);
     if *held_up != reason {
         *held_up = reason;

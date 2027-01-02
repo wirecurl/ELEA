@@ -531,7 +531,9 @@ Clients keep a full local store and read only from it; the server is the source 
   emptying it, and hide photos and undo that. A command over several assets applies to all or none. Applied commands are
   kept for 30 days: the same id with the same content answers with the first result, with other content
   `409 command_conflict`. A refused command changed nothing and may be sent again. This fits the persistent change queue
-  the desktop client already has.
+  of the apps. Before one of them sends an edit that waited for the server, it syncs once and refuses the edit if it
+  would overwrite what a newer app set meanwhile; what comes in the moment between that sync and the sending is
+  overwritten, and the history of the photo's edits on the server keeps it.
 - **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.

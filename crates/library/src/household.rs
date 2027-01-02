@@ -125,7 +125,7 @@ impl Library {
 async fn shown(inner: &Arc<Inner>) {
     let Some(last) = refresh(inner) else { return };
     let mut refreshed = inner.refreshed.subscribe();
-    let _ = tokio::time::timeout(SHOWN_WITHIN, refreshed.wait_for(|ended| *ended >= last)).await;
+    let _ = tokio::time::timeout(SHOWN_WITHIN, refreshed.wait_for(|refreshed| refreshed.ended >= last)).await;
 }
 
 impl From<elea_protocol::SharedLibraryInvitation> for Invitation {

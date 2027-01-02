@@ -135,6 +135,158 @@ fn what_a_newer_app_did_while_a_photo_was_open_is_not_overwritten() {
     assert_eq!(after.map(|edit| edit.colour()), before.map(|edit| edit.colour()), "nobody touched that here");
 }
 
+/// The server answers nothing but that it is away.
+fn is_away(server: &Server) {
+    server.runtime.block_on(server.mock.reset());
+    let answer = Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(503));
+    server.runtime.block_on(answer.mount(&server.mock));
+}
+
+/// The server is there again and has this edit of the photo by now.
+fn is_back(server: &Server, edit: &Value) {
+    server.runtime.block_on(server.mock.reset());
+    server.know_anna();
+    tell(server, edit, &[], &[], &[]);
+    let done = json!({ "id": PHOTO, "appliedAt": "2026-12-24T20:00:00Z", "seq": 1 });
+    server.answers("POST", "/api/commands", ResponseTemplate::new(200).set_body_json(done));
+}
+
+/// What was asked of the server about photos and edits, in order.
+fn asked_of(server: &Server) -> Vec<String> {
+    let requests = server.runtime.block_on(server.mock.received_requests()).expect("recorded");
+    let paths = requests.iter().map(|request| request.url.path().trim_start_matches("/api/").to_owned());
+    paths.filter(|path| path == "sync" || path == "commands").collect()
+}
+
+/// Gives the photo so much contrast, as the editor does, which waits as the server is away.
+fn save_contrast(app: &App, amount: f64) {
+    let (key, library) = (only_photo(app), &app.engine.library);
+    let mut editor = elea_library::Editor::new((400, 200), library.shown_state(key).expect("the edit"), false);
+    editor.set_amount(elea_library::Setting::Contrast, amount);
+    library.save_edit(key, &editor, None).expect("saved");
+}
+
+/// The app with two edits that wait, as the server is away.
+fn with_waiting<'server>(server: &'server Server, vault: &Arc<MemoryVault>) -> App<'server> {
+    let app = App::open(vault);
+    app.sign_in(&server.mock.uri()).expect("sign in");
+    app.wait_for(|event| *event == Event::RefreshFinished);
+    is_away(server);
+    save_contrast(&app, 5.0);
+    save_contrast(&app, 6.0);
+    held_up(&app);
+    app
+}
+
+/// Turns the photo, which also has the app try what waits once more.
+fn turn(app: &App) {
+    app.engine.library.turn(&[only_photo(app)], 1).expect("turned");
+}
+
+/// Waits until something holds up the changes, which the app then shows.
+fn held_up(app: &App) {
+    let queue = || app.engine.library.queue().expect("the queue");
+    app.wait_for(|_| queue().held_up.is_some());
+    assert_eq!(queue().pending, 2);
+}
+
+#[test]
+fn what_a_newer_app_did_while_an_edit_waited_is_known_before_that_is_sent() {
+    for is_restarted in [false, true] {
+        let server = with_photo();
+        let vault = Arc::default();
+        let mut app = with_waiting(&server, &vault);
+        if is_restarted {
+            let App { engine, directory, .. } = app;
+            drop(engine);
+            is_back(&server, &edit(&json!({ "adjustments": { "haze": 3 } }), "pending"));
+            app = App::open_in(directory, &vault);
+        } else {
+            is_back(&server, &edit(&json!({ "adjustments": { "haze": 3 } }), "pending"));
+        }
+        turn(&app);
+        for _ in 0..2 {
+            app.wait_for(|event| matches!(event, Event::ChangeRefused { .. }));
+        }
+        app.wait_for(|_| app.engine.unsent_changes() == Ok(0));
+        let asked = asked_of(&server);
+        assert_eq!(asked.iter().filter(|path| *path == "commands").count(), 1, "only the turn: {asked:?}");
+        // The turn was made of the photo as it was with the edits, so that it shows once the server told.
+        app.wait_for(|_| {
+            let shown = app.engine.library.shown_state(only_photo(&app)).expect("the edit");
+            json!(shown)["adjustments"] == json!({ "haze": 3 })
+        });
+    }
+}
+
+#[test]
+fn what_a_newer_app_did_while_the_server_was_out_of_sight_is_known_before_an_edit_is_sent() {
+    let server = Server::start();
+    let breaks_off = ResponseTemplate::new(200).set_delay(Duration::from_millis(300));
+    server.answers("GET", "/api/events", breaks_off);
+    server.know_anna();
+    tell(&server, &json!(null), &[], &[], &[]);
+    let app = refreshed(&server);
+    let is_followed_again = || {
+        let requests = server.runtime.block_on(server.mock.received_requests()).expect("recorded");
+        requests.iter().filter(|request| request.url.path() == "/api/events").count() > 1
+    };
+    while !is_followed_again() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    is_back(&server, &edit(&json!({ "adjustments": { "haze": 3 } }), "pending"));
+    save_contrast(&app, 5.0);
+    app.wait_for(|event| matches!(event, Event::ChangeRefused { .. }));
+    assert!(!asked_of(&server).contains(&"commands".to_owned()));
+}
+
+#[test]
+fn edits_that_waited_are_sent_in_their_order_after_one_refresh() {
+    let server = with_photo();
+    let app = with_waiting(&server, &Arc::default());
+    is_back(&server, &edit(&json!({ "adjustments": { "contrast": 9.0 } }), "pending"));
+    turn(&app);
+    app.wait_for(|_| app.engine.unsent_changes() == Ok(0));
+    let asked = asked_of(&server);
+    let first = asked.iter().position(|path| path == "commands").expect("sent");
+    assert!(first > 0, "the edits went before a refresh");
+    assert_eq!(asked[first..first + 3], ["commands", "commands", "commands"], "one refresh is enough");
+}
+
+#[test]
+fn a_server_that_syncs_and_takes_no_edits_is_not_asked_without_a_pause() {
+    let server = with_photo();
+    let app = with_waiting(&server, &Arc::default());
+    server.runtime.block_on(server.mock.reset());
+    server.know_anna();
+    tell(&server, &json!(null), &[], &[], &[]);
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
+    turn(&app);
+    while !asked_of(&server).contains(&"commands".to_owned()) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(asked_of(&server), ["sync", "commands"]);
+}
+
+#[test]
+fn an_edit_waits_and_says_why_while_nobody_can_read_what_the_server_tells() {
+    let server = with_photo();
+    let app = with_waiting(&server, &Arc::default());
+    server.runtime.block_on(server.mock.reset());
+    server.know_anna();
+    server.answers("GET", "/api/sync", ResponseTemplate::new(200).set_body_string("<html>"));
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
+    app.engine.refresh();
+    app.wait_for(|event| matches!(event, Event::RefreshFailed { .. }));
+    held_up(&app);
+    assert!(!asked_of(&server).contains(&"commands".to_owned()));
+
+    is_back(&server, &json!(null));
+    app.engine.refresh();
+    app.wait_for(|_| app.engine.unsent_changes() == Ok(0));
+}
+
 #[test]
 fn a_photo_without_its_picture_does_not_open() {
     let server = with_photo();

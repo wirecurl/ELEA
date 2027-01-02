@@ -20,14 +20,15 @@ const MAX_LINE: usize = 64 * 1024;
 const PACE: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(15));
 
 /// Calls `changed` after change events, at once when things were quiet and ever less often while they keep coming: an
-/// upload of many photos tells of each. Returns once the server signed the device out.
-pub(crate) async fn follow_paced(client: &Client, changed: impl Fn()) {
+/// upload of many photos tells of each. Calls `lost` whenever changes may come that nobody tells of. Returns once the
+/// server signed the device out.
+pub(crate) async fn follow_paced(client: &Client, changed: impl Fn(), lost: impl Fn()) {
     let (told, heard) = watch::channel(());
     let tell = || {
         told.send_replace(());
     };
     tokio::select! {
-        () = follow(client, tell) => {}
+        () = follow(client, tell, lost) => {}
         () = pace(heard, changed) => {}
     }
 }
@@ -51,8 +52,8 @@ async fn pace(mut heard: watch::Receiver<()>, changed: impl Fn()) {
 }
 
 /// Calls `changed` for every change event, reconnecting with growing delays while the stream fails or ends, as the
-/// server ends each after a while. Returns once the server signed the device out.
-async fn follow(client: &Client, changed: impl Fn()) {
+/// server ends each after a while, and calls `lost` each time it does. Returns once the server signed the device out.
+async fn follow(client: &Client, changed: impl Fn(), lost: impl Fn()) {
     let mut failures = 0_u32;
     loop {
         let opened = Instant::now();
@@ -69,6 +70,7 @@ async fn follow(client: &Client, changed: impl Fn()) {
             Err(Error::SignedOut) => return,
             Err(_) => {}
         }
+        lost();
         if opened.elapsed() >= HEALTHY {
             failures = 0;
         }

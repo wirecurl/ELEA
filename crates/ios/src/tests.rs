@@ -117,20 +117,31 @@ impl Server {
 
     fn with_info(needs_setup: bool) -> Self {
         let server = Self::start();
-        let info = json!({ "version": "0.6.0", "needsSetup": needs_setup, "passkeys": true });
-        server.answers("GET", "/api/server", ResponseTemplate::new(200).set_body_json(info));
+        server.tell_info(needs_setup);
         server
+    }
+
+    fn tell_info(&self, needs_setup: bool) {
+        let info = json!({ "version": "0.6.0", "needsSetup": needs_setup, "passkeys": true });
+        self.answers("GET", "/api/server", ResponseTemplate::new(200).set_body_json(info));
     }
 
     /// Takes sign-ins of Anna and has nothing to sync.
     fn of_anna() -> Self {
-        let server = Self::with_info(false);
+        let server = Self::start();
+        server.know_anna();
+        server
+    }
+
+    fn know_anna(&self) {
+        self.tell_info(false);
         let id = "0197a5f2-7c1b-7000-8000-000000000001";
         let device = json!({ "deviceId": id, "token": "the token" });
-        server.answers("POST", "/api/auth/device", ResponseTemplate::new(200).set_body_json(device));
+        self.answers("POST", "/api/auth/device", ResponseTemplate::new(200).set_body_json(device));
         let me = json!({ "id": id, "username": "anna", "name": "Anna", "isAdmin": false, "personalLibraryId": id });
-        server.answers("GET", "/api/me", ResponseTemplate::new(200).set_body_json(me));
-        server
+        self.answers("GET", "/api/me", ResponseTemplate::new(200).set_body_json(me));
+        // Nothing changes meanwhile, which the server would tell of.
+        self.answers("GET", "/api/events", ResponseTemplate::new(200).set_delay(Duration::from_secs(3600)));
     }
 }
 
@@ -292,6 +303,14 @@ fn with_edited(edit: &Value) -> Server {
 /// The same with these people in the library, the faces the sync has of them and what the server knows of each face.
 fn with_faces_in(edit: &Value, people: &[Value], faces: &[Value], known: &[Value]) -> Server {
     let server = Server::of_anna();
+    tell(&server, edit, people, faces, known);
+    // What the app changes waits, else the store would take back what the server refuses.
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
+    server
+}
+
+/// Has the server tell all that.
+fn tell(server: &Server, edit: &Value, people: &[Value], faces: &[Value], known: &[Value]) {
     let id = "0197a5f2-7c1b-7000-8000-000000000001";
     let place = json!({
         "id": 1, "city": "Munich", "region": "Bavaria", "countryCode": "DE", "latitude": 48.1, "longitude": 11.6, "de": { "city": "München", "region": "Bayern" },
@@ -328,9 +347,6 @@ fn with_faces_in(edit: &Value, people: &[Value], faces: &[Value], known: &[Value
     ] {
         server.answers("GET", &format!("/api/{address}"), ResponseTemplate::new(200).set_body_json(answer));
     }
-    // What the app changes waits, else the store would take back what the server refuses.
-    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
-    server
 }
 
 /// The app after its first sign-in and refresh.

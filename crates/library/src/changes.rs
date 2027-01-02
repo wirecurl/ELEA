@@ -489,6 +489,12 @@ impl Change {
         matches!(self, Self::Version(_)) && editing < VERSIONS_SINCE
     }
 
+    /// Whether it takes the place of what the edits of its photos were before.
+    pub fn may_overwrite(&self) -> bool {
+        let Self::Edit(EditChange { request, .. }) = self else { return false };
+        !matches!(request, EditRequest::Turn { .. } | EditRequest::Reset | EditRequest::Undo { .. })
+    }
+
     /// Whether an edit comes with names the server is to keep it under. What an undo takes back it knows itself.
     pub fn is_named(&self) -> bool {
         matches!(self, Self::Edit(EditChange { request: EditRequest::Edit { .. }, names: Some(_), .. }))
