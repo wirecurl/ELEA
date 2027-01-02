@@ -2,15 +2,15 @@ import SwiftUI
 
 /// A slider for a dial, along which a finger feels the marks. Two taps set it back.
 struct DialSlider: View {
-    let dial: Dial
-    let onChange: (Double) -> Void
-    /// The end of a drag, all of which is one step.
-    let onLetGo: () -> Void
-    let onReset: () -> Void
+    let grip: DialGrip
+    /// A finger is on it.
+    var onTouch: () -> Void = {}
     /// Only a finger feels the marks, not what else moves the slider, such as VoiceOver.
     @State private var isHeld = false
     @State private var resets = 0
     @Environment(\.isEnabled) private var isEnabled
+
+    private var dial: Dial { grip.dial }
 
     var body: some View {
         Slider(
@@ -18,8 +18,8 @@ struct DialSlider: View {
                 dial.value
             } set: { place in
                 let value = dial.step(at: place)
-                if value != dial.value { onChange(value) }
-                if !isHeld { onLetGo() }
+                if value != dial.value { grip.onChange(value) }
+                if !isHeld { grip.onLetGo() }
             },
             in: dial.range,
             // It fills from there, also one that goes back to its end.
@@ -28,7 +28,7 @@ struct DialSlider: View {
             Text(dial.name)
         } onEditingChanged: { isEditing in
             isHeld = isEditing
-            if !isEditing { onLetGo() }
+            if isEditing { onTouch() } else { grip.onLetGo() }
         }
         .tint(dial.track.isEmpty ? Palette.accent : .clear)
         .background {
@@ -49,18 +49,19 @@ struct DialSlider: View {
     private func reset() {
         if dial.isNeutral { return }
         resets += 1
-        onReset()
+        grip.reset()
     }
 }
 
 /// The value of a dial, which is set back with a tap.
 struct DialNumber: View {
-    let dial: Dial
-    let onReset: () -> Void
+    let grip: DialGrip
     @Environment(\.isEnabled) private var isEnabled
 
+    private var dial: Dial { grip.dial }
+
     var body: some View {
-        Button(action: onReset) {
+        Button(action: grip.reset) {
             Text(verbatim: dial.told)
                 .type(.labelLarge)
                 .monospacedDigit()

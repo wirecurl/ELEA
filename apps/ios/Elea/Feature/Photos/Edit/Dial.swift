@@ -34,6 +34,23 @@ struct Dial: Equatable {
     var marks: Marks { Marks(range: range, every: step * Self.stepsPerMark, neutral: neutral) }
 }
 
+/// A dial with what it turns.
+struct DialGrip {
+    let dial: Dial
+    /// What it is at by now.
+    let value: () -> Double
+    /// All until `onLetGo` is one step.
+    let onChange: (Double) -> Void
+    let onLetGo: () -> Void
+    /// Gives what takes back all that was done since.
+    let remember: () -> () -> Void
+
+    func reset() {
+        onChange(dial.neutral)
+        onLetGo()
+    }
+}
+
 /// What a finger feels along a line: a mark at every so many from 0 on, and stronger the neutral place and the ends.
 struct Marks {
     enum Tick {

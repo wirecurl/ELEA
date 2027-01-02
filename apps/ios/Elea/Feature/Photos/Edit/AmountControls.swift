@@ -8,13 +8,14 @@ struct AmountControls: View {
     let isList: Bool
     @Binding var chosen: Amount?
 
+    private var shown: Amount { chosen ?? amounts[0] }
+
     var body: some View {
         if isList {
             ScrollView {
                 VStack(spacing: 4) { ForEach(amounts, id: \.self, content: slider) }.padding(.vertical, 8)
             }
         } else {
-            let shown = chosen ?? amounts[0]
             VStack(spacing: 4) {
                 slider(shown)
                 AmountChips(desk: desk, amounts: amounts, shown: shown) { chosen = $0 }
@@ -24,26 +25,20 @@ struct AmountControls: View {
     }
 
     private func slider(_ amount: Amount) -> some View {
-        AmountSlider(
-            dial: desk.dial(of: amount),
-            isList: isList,
-            onChange: { desk.set(amount, to: $0) },
-            onLetGo: desk.letGo,
-            onReset: { desk.reset(amount) }
-        )
-        .padding(.horizontal, Metrics.titleMargin)
-        // Each has its own finger and place.
-        .id(amount)
+        AmountSlider(grip: desk.grip(of: amount), isList: isList, isChosen: amount == shown) { chosen = amount }
+            .padding(.horizontal, Metrics.titleMargin)
+            // Each has its own finger and place.
+            .id(amount)
     }
 }
 
-/// A slider below its name and number, or in a list between them if there is room.
+/// A slider below its name and number, or in a list between them if there is room. There the one is marked that a swipe
+/// over the photo turns.
 private struct AmountSlider: View {
-    let dial: Dial
+    let grip: DialGrip
     let isList: Bool
-    let onChange: (Double) -> Void
-    let onLetGo: () -> Void
-    let onReset: () -> Void
+    let isChosen: Bool
+    let onChoose: () -> Void
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 104
     @ScaledMetric(relativeTo: .subheadline) private var numberWidth: CGFloat = 46
 
@@ -77,14 +72,14 @@ private struct AmountSlider: View {
 
     /// The slider says it to VoiceOver.
     private var name: some View {
-        Text(dial.name).type(.labelLarge).foregroundStyle(Palette.text).accessibilityHidden(true)
+        Text(grip.dial.name).type(.labelLarge).foregroundStyle(isList && isChosen ? Palette.accent : Palette.text).accessibilityHidden(true)
     }
 
     private var slider: some View {
-        DialSlider(dial: dial, onChange: onChange, onLetGo: onLetGo, onReset: onReset).frame(minHeight: 44)
+        DialSlider(grip: grip, onTouch: onChoose).frame(minHeight: 44)
     }
 
-    private var number: some View { DialNumber(dial: dial, onReset: onReset) }
+    private var number: some View { DialNumber(grip: grip) }
 }
 
 /// What there is to set, in a row to swipe through, and what is set already.
@@ -113,7 +108,7 @@ private struct AmountChips: View {
 
     /// Without the value of the one that shows: it stands above, and here would move the others while it changes.
     private func text(of amount: Amount) -> String {
-        let dial = desk.dial(of: amount)
+        let dial = desk.grip(of: amount).dial
         let name = String(localized: dial.name)
         return amount == shown || dial.isNeutral ? name : "\(name) \(dial.told)"
     }

@@ -6,7 +6,7 @@ mod negative;
 use elea_library::EditStatus as Status;
 
 pub use amounts::{Amount, Scale, scale_of};
-pub use editor::{Drawing, EditLock, EditState, GrainShape, Opening, PhotoEditor, Widening};
+pub use editor::{Drawing, EditLock, EditMoment, EditState, GrainShape, Opening, PhotoEditor, Widening};
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Texels};
 

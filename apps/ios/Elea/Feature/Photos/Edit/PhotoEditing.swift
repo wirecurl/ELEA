@@ -72,25 +72,42 @@ final class EditDesk {
         readAmounts()
     }
 
-    func dial(of amount: Amount) -> Dial { amount.dial(at: amounts[amount] ?? scaleOf(amount: amount).neutral) }
-
-    /// All until `letGo` is undone at once.
-    func set(_ amount: Amount, to value: Double) {
-        editor.setAmount(amount: amount, value: value)
-        changed()
+    func grip(of amount: Amount) -> DialGrip {
+        DialGrip(
+            dial: amount.dial(at: value(of: amount)),
+            value: { self.value(of: amount) },
+            onChange: {
+                self.editor.setAmount(amount: amount, value: $0)
+                self.changed()
+            },
+            onLetGo: letGo,
+            remember: remember
+        )
     }
 
-    func letGo() {
+    /// How strong the look is.
+    var strength: DialGrip {
+        DialGrip(
+            dial: Dial(name: .lookStrength, value: looks.laid?.strength ?? 0, range: 0...100, neutral: 100),
+            value: { self.looks.laid?.strength ?? 0 },
+            onChange: looks.setStrength,
+            onLetGo: looks.letGo,
+            remember: remember
+        )
+    }
+
+    private func value(of amount: Amount) -> Double { amounts[amount] ?? 0 }
+
+    private func remember() -> () -> Void {
+        let moment = editor.moment()
+        return { self.step { $0.returnTo(moment: moment) } }
+    }
+
+    private func letGo() {
         editor.letGo()
         state = editor.state()
         // What they were fitted to is another now, which takes too long to follow a finger.
         looks.followEdit()
-    }
-
-    /// Sets a number back to where it changes nothing.
-    func reset(_ amount: Amount) {
-        set(amount, to: scaleOf(amount: amount).neutral)
-        letGo()
     }
 
     private func readAmounts() {

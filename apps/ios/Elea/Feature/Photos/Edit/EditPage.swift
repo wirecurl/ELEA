@@ -9,6 +9,7 @@ struct EditPage: View {
     @State private var isKeeping = false
     @State private var part = EditPart.looks
     @State private var chosen: [EditPart: Amount] = [:]
+    @State private var stageWidth: CGFloat = 0
 
     private static let low: CGFloat = 480
     private static let panel: CGFloat = 360
@@ -69,14 +70,23 @@ struct EditPage: View {
         }
     }
 
+    /// What a swipe over the photo turns.
+    private var turned: DialGrip? {
+        if part == .looks { return desk.looks.laid?.isMixable == true ? desk.strength : nil }
+        return (chosen[part] ?? part.amounts.first).map(desk.grip)
+    }
+
     private var parts: some View { TabPill(places: EditPart.allCases, selected: part) { part = $0 } }
 
     private var stage: some View {
         EditStage(preview: desk.preview)
             .contentShape(.rect)
-            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 60, perform: {}) { isHeld in
-                desk.preview.isPlain = isHeld && desk.state.hasColour
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: {
+                stageWidth = $0
             }
+            .gesture(StageGesture(touches: EditTouches(desk: desk, grip: turned, width: stageWidth)))
             .accessibilityElement()
             .accessibilityLabel(Text(.editPhoto))
             .accessibilityAddTraits(.isImage)

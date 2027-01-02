@@ -227,6 +227,25 @@ fn a_drag_is_one_step() {
     assert_eq!(values(), (30.0, 15.0));
 }
 
+#[test]
+fn a_drag_that_was_none_leaves_no_step() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    editor.set_amount(Amount::Tint, 5.0);
+    editor.let_go();
+    editor.undo();
+    let moment = editor.moment();
+    let before = editor.state();
+    editor.set_amount(Amount::Contrast, 20.0);
+    assert!(!editor.state().can_redo);
+    editor.return_to(&moment);
+    assert_eq!(editor.amount(Amount::Contrast), 0.0);
+    assert_eq!(editor.state(), before);
+    editor.redo();
+    assert_eq!(editor.amount(Amount::Tint), 5.0);
+}
+
 /// The camera's picture is what light and colour start from here, which must bind nothing once they are back.
 #[test]
 fn a_temperature_taken_back_leaves_a_photo_as_it_was() {

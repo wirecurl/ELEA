@@ -78,6 +78,11 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     }
 
     override func state() -> EditState { now.state }
+    override func moment() -> EditMoment { FakeMoment(now.amounts) }
+    override func returnTo(moment: EditMoment) {
+        guard let moment = moment as? FakeMoment else { return }
+        change { $0.amounts = moment.amounts }
+    }
     override func undo() { change { $0.ground += 1 } }
     override func redo() { change { $0.ground += 1 } }
     override func reset() {
@@ -160,6 +165,17 @@ nonisolated private final class FakeLook: FittedLook, @unchecked Sendable {
     init(_ offer: String, on ground: Int) {
         self.offer = offer
         self.ground = ground
+        super.init(noHandle: NoHandle())
+    }
+
+    required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
+}
+
+nonisolated private final class FakeMoment: EditMoment, @unchecked Sendable {
+    let amounts: [Amount: Double]
+
+    init(_ amounts: [Amount: Double]) {
+        self.amounts = amounts
         super.init(noHandle: NoHandle())
     }
 

@@ -86,6 +86,10 @@ pub struct PhotoEditor {
     pub(super) seated: Mutex<Option<Arc<Seated>>>,
 }
 
+/// A photo that is being edited as it was at some moment, with all its steps.
+#[derive(Debug, uniffi::Object)]
+pub struct EditMoment(Editor);
+
 /// The one place that decides what opens here: only what comes out of a [`Drawing`] as the server draws it.
 fn lock_of(edit: &Settings) -> Option<EditLock> {
     // Subjects included, which are not drawn here either but no later version is needed for.
@@ -140,6 +144,15 @@ impl PhotoEditor {
             is_plain: state.plain,
             has_colour: !editor.adjustments().is_neutral(),
         }
+    }
+
+    pub fn moment(&self) -> Arc<EditMoment> {
+        Arc::new(EditMoment(lock(&self.editor).clone()))
+    }
+
+    /// Has everything as it was at a moment of this editor: what was done since is no step to redo.
+    pub fn return_to(&self, moment: &EditMoment) {
+        *lock(&self.editor) = moment.0.clone();
     }
 
     pub fn undo(&self) {

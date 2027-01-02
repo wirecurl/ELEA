@@ -69,25 +69,30 @@ struct PhotoEditingTests {
         editor.change { $0.amounts = [.contrast: 12] }
         let (desk, _, engine) = try await desk(editor)
         engine.change { $0.looks = LookOffers(offers: [LookOffer(id: "golden", kind: .builtIn(key: "golden"))], later: 0) }
-        #expect(desk.dial(of: .contrast).value == 12 && desk.dial(of: .exposure).isNeutral)
+        #expect(desk.grip(of: .contrast).value() == 12 && desk.grip(of: .exposure).dial.isNeutral)
         await desk.looks.read()
         desk.looks.want("golden")
         for _ in 0..<500 where desk.looks["golden"] == nil { try await Task.sleep(for: .milliseconds(10)) }
 
-        for value in [0.5, 0.55, 0.6] { desk.set(.exposure, to: value) }
-        #expect(desk.dial(of: .exposure).value == 0.6 && editor.now.drags == 0)
+        for value in [0.5, 0.55, 0.6] { desk.grip(of: .exposure).onChange(value) }
+        #expect(desk.grip(of: .exposure).value() == 0.6 && editor.now.drags == 0)
         try await Task.sleep(for: .milliseconds(50))
         #expect(editor.now.fitted == ["golden"], "a finger does not wait for them")
-        desk.letGo()
+        desk.grip(of: .exposure).onLetGo()
         #expect(editor.now.drags == 1)
         for _ in 0..<500 where editor.now.fitted.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(editor.now.fitted == ["golden", "golden"])
 
-        desk.reset(.contrast)
-        #expect(desk.dial(of: .contrast).isNeutral && desk.dial(of: .exposure).value == 0.6 && editor.now.drags == 2)
+        desk.grip(of: .contrast).reset()
+        #expect(desk.grip(of: .contrast).dial.isNeutral && desk.grip(of: .exposure).value() == 0.6 && editor.now.drags == 2)
         editor.change { $0.amounts[.exposure] = -1 }
         desk.undo()
-        #expect(desk.dial(of: .exposure).value == -1, "it shows what was there before")
+        #expect(desk.grip(of: .exposure).value() == -1, "it shows what was there before")
+
+        let takeBack = desk.grip(of: .exposure).remember()
+        desk.grip(of: .exposure).onChange(3)
+        takeBack()
+        #expect(desk.grip(of: .exposure).value() == -1 && editor.now.amounts[.exposure] == -1)
     }
 
     @Test func `keeps light and colour as a preset`() async throws {

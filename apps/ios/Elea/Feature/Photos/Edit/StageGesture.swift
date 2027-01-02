@@ -1,0 +1,83 @@
+import SwiftUI
+
+/// Tells what fingers do on the view it is on.
+struct StageGesture: UIGestureRecognizerRepresentable {
+    let touches: StageTouches
+
+    func makeUIGestureRecognizer(context: Context) -> StageRecognizer { StageRecognizer(touches) }
+
+    func updateUIGestureRecognizer(_ recognizer: StageRecognizer, context: Context) { recognizer.touches = touches }
+}
+
+final class StageRecognizer: UIGestureRecognizer {
+    /// For the next finger that lands.
+    var touches: StageTouches
+    private var fingers: StageFingers?
+    private var first: UITouch?
+    private var waiting: Task<Void, Never>?
+
+    init(_ touches: StageTouches) {
+        self.touches = touches
+        super.init(target: nil, action: nil)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if fingers == nil, let touch = touches.first {
+            first = touch
+            fingers = StageFingers(self.touches, at: touch.location(in: view), time: touch.timestamp)
+            wait()
+        }
+        follow(event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { follow(event) }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(from: event, isLost: false) }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(from: event, isLost: true) }
+
+    override func reset() {
+        super.reset()
+        leave(isLost: true)
+    }
+
+    private func follow(_ event: UIEvent) {
+        guard let first else { return }
+        fingers?.move(to: first.location(in: view), of: pressed(event), at: event.timestamp)
+        if state == .possible, fingers?.patience(at: event.timestamp) == nil {
+            state = .began
+        } else if state != .possible {
+            state = .changed
+        }
+    }
+
+    private func lift(from event: UIEvent, isLost: Bool) {
+        guard pressed(event) == 0 else { return }
+        leave(isLost: isLost)
+        state = state == .possible ? .failed : isLost ? .cancelled : .ended
+    }
+
+    private func pressed(_ event: UIEvent) -> Int {
+        event.touches(for: self)?.count { $0.phase != .ended && $0.phase != .cancelled } ?? 0
+    }
+
+    private func leave(isLost: Bool) {
+        waiting?.cancel()
+        fingers?.leave(isLost: isLost)
+        (fingers, first, waiting) = (nil, nil, nil)
+    }
+
+    /// A finger that lies still tells nothing.
+    private func wait() {
+        waiting = Task { [weak self] in
+            while let patience = self?.fingers?.patience(at: ProcessInfo.processInfo.systemUptime) {
+                if patience == 0 {
+                    self?.fingers?.lieStill()
+                    self?.state = .began
+                    return
+                }
+                guard (try? await Task.sleep(for: .seconds(patience))) != nil else { return }
+            }
+        }
+    }
+}

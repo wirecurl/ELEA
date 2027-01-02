@@ -86,15 +86,11 @@ struct LookControls: View {
 
     /// Without a look it is there as well, so that the photo stays put.
     private var strength: some View {
-        let dial = Dial(name: .lookStrength, value: looks.laid?.strength ?? 0, range: 0...100, neutral: 100)
-        let reset = {
-            looks.setStrength(dial.neutral)
-            looks.letGo()
-        }
+        let grip = desk.strength
         return HStack(spacing: 12) {
-            Text(dial.name).type(.labelLarge).foregroundStyle(Palette.text).accessibilityHidden(true)
-            DialSlider(dial: dial, onChange: looks.setStrength, onLetGo: looks.letGo, onReset: reset)
-            DialNumber(dial: dial, onReset: reset)
+            Text(grip.dial.name).type(.labelLarge).foregroundStyle(Palette.text).accessibilityHidden(true)
+            DialSlider(grip: grip)
+            DialNumber(grip: grip)
         }
         .disabled(looks.laid?.isMixable != true)
         .lineLimit(1)
