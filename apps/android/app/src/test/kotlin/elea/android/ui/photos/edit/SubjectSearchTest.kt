@@ -11,12 +11,12 @@ import elea.core.Joining
 import elea.core.MOST_MASKS
 import elea.core.Mask
 import elea.core.MaskKind
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Subject
 import elea.core.SubjectKind
 import elea.core.shapeAt
 import elea.core.subjects
+import elea.engine.PhotoDraft
 import elea.store.FINDS_PERSONS
 import elea.store.FINDS_SKY
 import elea.store.FINDS_SUBJECTS

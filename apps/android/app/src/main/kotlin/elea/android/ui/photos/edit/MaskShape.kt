@@ -3,11 +3,11 @@ package elea.android.ui.photos.edit
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import elea.core.Mask
-import elea.core.PhotoDraft
 import elea.core.Place
 import elea.core.Projection
 import elea.engine.MaskGrip
 import elea.engine.MaskOutline
+import elea.engine.PhotoDraft
 import elea.engine.edgeTowards
 import kotlin.math.max
 

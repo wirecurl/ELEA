@@ -38,11 +38,6 @@ public data class Perspective(
 
     public operator fun get(way: Tilt): Double = if (way == Tilt.VERTICAL) vertical else horizontal
 
-    internal fun with(
-        way: Tilt,
-        amount: Double,
-    ) = if (way == Tilt.VERTICAL) copy(vertical = amount) else copy(horizontal = amount)
-
     /** That of a file as the photo has it once it is mirrored and turned. */
     public fun asSeen(
         mirrored: Boolean,
@@ -51,15 +46,6 @@ public data class Perspective(
         // The two numbers are an arrow to where the photo gets smaller, which turns along with it. There is a -0.0.
         val flipped = if (mirrored) copy(horizontal = 0 - horizontal) else this
         return (0 until quarterTurns).fold(flipped) { arrow, _ -> Perspective(arrow.horizontal, 0 - arrow.vertical) }
-    }
-
-    /** That of a file which the photo has as this once it is mirrored and turned: the way back from [asSeen]. */
-    internal fun ofFile(
-        mirrored: Boolean,
-        quarterTurns: Int,
-    ): Perspective {
-        val turned = asSeen(false, (4 - quarterTurns) % 4)
-        return if (mirrored) turned.copy(horizontal = 0 - turned.horizontal) else turned
     }
 
     /** From the pixels of a photo of this [size] to where they show, in pixels of a frame as large. */

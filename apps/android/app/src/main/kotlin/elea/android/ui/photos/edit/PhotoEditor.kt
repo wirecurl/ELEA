@@ -92,7 +92,6 @@ import elea.android.ui.photos.versions.KeptVersions
 import elea.android.ui.photos.versions.SaveVersionDialog
 import elea.android.ui.theme.Motion
 import elea.core.ApiException
-import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Retouch
@@ -101,6 +100,7 @@ import elea.core.photoSizeOf
 import elea.engine.Balance
 import elea.engine.Base
 import elea.engine.Colour
+import elea.engine.PhotoDraft
 import elea.engine.RangePart
 import elea.engine.Setting
 import elea.engine.Unpicked

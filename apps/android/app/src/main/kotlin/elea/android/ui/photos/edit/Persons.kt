@@ -2,13 +2,13 @@ package elea.android.ui.photos.edit
 
 import android.graphics.Bitmap
 import androidx.core.graphics.createBitmap
-import elea.core.CropBox
-import elea.core.PhotoDraft
 import elea.core.PhotoPerson
 import elea.core.Place
 import elea.core.Subject
 import elea.core.SubjectKind
 import elea.engine.Cells
+import elea.engine.CropBox
+import elea.engine.PhotoDraft
 import java.nio.ByteBuffer
 import kotlin.math.max
 

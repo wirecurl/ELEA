@@ -3,8 +3,8 @@ package elea.android.ui.photos.edit
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import elea.android.R
-import elea.core.PhotoDraft
 import elea.engine.Level
+import elea.engine.PhotoDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

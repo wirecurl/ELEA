@@ -1,9 +1,9 @@
 package elea.android.ui.photos.edit
 
 import elea.core.Perspective
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.engine.Level
+import elea.engine.PhotoDraft
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

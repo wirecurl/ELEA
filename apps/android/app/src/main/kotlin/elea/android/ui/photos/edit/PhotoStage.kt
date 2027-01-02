@@ -33,9 +33,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import elea.android.R
-import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.engine.Colour
+import elea.engine.PhotoDraft
 import kotlinx.coroutines.launch
 
 /** What takes fingers on the photo for itself. */

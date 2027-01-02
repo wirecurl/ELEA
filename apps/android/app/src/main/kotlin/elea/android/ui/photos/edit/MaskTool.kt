@@ -12,7 +12,6 @@ import elea.core.Full
 import elea.core.Joining
 import elea.core.Mask
 import elea.core.MaskKind
-import elea.core.PhotoDraft
 import elea.core.ShapeName
 import elea.core.Subject
 import elea.core.SubjectKind
@@ -30,6 +29,7 @@ import elea.core.withoutPart
 import elea.engine.Brush
 import elea.engine.MaskName
 import elea.engine.MaskOutline
+import elea.engine.PhotoDraft
 import elea.engine.Setting
 import elea.engine.dragged
 import elea.engine.nameOf

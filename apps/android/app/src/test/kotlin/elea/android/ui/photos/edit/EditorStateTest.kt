@@ -6,12 +6,9 @@ import androidx.compose.ui.geometry.Rect
 import elea.core.Area
 import elea.core.BrightnessRange
 import elea.core.BrushStroke
-import elea.core.CropBox
-import elea.core.CropGrip
-import elea.core.CropRatio
 import elea.core.Gradient
 import elea.core.Mask
-import elea.core.PhotoDraft
+import elea.core.Perspective
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Place
@@ -20,6 +17,10 @@ import elea.core.RetouchSpot
 import elea.core.Tilt
 import elea.engine.Base
 import elea.engine.Colour
+import elea.engine.CropBox
+import elea.engine.CropGrip
+import elea.engine.CropRatio
+import elea.engine.PhotoDraft
 import elea.engine.Section
 import elea.engine.Setting
 import org.junit.Assert.assertEquals
@@ -36,6 +37,28 @@ class EditorStateTest {
     private val state = EditorState(Step(start))
     private val zoom = StageZoom()
     private val brighter = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
+
+    @Test
+    fun `an edit that is only opened is no change, whatever its angle and its crop`() {
+        val square = Area(0.25, 0.25, 0.375, 0.5)
+        for (saved in listOf(
+            PhotoEdit(straighten = -2.25, crop = square),
+            PhotoEdit(straighten = -2.25, crop = square, perspective = Perspective(vertical = -0.5)),
+            PhotoEdit(quarterTurns = 1, crop = Area(0.25, 0.25, 0.5, 0.375)),
+        )) {
+            val opened = EditorState(Step(PhotoDraft.of(saved, start.size)))
+            opened.begin()
+            opened.end()
+            assertFalse("touched, but not changed", opened.isChanged || opened.canUndo)
+            val kept = checkNotNull(KeptTrail.restore(KeptTrail.save(opened.trail)))
+            assertTrue(
+                "$saved",
+                kept.shown.draft.edit
+                    .isLike(saved),
+            )
+            assertEquals(saved.straighten, kept.shown.draft.straighten, 0.0)
+        }
+    }
 
     @Test
     fun `steps are undone and redone in order, until something else is done`() {

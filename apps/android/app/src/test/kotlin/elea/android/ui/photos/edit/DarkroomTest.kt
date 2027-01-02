@@ -6,7 +6,6 @@ import android.graphics.Matrix
 import androidx.compose.runtime.BroadcastFrameClock
 import elea.core.Gradient
 import elea.core.Mask
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.core.Subject
@@ -14,6 +13,7 @@ import elea.core.SubjectKind
 import elea.engine.Cells
 import elea.engine.Colour
 import elea.engine.LookTable
+import elea.engine.PhotoDraft
 import elea.engine.Setting
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi

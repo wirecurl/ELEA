@@ -46,8 +46,8 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.IconAction
 import elea.android.ui.theme.EleaTheme
-import elea.core.CropBox
-import elea.core.PhotoDraft
+import elea.engine.CropBox
+import elea.engine.PhotoDraft
 import kotlin.math.roundToInt
 
 /** Upright, as most people are. */

@@ -26,7 +26,7 @@ pub mod stroke;
 pub use close_up::Excerpt;
 pub use colour::{Channel, ColorPart, Colour, Section, Setting};
 pub use darkroom::{Coverages, Darkroom, Development};
-pub use draft::{Grip, Ratio, Rect, Tilt};
+pub use draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 pub use editor::{CopiedColour, Editor, EditorState, EditorStep, Finish, Levelling, MaskHold, SpotPart, steps_of};
 pub use elea_color::Unpicked;
 pub use elea_level::{Level, level};

@@ -6,7 +6,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import elea.core.Area
-import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Place
@@ -14,6 +13,7 @@ import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import elea.engine.Finder
 import elea.engine.NEW_SPOT_SIZE
+import elea.engine.PhotoDraft
 import elea.engine.stroke
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch

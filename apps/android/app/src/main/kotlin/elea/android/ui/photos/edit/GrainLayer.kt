@@ -30,9 +30,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.createBitmap
 import elea.android.R
-import elea.core.PhotoDraft
 import elea.engine.Colour
 import elea.engine.Grain
+import elea.engine.PhotoDraft
 import elea.engine.Rows
 import elea.engine.Setting
 import elea.engine.Space

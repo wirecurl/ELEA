@@ -5,6 +5,7 @@
 
 mod codes;
 mod colour;
+mod draft;
 mod export;
 mod eyes;
 mod held;

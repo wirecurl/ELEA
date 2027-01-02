@@ -6,13 +6,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import elea.core.Area
 import elea.core.MOST_EYES
-import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.core.RedEye
 import elea.engine.EyeFound
 import elea.engine.EyeSearch
+import elea.engine.PhotoDraft
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

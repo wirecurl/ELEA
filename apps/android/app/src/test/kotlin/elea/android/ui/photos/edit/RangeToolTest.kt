@@ -4,13 +4,13 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.engine.AimedRange
 import elea.engine.Colour
 import elea.engine.ColourPart
 import elea.engine.ColourRange
+import elea.engine.PhotoDraft
 import elea.engine.RangePart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi

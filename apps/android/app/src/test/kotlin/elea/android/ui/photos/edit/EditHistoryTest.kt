@@ -4,11 +4,11 @@ import androidx.compose.runtime.snapshots.Snapshot
 import elea.android.ui.photos.edit.EditHistory.Place
 import elea.android.ui.photos.edit.EditHistory.Reading
 import elea.core.Mask
-import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Subject
 import elea.engine.Colour
+import elea.engine.PhotoDraft
 import elea.engine.Phrase
 import elea.engine.Pixels
 import elea.engine.Setting

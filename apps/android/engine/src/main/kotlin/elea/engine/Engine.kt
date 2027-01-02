@@ -1194,4 +1194,69 @@ internal object Native {
         strength: Int,
         isFromLight: Boolean,
     ): String
+
+    @JvmStatic
+    external fun draftCrop(draft: DoubleArray): DoubleArray
+
+    @JvmStatic
+    external fun nearRatio(draft: DoubleArray): Int
+
+    @JvmStatic
+    external fun turnedDraft(
+        draft: DoubleArray,
+        quarters: Int,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun mirroredDraft(draft: DoubleArray): DoubleArray
+
+    @JvmStatic
+    external fun straightenedDraft(
+        draft: DoubleArray,
+        degrees: Double,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun tiltedDraft(
+        draft: DoubleArray,
+        isVertical: Boolean,
+        amount: Double,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun levelledDraft(
+        draft: DoubleArray,
+        straighten: Double,
+        vertical: Double,
+        horizontal: Double,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun draftWithRatio(
+        draft: DoubleArray,
+        ratio: Int,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun draftWithUpright(
+        draft: DoubleArray,
+        upright: Boolean,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun draggedDraft(
+        draft: DoubleArray,
+        across: Int,
+        down: Int,
+        x: Double,
+        y: Double,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun zoomedDraft(
+        draft: DoubleArray,
+        factor: Double,
+        x: Double,
+        y: Double,
+    ): DoubleArray
 }

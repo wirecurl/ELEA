@@ -47,9 +47,9 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
-import elea.core.CropBox
-import elea.core.CropGrip
-import elea.core.PhotoDraft
+import elea.engine.CropBox
+import elea.engine.CropGrip
+import elea.engine.PhotoDraft
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt

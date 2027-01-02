@@ -7,13 +7,13 @@ import elea.core.Full
 import elea.core.MOST_MASKS
 import elea.core.Mask
 import elea.core.MaskKind
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Subject
 import elea.core.SubjectKind
 import elea.engine.Base
 import elea.engine.Improved
 import elea.engine.Improvement
+import elea.engine.PhotoDraft
 import elea.engine.Start
 import elea.engine.Unsuited
 import elea.engine.withImprovement

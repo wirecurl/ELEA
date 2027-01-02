@@ -5,9 +5,9 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
-import elea.core.CropGrip
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
+import elea.engine.CropGrip
+import elea.engine.PhotoDraft
 import elea.engine.Setting
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch

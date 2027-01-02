@@ -1,25 +1,18 @@
 package elea.android.ui.photos.edit
 
-import elea.core.Area
 import elea.core.BrushStroke
-import elea.core.CropRatio
 import elea.core.Mask
-import elea.core.Perspective
-import elea.core.PhotoDraft
-import elea.core.PhotoSize
 import elea.core.RedEye
 import elea.core.Retouch
 import elea.core.RetouchSpot
 import elea.engine.Colour
+import elea.engine.PhotoDraft
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.InflaterInputStream
-
-/** Numbers a draft is kept as. */
-private const val NUMBERS = 13
 
 /**
  * The most bytes of light, colour, masks and retouching to give Android with everything else it is asked to keep: it
@@ -59,7 +52,7 @@ internal object KeptTrail {
             kept.at,
             kept.before.toIntArray(),
             kept.ahead.toIntArray(),
-            kept.steps.flatMap { it.draft.numbers() }.toDoubleArray(),
+            kept.steps.flatMap { it.draft.numbers.asList() }.toDoubleArray(),
             if (isTooMuch) packed(kept.steps) else all,
         )
     }
@@ -72,7 +65,7 @@ internal object KeptTrail {
     /** The [kept] trail; null for that of another version of the app, which Android keeps through an update. */
     fun restore(kept: Any): Trail? {
         val (at, before, ahead, numbers, bytes) = kept as List<*>
-        val drafts = (numbers as DoubleArray).toList().chunked(NUMBERS).map(::draftOf)
+        val drafts = (numbers as DoubleArray).toList().chunked(PhotoDraft.NUMBERS) { PhotoDraft.of(it.toDoubleArray()) }
         val drawn = unpacked(bytes as ByteArray) ?: return null
         val steps =
             drafts.mapIndexed { step, draft ->
@@ -107,23 +100,4 @@ internal object KeptTrail {
         } catch (_: SerializationException) {
             null
         }
-
-    private fun PhotoDraft.numbers(): List<Double> =
-        listOf(size.width, size.height, if (mirrored) 1 else 0, quarterTurns, ratio.ordinal, if (upright) 1 else 0)
-            .map(Int::toDouble) + listOf(straighten, perspective.vertical, perspective.horizontal) +
-            listOf(area.left, area.top, area.width, area.height)
-
-    private fun draftOf(numbers: List<Double>): PhotoDraft {
-        val (width, height, mirrored, quarterTurns, ratio) = numbers.map(Double::toInt)
-        return PhotoDraft(
-            PhotoSize(width, height),
-            mirrored == 1,
-            quarterTurns,
-            straighten = numbers[6],
-            Perspective(numbers[7], numbers[8]),
-            Area(numbers[9], numbers[10], numbers[11], numbers[12]),
-            CropRatio.entries[ratio],
-            upright = numbers[5] == 1.0,
-        )
-    }
 }

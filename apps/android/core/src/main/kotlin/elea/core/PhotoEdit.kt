@@ -13,7 +13,7 @@ import kotlin.math.sin
 public const val MAX_STRAIGHTEN: Double = 45.0
 
 /** The fewest pixels a crop keeps per side, or all of a side that is shorter. */
-internal const val MIN_CROP = 64.0
+private const val MIN_CROP = 64.0
 
 /** How far a crop may reach over the edge, in parts of a side, as the size of a preview is rounded. */
 private const val TOLERANCE = 0.002
@@ -284,7 +284,7 @@ private fun Area.around(
 ) = Area(x - width * across / 2, y - height * down / 2, width * across, height * down)
 
 /** The sine and cosine of so many [degrees]. */
-internal fun turn(degrees: Double): Pair<Double, Double> = (degrees * PI / 180).let { sin(it) to cos(it) }
+private fun turn(degrees: Double): Pair<Double, Double> = (degrees * PI / 180).let { sin(it) to cos(it) }
 
 private fun isWithin(
     start: Double,

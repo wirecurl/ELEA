@@ -31,9 +31,9 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.IconSwitch
 import elea.android.ui.photos.Labels
-import elea.core.CropRatio
 import elea.core.MAX_TILT
 import elea.core.Tilt
+import elea.engine.CropRatio
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 

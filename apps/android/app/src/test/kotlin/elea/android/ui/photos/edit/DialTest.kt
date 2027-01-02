@@ -2,8 +2,8 @@ package elea.android.ui.photos.edit
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
+import elea.engine.PhotoDraft
 import elea.engine.Setting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

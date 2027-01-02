@@ -60,14 +60,17 @@ pub struct Rect {
     pub height: f64,
 }
 
+/// That of the photo as displayed.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Size {
+pub struct Size {
     pub width: f64,
     pub height: f64,
 }
 
+/// The turn and crop of a photo while they are made.
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Draft {
+pub struct Draft {
     pub mirrored: bool,
     pub quarter_turns: u8,
     pub straighten: f64,
@@ -95,6 +98,7 @@ impl Draft {
         }
     }
 
+    #[must_use]
     pub fn edit(&self, size: Size) -> PhotoEdit {
         PhotoEdit { crop: to_fractions(self.crop(size), self.frame(size)), ..self.lying() }
     }
@@ -114,10 +118,11 @@ impl Draft {
     }
 
     /// The size of the photo after its quarter turns, which the crop is measured in.
-    pub fn frame(&self, size: Size) -> Size {
+    pub(crate) fn frame(&self, size: Size) -> Size {
         turned(size, self.quarter_turns)
     }
 
+    #[must_use]
     pub fn crop(&self, size: Size) -> Rect {
         let frame = self.frame(size);
         let area = to_pixels(self.area, frame);
@@ -172,7 +177,7 @@ impl Draft {
     }
 
     /// The perspective as the mirrored and turned photo has it.
-    pub fn tilt(&self) -> Perspective {
+    pub(crate) fn tilt(&self) -> Perspective {
         as_seen(self.perspective, self.mirrored, self.quarter_turns)
     }
 
@@ -201,12 +206,14 @@ impl Draft {
     }
 
     /// Straightens and tilts the draft as its lines tell; `None` when the photo is too small for all of it.
+    #[must_use]
     pub fn levelled(self, size: Size, Level { straighten, vertical, horizontal }: Level) -> Option<Self> {
         let tilted = self.with_tilt(Perspective { vertical, horizontal });
         Some(Self { straighten, ..tilted }).filter(|next| next.is_possible(size))
     }
 
     /// Keeps the crop to a ratio from now on, across or upright as it is; `None` when the photo is too small for it.
+    #[must_use]
     pub fn with_ratio(self, size: Size, ratio: Ratio) -> Option<Self> {
         let frame = self.frame(size);
         let Rect { width, height, .. } =
@@ -214,12 +221,13 @@ impl Draft {
         Some(Self { ratio, upright: height > width, ..self }).filter(|next| next.is_possible(size))
     }
 
+    #[must_use]
     pub fn with_upright(self, size: Size, upright: bool) -> Option<Self> {
         Some(Self { upright, ..self }).filter(|next| next.is_possible(size))
     }
 
     /// Whether the ratio has a longer side, so it can be across or upright.
-    pub fn has_orientation(&self) -> bool {
+    pub(crate) fn has_orientation(&self) -> bool {
         !matches!(self.ratio, Ratio::Free | Ratio::Square)
     }
 
@@ -294,6 +302,7 @@ impl Draft {
     }
 
     /// The ratio the crop has just now, whether it is kept to it or not.
+    #[must_use]
     pub fn near_ratio(&self, size: Size) -> Option<Ratio> {
         let Rect { width, height, .. } = self.crop(size);
         let shape = width.max(height) / width.min(height);
@@ -665,6 +674,63 @@ mod tests {
     }
 
     #[test]
+    fn a_crop_slides_along_an_edge_it_meets() {
+        let draft = cut(LANDSCAPE, 0.25, 0.25, 0.5, 0.5).dragged(LANDSCAPE, Grip { x: 1, y: 1 }, 5000.0, 100.0);
+        assert_crop(draft, LANDSCAPE, [1000.0, 750.0, 3000.0, 1600.0]);
+        let moved = draft.dragged(LANDSCAPE, Grip { x: 0, y: 0 }, 50.0, -200.0);
+        assert_crop(moved, LANDSCAPE, [1000.0, 550.0, 3000.0, 1600.0]);
+    }
+
+    #[test]
+    fn straightening_goes_in_tenths_of_a_degree() {
+        assert_eq!(draft().straightened(LANDSCAPE, 1.2345).straighten, 1.2);
+        assert_eq!(draft().straightened(LANDSCAPE, -2.25).straighten, -2.3);
+        let none = draft().straightened(LANDSCAPE, -0.01);
+        assert!(none.straighten.is_sign_positive() && none == draft(), "no -0.0");
+    }
+
+    #[test]
+    fn straightening_moves_a_crop_out_of_a_corner_that_turned_away_and_shrinks_it_only_where_it_has_to() {
+        let corner = cut(LANDSCAPE, 0.0, 0.0, 0.2, 0.2).straightened(LANDSCAPE, 20.0);
+        let CropArea { left, width, .. } = corner.edit(LANDSCAPE).crop;
+        assert!((width - 0.2).abs() < 1e-9 && left > 0.0 && is_valid(corner, LANDSCAPE), "{left} {width}");
+        let inside = cut(LANDSCAPE, 0.4, 0.4, 0.2, 0.2).straightened(LANDSCAPE, 10.0);
+        assert!((inside.edit(LANDSCAPE).crop.left - 0.4).abs() < 1e-9);
+        // The largest crop of the same shape: 1 / (cos 5° + 4/3 sin 5°).
+        let whole = draft().straightened(LANDSCAPE, 5.0).edit(LANDSCAPE).crop.width;
+        assert!((whole - 0.89896).abs() < 1e-4, "{whole}");
+    }
+
+    #[test]
+    fn photos_of_all_shapes_are_straightened_by_any_angle_turned_or_not() {
+        for (width, height) in [(4000.0, 3000.0), (3000.0, 4000.0), (23216.0, 2700.0), (301.0, 299.0)] {
+            let size = Size { width, height };
+            for start in [cut(size, 0.0, 0.0, 1.0, 1.0), cut(size, 0.7, 0.0, 0.3, 0.9)] {
+                for step in -18..=18 {
+                    let degrees = f64::from(step) * 2.5;
+                    for lying in [start, start.turned(1)] {
+                        assert!(is_valid(lying.straightened(size, degrees), size), "{lying:?} by {degrees}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn levelling_is_what_each_of_its_numbers_does_by_hand_unless_the_photo_is_too_small_for_it() {
+        let turned = cut(LANDSCAPE, 0.25, 0.25, 0.5, 0.5).turned(1).mirrored();
+        let level = Level { straighten: -2.5, vertical: 30.0, horizontal: -6.0 };
+        let by_hand = turned
+            .tilted(LANDSCAPE, Tilt::Vertical, 30.0)
+            .tilted(LANDSCAPE, Tilt::Horizontal, -6.0)
+            .straightened(LANDSCAPE, -2.5);
+        assert_eq!(turned.levelled(LANDSCAPE, level), Some(by_hand));
+        assert_eq!(by_hand.tilt(), Perspective { vertical: 30.0, horizontal: -6.0 });
+        let small = Size { width: 80.0, height: 65.0 };
+        assert_eq!(Draft::of(&PhotoEdit::none(), small).levelled(small, level), None);
+    }
+
+    #[test]
     fn a_straightened_crop_has_no_corner_outside_the_photo() {
         for degrees in [-45.0, -10.0, 0.1, 5.0, 45.0] {
             for ratio in [Ratio::Free, Ratio::Original, Ratio::Square, Ratio::SixteenToNine] {
@@ -722,7 +788,7 @@ mod tests {
         assert_eq!(draft().tilted(LANDSCAPE, Tilt::Horizontal, 500.0).tilt().horizontal, 100.0);
     }
 
-    /// A crop in parts of the photo, as `PhotoDraftTest.kt` has them: what zooms and tells a ratio is held to its cases.
+    /// A crop in parts of the photo.
     fn cut(size: Size, left: f64, top: f64, width: f64, height: f64) -> Draft {
         Draft { area: CropArea { left, top, width, height }, ..Draft::of(&PhotoEdit::none(), size) }
     }
@@ -792,10 +858,40 @@ mod tests {
         assert_crop(dragged, LANDSCAPE, [0.0, 487.5, 3600.0, 2025.0]);
         let free = across.with_ratio(LANDSCAPE, Ratio::Free).expect("large enough");
         assert_crop(free, LANDSCAPE, [0.0, 0.0, 4000.0, 3000.0]);
+        let square = cut(LANDSCAPE, 0.25, 0.25, 0.5, 0.5).with_ratio(LANDSCAPE, Ratio::Square).expect("large enough");
+        assert_crop(square, LANDSCAPE, [1250.0, 750.0, 1500.0, 1500.0]);
+        let corner = square.dragged(LANDSCAPE, Grip { x: -1, y: -1 }, 300.0, 100.0);
+        assert_crop(corner, LANDSCAPE, [1350.0, 850.0, 1400.0, 1400.0]);
+    }
+
+    #[test]
+    fn every_ratio_has_its_shape_however_the_photo_lies() {
+        let portrait = Size { width: 3000.0, height: 4000.0 };
+        for (ratio, long) in [
+            (Ratio::Original, 4.0 / 3.0),
+            (Ratio::Square, 1.0),
+            (Ratio::FourToThree, 4.0 / 3.0),
+            (Ratio::ThreeToTwo, 1.5),
+            (Ratio::SixteenToNine, 16.0 / 9.0),
+        ] {
+            let assert_shape = |draft: Draft, size: Size, expected: f64| {
+                let Rect { width, height, .. } = draft.crop(size);
+                assert!((width / height - expected).abs() < 1e-9, "{ratio:?}: {width} x {height}");
+            };
+            let kept = |size: Size| Draft::of(&PhotoEdit::none(), size).with_ratio(size, ratio).expect("large enough");
+            assert_shape(kept(LANDSCAPE), LANDSCAPE, long);
+            assert_shape(kept(LANDSCAPE).turned(1), LANDSCAPE, 1.0 / long);
+            assert_shape(kept(portrait), portrait, 1.0 / long);
+            assert_shape(kept(portrait).with_upright(portrait, false).expect("large enough"), portrait, long);
+        }
     }
 
     #[test]
     fn a_tiny_or_very_wide_photo_takes_only_what_it_is_large_enough_for() {
+        let small = Size { width: 90.0, height: 64.0 };
+        assert_eq!(Draft::of(&PhotoEdit::none(), small).with_ratio(small, Ratio::SixteenToNine), None);
+        let grown = cut(LANDSCAPE, 0.5, 0.5, 0.016, 0.022).with_ratio(LANDSCAPE, Ratio::SixteenToNine);
+        assert!(grown.is_some_and(|grown| is_valid(grown, LANDSCAPE)), "a small crop grows for it");
         let tiny = Size { width: 60.0, height: 40.0 };
         let draft = Draft::of(&PhotoEdit::none(), tiny);
         assert_eq!(draft.with_ratio(tiny, Ratio::Square), None);

@@ -4,15 +4,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
-import elea.core.CropGrip
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.core.RedEye
 import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
+import elea.engine.CropGrip
 import elea.engine.Part
+import elea.engine.PhotoDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

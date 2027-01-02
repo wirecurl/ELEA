@@ -7,9 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import elea.android.ui.photos.versions.of
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.engine.History
+import elea.engine.PhotoDraft
 import elea.engine.Pixels
 import elea.engine.Stage
 import elea.engine.Words

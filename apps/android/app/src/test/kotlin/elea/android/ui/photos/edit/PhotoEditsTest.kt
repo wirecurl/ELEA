@@ -1,7 +1,6 @@
 package elea.android.ui.photos.edit
 
 import elea.core.Mask
-import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Subject
@@ -9,6 +8,7 @@ import elea.core.SubjectKind
 import elea.core.VideoTrim
 import elea.engine.Cells
 import elea.engine.Colour
+import elea.engine.PhotoDraft
 import elea.engine.Setting
 import elea.store.EditChange
 import elea.store.PhotoState

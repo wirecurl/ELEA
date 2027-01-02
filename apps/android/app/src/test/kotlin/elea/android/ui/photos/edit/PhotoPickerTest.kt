@@ -3,11 +3,11 @@ package elea.android.ui.photos.edit
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.engine.Balance
 import elea.engine.Chosen
+import elea.engine.PhotoDraft
 import elea.engine.Picked
 import elea.engine.Setting
 import elea.engine.Unpicked
