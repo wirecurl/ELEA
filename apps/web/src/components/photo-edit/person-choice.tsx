@@ -6,8 +6,8 @@ import { useEffect, useId, useRef } from 'react'
 import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { uneditedPreviewUrl } from '@/lib/api/endpoints'
-import { cutOf, letterOf } from '@/lib/persons'
-import { type Draft, photoTransform, type Rect, type Size, turnedSize } from '@/lib/photo-edit'
+import { cutOf, letterOf, placeOf } from '@/lib/persons'
+import { type Draft, photoTransform, type Rect, type Size } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
 import { Row } from './subject-state'
@@ -39,11 +39,6 @@ export function PersonChoice({
     () => queueMicrotask(() => list.current?.querySelector<HTMLElement>('button:not([aria-disabled=true])')?.focus()),
     [],
   )
-  const { width } = turnedSize(size, draft.quarterTurns)
-  const placeOf = ({ left, width: wide }: Rect) => {
-    const middle = (left + wide / 2) / width
-    return middle < 1 / 3 ? m.edit_persons_left() : middle > 2 / 3 ? m.edit_persons_right() : m.edit_persons_middle()
-  }
   const isFull = persons.some(({ isFree }) => !isFree)
   return (
     <Row onGone={onGone}>
@@ -60,7 +55,7 @@ export function PersonChoice({
               key={person.map}
               disabled={!isFree}
               data-pointed={index === pointed || undefined}
-              aria-label={m.edit_persons_name({ letter: letterOf(index), place: placeOf(frame) })}
+              aria-label={m.edit_persons_name({ letter: letterOf(index), place: placeOf(frame, draft, size) })}
               onClick={() => tool.choose(index)}
               // The first one has it from the start, which must not look as if somebody was chosen already.
               onFocus={({ currentTarget }) => currentTarget.matches(':focus-visible') && tool.point(index)}
@@ -106,19 +101,32 @@ export function PersonLetter({ index, className }: { index: number; className?: 
 }
 
 /** Somebody in the photo as it is turned, without its light and colour. */
-function CutOut({ assetId, frame, draft, size }: { assetId: string; frame: Rect; draft: Draft; size: Size }) {
-  const { left, top, width, height } = cutOf(frame, CUT)
-  const scale = Math.min(CUT.width / width, CUT.height / height)
+export function CutOut({
+  assetId,
+  frame,
+  draft,
+  size,
+  shape = CUT,
+}: {
+  assetId: string
+  frame: Rect
+  draft: Draft
+  size: Size
+  /** On the screen. */
+  shape?: Size
+}) {
+  const { left, top, width, height } = cutOf(frame, shape)
+  const scale = Math.min(shape.width / width, shape.height / height)
   return (
-    <span className="relative block overflow-hidden rounded-md bg-viewer" style={CUT}>
+    <span className="relative block overflow-hidden rounded-md bg-viewer" style={{ ...shape }}>
       <img
         src={uneditedPreviewUrl(assetId)}
         alt=""
         draggable={false}
         className="absolute max-w-none origin-top-left"
         style={{
-          left: CUT.width / 2 - (left + width / 2) * scale,
-          top: CUT.height / 2 - (top + height / 2) * scale,
+          left: shape.width / 2 - (left + width / 2) * scale,
+          top: shape.height / 2 - (top + height / 2) * scale,
           width: size.width * scale,
           height: size.height * scale,
           transform: photoTransform(draft, size, scale),

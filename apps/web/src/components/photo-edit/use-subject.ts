@@ -65,7 +65,12 @@ const ERRORS: Partial<Record<SoughtKind, Record<string, () => string>>> = {
     subject_failed: m.error_persons_failed,
   },
 }
-const NONE: Record<SoughtKind, () => string> = {
+export const SEARCHING: Record<SoughtKind, () => string> = {
+  subject: m.edit_subject_searching,
+  sky: m.edit_sky_searching,
+  person: m.edit_persons_searching,
+}
+export const NONE: Record<SoughtKind, () => string> = {
   subject: m.edit_subject_none,
   sky: m.edit_sky_none,
   person: m.edit_persons_none,

@@ -18,6 +18,7 @@ export function EditTile({
   edit,
   waiting = false,
   disabled,
+  isNameWhole = false,
   onAgain,
 }: {
   value: string
@@ -28,6 +29,8 @@ export function EditTile({
   /** Whether it was chosen and is laid on as soon as it can be. */
   waiting?: boolean
   disabled: boolean
+  /** Shows a name that is too long for one line on two. */
+  isNameWhole?: boolean
   /** Hears when it is chosen though it is chosen already. */
   onAgain?: () => void
 }) {
@@ -53,7 +56,11 @@ export function EditTile({
       </span>
       <span
         title={name}
-        className="w-full truncate text-center text-xs text-muted-foreground group-data-checked:font-medium group-data-checked:text-foreground"
+        className={cn(
+          'text-center text-xs text-muted-foreground group-data-checked:font-medium group-data-checked:text-foreground',
+          // A little of the gap beside the tile is free for a word that is just wider.
+          isNameWhole ? '-mx-1' : 'w-full truncate',
+        )}
       >
         {name}
       </span>

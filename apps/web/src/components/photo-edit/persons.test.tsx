@@ -202,7 +202,7 @@ describe('the persons of a photo in the editor', () => {
     ['nobody while it is off', { subjects: false, sky: false, persons: false }, true, 'none'],
     ['everybody while it is on', {}, false, 'both'],
   ])('are shown to %s', async (_, info, isAdmin, shown) => {
-    api(null, { ...server(info), 'GET /api/me': () => json(200, { ...me, isAdmin }) })
+    api(null, { ...finds(...three), ...server(info), 'GET /api/me': () => json(200, { ...me, isAdmin }) })
     const { user } = renderApp('/photos/a')
     const editor = await openMasks(user)
     await openMenu(user, editor)
@@ -377,9 +377,10 @@ describe('the choice of a person', () => {
     fireEvent.change(contrast(editor), { target: { value: '5' } })
     await openPart(user, editor, m.edit_masks())
     await addMask(user, editor, PERSON)
-    await waitFor(() => expect(answers).toHaveLength(1))
+    // The editor looks for them by itself as well.
+    await waitFor(() => expect(answers).toHaveLength(2))
     await openPart(user, editor, m.edit_light())
-    await act(async () => answers[0](json(200, { persons: three })))
+    await act(async () => answers.forEach((answer) => answer(json(200, { persons: three }))))
     await undo(user, editor)
     expect(contrast(editor).value).toBe('0')
     await openPart(user, editor, m.edit_masks())

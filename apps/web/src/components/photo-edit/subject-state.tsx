@@ -6,13 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { m } from '@/paraglide/messages'
 
-import type { SoughtKind, SubjectTool } from './use-subject'
+import { SEARCHING, type SoughtKind, type SubjectTool } from './use-subject'
 
-const SEARCHING: Record<SoughtKind, () => string> = {
-  subject: m.edit_subject_searching,
-  sky: m.edit_sky_searching,
-  person: m.edit_persons_searching,
-}
 const CANCEL: Record<SoughtKind, () => string> = {
   subject: m.edit_subject_cancel,
   sky: m.edit_sky_cancel,

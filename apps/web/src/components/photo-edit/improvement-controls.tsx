@@ -1,5 +1,6 @@
 import { cn } from 'cn'
 import { CircleAlertIcon, SlidersHorizontalIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { ActionButton } from '@/components/selection/action-button'
 import { Button } from '@/components/ui/button'
@@ -8,10 +9,11 @@ import type { Mask, PhotoEdit } from '@/lib/api/schema.gen'
 import { settledBase } from '@/lib/base'
 import { IMPROVEMENT_NAMES, noRoomWords, UNSUITED } from '@/lib/improvement-words'
 import {
+  type Improved,
+  type Improvement,
   improvementIn,
   IMPROVEMENTS,
   type Laying,
-  startsOnSky,
   type Unsuited,
   withImprovement,
 } from '@/lib/improvements'
@@ -23,15 +25,18 @@ import { EditTile } from './edit-tile'
 import { Row } from './subject-state'
 import { LAYOUTS, useTilesInView } from './tile-layout'
 import type { PreviewSource } from './use-preview-source'
-import type { SkyTool } from './use-sky'
+import type { Sought } from './use-sought'
 
 const NONE = 'none'
 /** Where nothing tells how strong one would begin. */
 const MIDDLE = 60
 
-/** What can be made of the sky of a photo, each as a preview of it, and how strong the chosen one is. */
-export function SkyControls({
-  tool,
+/** What can be made of a part of a photo, each as a preview of it, and how strong the chosen one is. */
+export function ImprovementControls({
+  improved,
+  label,
+  sought,
+  choice,
   source,
   edit,
   process,
@@ -39,9 +44,14 @@ export function SkyControls({
   onChange,
   onSettle,
   onAdjust,
+  onRetry,
   onGone,
 }: {
-  tool: SkyTool
+  improved: Improved
+  label: string
+  sought: Sought
+  /** Where there is more than one it can be for. */
+  choice?: ReactNode
   source: PreviewSource | undefined
   /** How the photo is shown, and from what a change of it would start. */
   edit: PhotoEdit | undefined
@@ -53,22 +63,22 @@ export function SkyControls({
   onSettle: () => void
   /** Goes on with one of the masks. */
   onAdjust: (mask: number) => void
+  onRetry: () => void
   /** A button goes that has the focus. */
   onGone: () => void
 }) {
-  const { sky } = tool
   const masks = edit?.masks ?? []
-  const laid = improvementIn(masks, 'sky', edit?.raw)
-  const tones = sky.state === 'found' ? sky.tones : undefined
-  const subject = sky.state === 'found' ? sky.subject : laid?.subject
+  const laid = improvementIn(masks, improved, edit?.raw)
+  const subject = sought.state === 'found' ? sought.subject : laid?.subject
 
-  const starts = tones ? startsOnSky(tones) : IMPROVEMENTS.sky.map((improvement) => ({ improvement, start: undefined }))
+  const starts: readonly { improvement: Improvement; start?: number | Unsuited }[] =
+    sought.state === 'found' ? sought.starts : IMPROVEMENTS[improved].map((improvement) => ({ improvement }))
   const reasons = new Set(starts.flatMap(({ start }) => (typeof start === 'string' ? start : [])))
   const isOffered = ({ improvement, start }: (typeof starts)[number]) =>
-    improvement === laid?.improvement || typeof start === 'number' || sky.state === 'searching'
+    improvement === laid?.improvement || typeof start === 'number' || sought.state === 'searching'
   const offered = starts.filter(isOffered)
 
-  const { strip, strength } = useTilesInView(sky.state, laid?.improvement)
+  const { strip, strength } = useTilesInView(sought.state, laid?.improvement)
   const { grid, tiles } = LAYOUTS.panel
   const made = (next: Laying | undefined) => (subject ? withImprovement(masks, next, subject, edit?.raw) : undefined)
   const layingOf = ({ improvement, start }: (typeof starts)[number]): Laying =>
@@ -88,23 +98,23 @@ export function SkyControls({
   const blocked = entries.map(({ result }) => result).find((result) => typeof result === 'string')
   const laidStart = starts.find(({ improvement }) => improvement === laid?.improvement)?.start
   const words = [
-    ...(sky.state === 'searching' ? [`${m.edit_sky_searching()} ${m.edit_subject_searching_about()}`] : []),
-    ...(sky.state === 'none' ? [m.edit_sky_none()] : []),
-    ...(sky.state === 'full' ? [noRoomWords('subjects')] : []),
+    ...('words' in sought && sought.state !== 'failed' ? [sought.words] : []),
     ...(blocked ? [noRoomWords(blocked)] : []),
-    ...[...reasons].map((reason: Unsuited) => UNSUITED[reason]()),
+    ...[...reasons].map((reason) => UNSUITED[reason]()),
   ]
   return (
     // As high as the looks with the line above them, so that the photo stays put when one goes from these to those.
-    <div className={cn(grid, 'max-lg:min-h-70 lg:grid-cols-4 lg:gap-x-2')}>
+    <div className={cn(grid, 'shrink-0 max-lg:min-h-70 lg:grid-cols-4 lg:gap-x-2')}>
+      {choice}
       {offered.length > 0 && (
         <RadioGroup
           ref={strip}
-          aria-label={m.edit_improve_sky()}
+          aria-label={label}
           value={laid?.improvement ?? NONE}
           onValueChange={pick}
           disabled={disabled}
-          className={tiles}
+          // So that a name on two lines leaves room for the strength on a phone.
+          className={cn(tiles, 'max-lg:pb-0')}
         >
           <EditTile
             value={NONE}
@@ -123,6 +133,7 @@ export function SkyControls({
               source={source}
               edit={typeof result === 'string' ? edit : shown(result)}
               disabled={typeof result !== 'object'}
+              isNameWhole
               onAgain={improvement === laid?.improvement ? () => lay(undefined) : undefined}
             />
           ))}
@@ -155,13 +166,13 @@ export function SkyControls({
         className="text-xs text-pretty text-muted-foreground empty:hidden order-last lg:col-span-full"
       >
         {words.length > 0 && <p>{words.join(' ')}</p>}
-        {sky.state === 'failed' && (
+        {sought.state === 'failed' && (
           <Row onGone={onGone}>
             <CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
             <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-              <p className="text-pretty text-foreground">{sky.words}</p>
-              {sky.mayPass && (
-                <Button variant="outline" size="sm" onClick={tool.retry}>
+              <p className="text-pretty text-foreground">{sought.words}</p>
+              {sought.mayPass && (
+                <Button variant="outline" size="sm" onClick={onRetry}>
                   {m.error_retry()}
                 </Button>
               )}

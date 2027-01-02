@@ -1,7 +1,9 @@
+import { m } from '@/paraglide/messages'
+
 import type { PhotoPerson } from './api/schema.gen'
 import type { Subject } from './color/subject'
 import { maskMap } from './mask-shape'
-import { type Draft, type Rect, type Size } from './photo-edit'
+import { type Draft, type Rect, type Size, turnedSize } from './photo-edit'
 
 /*
  * The persons the server told apart in a photo, to choose one of them for a mask. Places are in parts of the longer
@@ -24,6 +26,18 @@ export function frameOf({ left, top, width, height }: PhotoPerson, draft: Draft,
   const [across, down] = [corners.map(({ x }) => x), corners.map(({ y }) => y)]
   const [first, highest] = [Math.min(...across), Math.min(...down)]
   return { left: first, top: highest, width: Math.max(...across) - first, height: Math.max(...down) - highest }
+}
+
+/** Persons with the frames around them, from left to right as the photo lies, which their letters follow. */
+export const inOrder = <T extends PhotoPerson>(persons: readonly T[], draft: Draft, size: Size) =>
+  persons
+    .map((person) => ({ person, frame: frameOf(person, draft, size) }))
+    .toSorted((a, b) => a.frame.left + a.frame.width / 2 - (b.frame.left + b.frame.width / 2))
+
+/** Where somebody with this frame is in the photo as it is turned. */
+export function placeOf({ left, width: wide }: Rect, draft: Draft, size: Size): string {
+  const middle = (left + wide / 2) / turnedSize(size, draft.quarterTurns).width
+  return middle < 1 / 3 ? m.edit_persons_left() : middle > 2 / 3 ? m.edit_persons_right() : m.edit_persons_middle()
 }
 
 /** How much of a cut-out of somebody tall is left free above them. */

@@ -26,3 +26,7 @@ export const UNSUITED: Record<Unsuited, () => string> = {
 }
 
 export const noRoomWords = (full: NoRoom): string => (full === 'subjects' ? m.edit_subjects_most() : fullWords(full))
+
+/** What is improved beside the sky: the persons of a photo, or what it is of when there are none. */
+export const somebodyName = (isOfSubject: boolean): string =>
+  isOfSubject ? m.edit_improve_subject() : m.edit_improve_persons()

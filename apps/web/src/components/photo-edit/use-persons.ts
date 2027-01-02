@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import type { PhotoPerson } from '@/lib/api/schema.gen'
 import type { Subject } from '@/lib/color/subject'
-import { frameOf, middleOfPerson, personAt } from '@/lib/persons'
+import { inOrder, middleOfPerson, personAt } from '@/lib/persons'
 import type { Draft, Rect, Size } from '@/lib/photo-edit'
 import { loadSubject } from '@/lib/subjects'
 
@@ -49,14 +49,12 @@ export function usePersons(
   const [pointed, setPointed] = useState<{ of: typeof choice; map: string }>()
   const places = usePlaces(assetId, choice?.persons)
   if (!choice || !draft || !size) return undefined
-  const persons = choice.persons
-    .map((person) => ({
-      person,
-      frame: frameOf(person, draft, size),
-      place: places.get(person.map),
-      isFree: tool.canChoose(person),
-    }))
-    .toSorted((a, b) => a.frame.left + a.frame.width / 2 - (b.frame.left + b.frame.width / 2))
+  const persons = inOrder(choice.persons, draft, size).map(({ person, frame }) => ({
+    person,
+    frame,
+    place: places.get(person.map),
+    isFree: tool.canChoose(person),
+  }))
   const choose = (index: number) => {
     const chosen = persons.at(index)
     if (index >= 0 && chosen?.isFree) tool.choose(chosen.person)

@@ -3,15 +3,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
 import { smallPicture } from '@/lib/color/painter'
-import { type Laying, withImprovement } from '@/lib/improvements'
-import { MAX_MASKS, tidyMask } from '@/lib/masks'
-import { UNEDITED } from '@/lib/photo-edit'
+import type { Laying } from '@/lib/improvements'
+import { MAX_MASKS } from '@/lib/masks'
 import { loadSubject } from '@/lib/subjects'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, json } from '@/test/api'
 import { me, renderApp } from '@/test/app'
+import {
+  button,
+  isChecked,
+  masksOf as masksOn,
+  offeredFor,
+  says,
+  server,
+  strength,
+  tile,
+  undo,
+  valueOf,
+  withMasks,
+} from '@/test/editor-improvements'
 import { addMask, current, named, names, saved } from '@/test/editor-masks'
-import { api, edited, editorEnvironment, openEditor, type User, viewer } from '@/test/photo-editor'
+import { api, editorEnvironment, openEditor, type User, viewer } from '@/test/photo-editor'
 
 vi.mock('@/lib/subjects')
 vi.mock('@/lib/color/painter', async (original) => ({
@@ -26,12 +38,7 @@ const SEARCH = 'POST /api/assets/a/subject?kind=sky'
 const sky: Mask = { subject: { map, kind: 'sky' } }
 const line: Mask = { gradient: { from: [0.5, 0.1], to: [0.5, 0.4] }, adjustments: { contrast: 20 } }
 const of = (name: string, kind: 'subject' | 'person'): Mask => ({ subject: { map: name.repeat(32), kind } })
-const withMasks = (...masks: Mask[]) => edited({ settings: { ...UNEDITED, masks } })
 
-const server = (extra: object) => ({
-  'GET /api/server': () =>
-    json(200, { version: '1.0.0', needsSetup: false, passkeys: false, copying: 2, linking: 1, ...extra }),
-})
 const able = server({ editing: 16, subjects: true, sky: true })
 const finds = { ...able, [SEARCH]: () => json(200, { map }) }
 const admin = { 'GET /api/me': () => json(200, { ...me, isAdmin: true }) }
@@ -56,18 +63,8 @@ function showing(...colours: number[][]) {
 const ALL = [m.edit_improve_bluer(), m.edit_improve_dramatic(), m.edit_improve_evening()]
 const [BLUER, DRAMATIC, EVENING] = ALL
 const chip = (editor: HTMLElement) => within(editor).queryByRole('button', { name: m.edit_improve_sky() })
-const offered = (editor: HTMLElement) => {
-  const group = within(editor).queryByRole('radiogroup', { name: m.edit_improve_sky() })
-  return group ? within(group).getAllByRole('radio') : []
-}
-const tile = (editor: HTMLElement, name: string) => within(editor).getByRole('radio', { name })
-const chosen = (editor: HTMLElement) =>
-  offered(editor).find((entry) => entry.getAttribute('aria-checked') === 'true')?.textContent
-const strength = (editor: HTMLElement) => within(editor).queryByRole('slider', { name: m.edit_look_strength() })
-const valueOf = (editor: HTMLElement) => strength(editor)?.getAttribute('aria-valuenow')
-const says = (editor: HTMLElement, text: string) => within(editor).queryByText(text, { exact: false }) !== null
-const button = (editor: HTMLElement, name: string) => within(editor).getByRole('button', { name })
-const undo = (user: User, editor: HTMLElement) => user.click(button(editor, m.edit_undo()))
+const offered = (editor: HTMLElement) => offeredFor(editor, m.edit_improve_sky())
+const chosen = (editor: HTMLElement) => offered(editor).find(isChecked)?.textContent
 const searches = (calls: ApiCall[]) => calls.filter(({ path }) => path.startsWith('/api/assets/a/subject'))
 const signals = () =>
   vi
@@ -76,11 +73,7 @@ const signals = () =>
     .map(([, init]) => init?.signal)
 
 /** What its masks are. */
-function masksOf(next: Laying, before: Mask[] = []): Mask[] {
-  const made = withImprovement(before, next, { map, kind: 'sky' }, undefined)
-  if (typeof made === 'string') throw new Error(made)
-  return made.map(tidyMask)
-}
+const masksOf = (next: Laying, before?: Mask[]) => masksOn(next, { map, kind: 'sky' }, before)
 
 async function openSky(user: User) {
   const editor = await openEditor(user)

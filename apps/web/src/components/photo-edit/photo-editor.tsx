@@ -36,11 +36,13 @@ import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
 import { assetQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
-import type { Adjustments, EditStyle, VersionNames } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, Mask, MaskSubject, VersionNames } from '@/lib/api/schema.gen'
 import { baseAfter, carried, mostActing, settledBase, slider } from '@/lib/base'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { rangeOf, whiteOf } from '@/lib/color/pick'
 import { useCopiedColour } from '@/lib/copied-colour'
+import { somebodyName } from '@/lib/improvement-words'
+import { type Improved, improvementIn, withImprovement } from '@/lib/improvements'
 import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
 import {
   baseOf,
@@ -92,13 +94,14 @@ import { EditHistory } from './edit-history'
 import { type CanvasKeys, EditorCanvas } from './editor-canvas'
 import { EDITOR_KEYS, editorShortcuts } from './editor-shortcuts'
 import { Histogram } from './histogram'
-import { type Improved, ImprovementChips, SkyHint } from './improvement-chips'
+import { ImprovementChips, SkyHint } from './improvement-chips'
+import { ImprovementControls } from './improvement-controls'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
 import { MaskControls } from './mask-controls'
 import type { Offers } from './mask-list'
 import { RetouchControls } from './retouch-controls'
-import { SkyControls } from './sky-controls'
+import { SomebodyChoice } from './somebody-choice'
 import { useAim } from './use-aim'
 import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
@@ -115,6 +118,7 @@ import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSensorLight } from './use-sensor-light'
 import { useSky } from './use-sky'
+import { useSomebody } from './use-somebody'
 import { useSpots } from './use-spots'
 import { type SoughtKind, useSubject } from './use-subject'
 import { useWidePreview } from './use-wide-preview'
@@ -191,7 +195,7 @@ function Editor({
   const [preview, setPreview] = useState<Preview | 'failed'>()
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('looks')
-  const [asked, setImproved] = useState<Improved>('photo')
+  const [asked, setImproved] = useState<'photo' | Improved>('photo')
   // Whether a tap is for a red eye instead of a spot.
   const [isOnEyes, setIsOnEyes] = useState(false)
   const [compares, setComparing] = useState(false)
@@ -359,12 +363,15 @@ function Editor({
   })
   const { subjects = false, sky = false, persons: findsPersons = false, editing = 0 } = server.data ?? {}
   const hasSkies = editing >= MASK_SKY
-  const skyTool = useSky({
-    assetId,
-    version: ready && shownResource(ready.asset)?.id,
-    source,
-    masks: tool.masks,
-    isOn: hasSkies && sky,
+  const searched = { assetId, version: ready && shownResource(ready.asset)?.id, source, masks: tool.masks }
+  const skyTool = useSky({ ...searched, isOn: hasSkies && sky })
+  const somebody = useSomebody({
+    ...searched,
+    raw,
+    isOn: editing >= MASK_PERSONS && findsPersons,
+    findsSubjects: subjects,
+    hasEveryone: editing >= MASK_EVERYONE,
+    isHeld: hasSkies && sky && skyTool.sought.state === 'searching',
   })
   const subject = useSubject(assetId, tool, skyTool.subject)
   const persons = usePersons(assetId, subject, draft, size)
@@ -377,8 +384,31 @@ function Editor({
     sky: editing >= MASK_SKY ? offerOf('sky', sky, isAdmin && subjects) : undefined,
     person: editing >= MASK_PERSONS ? offerOf('person', findsPersons, isAdmin && subjects) : undefined,
   }
-  const improvesSky = hasSkies && skyTool.isOffered
-  const improved = improvesSky ? asked : 'photo'
+  const improves = { photo: true, sky: hasSkies && skyTool.isOffered, subject: somebody.isOffered }
+  const improved = improves[asked] ? asked : 'photo'
+  const putMasks = (next: readonly Mask[], subject?: string) =>
+    change((held) => ({ ...held, raw, masks: next }), subject)
+  const improvement = {
+    source,
+    edit: settings && { ...settings, raw },
+    process: draft && processOf(draft, newestProcess(editing)),
+    disabled,
+    onChange: putMasks,
+    onSettle: settle,
+    onAdjust: (mask: number) => {
+      tool.choose(mask)
+      show('masks')
+      ref.current?.focus()
+    },
+    onGone: () => ref.current?.focus(),
+  }
+  /** What was made of one of them goes over to another one. */
+  const improveOther = (subject: MaskSubject) => {
+    somebody.choose(subject)
+    const laid = improvementIn(tool.masks, 'subject', raw)
+    const next = laid && withImprovement(tool.masks, laid, subject, raw)
+    if (typeof next === 'object') putMasks(next)
+  }
   const hush = () => {
     spots.hush()
     eyes.hush()
@@ -826,31 +856,51 @@ function Editor({
               />
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>
-              {improvesSky && (
+              {(improves.sky || improves.subject) && (
                 <ImprovementChips
                   improved={improved}
-                  sky={skyTool.sky}
+                  sky={improves.sky ? skyTool.sought : undefined}
+                  somebody={improves.subject ? somebody : undefined}
                   onChoose={(next) => {
                     setImproved(next)
                     if (next === 'sky') skyTool.retry()
+                    if (next === 'subject') somebody.ask()
                   }}
                 />
               )}
               {improved === 'sky' ? (
-                <SkyControls
-                  tool={skyTool}
-                  source={source}
-                  edit={settings && { ...settings, raw }}
-                  process={draft && processOf(draft, newestProcess(editing))}
-                  disabled={disabled}
-                  onChange={(next, subject) => change((held) => ({ ...held, raw, masks: next }), subject)}
-                  onSettle={settle}
-                  onAdjust={(mask) => {
-                    tool.choose(mask)
-                    show('masks')
-                    ref.current?.focus()
-                  }}
-                  onGone={() => ref.current?.focus()}
+                <ImprovementControls
+                  key="sky"
+                  {...improvement}
+                  improved="sky"
+                  label={m.edit_improve_sky()}
+                  sought={skyTool.sought}
+                  onRetry={skyTool.retry}
+                />
+              ) : improved === 'subject' ? (
+                <ImprovementControls
+                  key="subject"
+                  {...improvement}
+                  improved="subject"
+                  label={somebodyName(somebody.isOfSubject)}
+                  sought={somebody.sought}
+                  choice={
+                    draft &&
+                    size &&
+                    somebody.choices.length > 1 &&
+                    somebody.choices.some(({ isFree }) => isFree) && (
+                      <SomebodyChoice
+                        assetId={assetId}
+                        choices={somebody.choices}
+                        chosen={somebody.subject}
+                        draft={draft}
+                        size={size}
+                        disabled={disabled}
+                        onChoose={improveOther}
+                      />
+                    )
+                  }
+                  onRetry={somebody.ask}
                 />
               ) : (
                 <LookControls
@@ -859,7 +909,7 @@ function Editor({
                   edit={settings && { ...settings, raw }}
                   style={draft?.style}
                   disabled={disabled}
-                  hint={hasSkies && isAdmin && !improvesSky && <SkyHint isOff={!subjects} />}
+                  hint={hasSkies && isAdmin && !improves.sky && <SkyHint isOff={!subjects} />}
                   onChange={lay}
                   onSettle={settle}
                 />
@@ -885,6 +935,8 @@ const MASK_SUBJECTS = 14
 const MASK_SKY = 15
 /** From which on one can be of one of its persons. */
 const MASK_PERSONS = 16
+/** From which on one can be of everyone in it. */
+const MASK_EVERYONE = 17
 /** How much a key makes the brush larger. */
 const SIZE_STEP = 5
 // The part that is left goes at once, or both would share the height for a moment and the new one scroll.
