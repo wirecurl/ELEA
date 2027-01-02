@@ -187,7 +187,8 @@ internal fun PhotoEditor(
                 val editing by library.serverEditing.level.collectAsStateWithLifecycle()
                 val finding by library.serverFinding.level.collectAsStateWithLifecycle()
                 val isHeld = { state.isMoving || masks.isSizing || spots.isSizing }
-                val search = rememberSubjectSearch(library, asset.key, state, masks) { state.isTouched || isHeld() }
+                val finder = rememberPhotoFinder(library, asset.key)
+                val search = rememberSubjectSearch(library, finder, state, masks) { state.isTouched || isHeld() }
                 val offered = offeredBy(editing, finding, state.masks, LocalIsAdmin.current)
                 val choice by remember(search, masks, state) { derivedStateOf { choiceOf(search, masks, state) } }
                 val desk =

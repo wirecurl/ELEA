@@ -423,21 +423,20 @@ internal fun offeredBy(
         }
     }
 
-/** For the photo with this [key], whose masks in [state] the [tool] changes. */
+/** For the photo of the [finder], whose masks in [state] the [tool] changes. */
 @Composable
 internal fun rememberSubjectSearch(
     library: Library,
-    key: Long,
+    finder: PhotoFinder,
     state: EditorState,
     tool: MaskTool,
     isHeld: () -> Boolean,
 ): SubjectSearch {
     val search =
-        retain(library, key) {
+        retain(library, finder) {
             SubjectSearch(
-                // The map comes first: a mask without it could not be drawn.
-                find = { kind -> library.subjectMaps.find(key, kind)?.also { library.subjectMaps.map(key, it) } },
-                findPersons = { personsOf(library, key) },
+                finder::find,
+                finder::findPersons,
                 onGone = { unlessRefused { library.serverFinding.refresh() } },
             )
         }
