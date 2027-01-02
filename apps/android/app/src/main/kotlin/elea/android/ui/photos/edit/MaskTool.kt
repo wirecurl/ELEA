@@ -225,6 +225,12 @@ internal class MaskTool(
         joins: Boolean,
     ): Full? = (if (joins) fullOfShapes else full) ?: masks.fullForSubject(kind, mask.takeIf { joins })
 
+    /** The same of just this [subject]. */
+    fun fullFor(
+        subject: Subject,
+        joins: Boolean,
+    ): Full? = (if (joins) fullOfShapes else full) ?: masks.fullForSubject(subject, mask.takeIf { joins })
+
     val count: Int get() = masks.size
 
     /**
@@ -236,7 +242,7 @@ internal class MaskTool(
         isAround: Boolean,
         joining: Joining? = null,
     ): Full? {
-        val full = fullFor(subject.kind, joining != null)
+        val full = fullFor(subject, joining != null)
         if (full == null) addShape(Mask(subject = subject, inverted = isAround), joining)
         return full
     }

@@ -30,6 +30,7 @@ public class SubjectMaps internal constructor(
         key: Long,
         kind: SubjectKind = SubjectKind.SUBJECT,
     ): String? {
+        require(kind != SubjectKind.PERSON) { "persons are found all at once" }
         val id =
             withContext(Dispatchers.IO) { database.look { photoOf(it, key) } }
                 ?: throw ApiException.Refused(404, ASSETS_NOT_FOUND, emptyList(), null, "the photo is gone")

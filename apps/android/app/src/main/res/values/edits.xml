@@ -124,6 +124,9 @@
     <string name="edit_mask_background">Background</string>
     <string name="edit_mask_sky">Sky</string>
     <string name="edit_mask_around_sky">Everything but the sky</string>
+    <string name="edit_mask_person">Person</string>
+    <string name="edit_mask_around_person">Everything but one person</string>
+    <string name="edit_mask_around_person_name">Everything but person %1$s</string>
     <string name="edit_subject_missing">The selection of the masks can’t be loaded, so light and colour are not shown here.</string>
     <string name="edit_subject_searching">Looking for the subject …</string>
     <string name="edit_subject_searching_about">This may take some seconds.</string>
@@ -136,8 +139,8 @@
     <string name="edit_subject_not_ready">The server is still preparing this photo. Try again in a moment.</string>
     <string name="edit_subject_no_memory">The server has too little free memory to find the subject right now. Try again later.</string>
     <string name="edit_subject_failed">The subject of the photo could not be looked for. Try again.</string>
-    <string name="edit_subject_other">A mask is of either the subject or the sky. Add a mask of its own for this.</string>
-    <string name="edit_subjects_most">The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first.</string>
+    <string name="edit_subject_other">A mask is of only one of these: the subject, the sky or one person. Add a mask of its own for this.</string>
+    <string name="edit_subjects_most">The masks of a photo can be of two selections of subject, sky and persons at most. Delete one of these masks first.</string>
     <string name="edit_sky_searching">Looking for the sky …</string>
     <string name="edit_sky_cancel">Cancel the search for the sky</string>
     <string name="edit_sky_none">No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.</string>
@@ -147,6 +150,15 @@
     <string name="edit_sky_busy">Too many photos are waiting to have their sky found. Try again in a moment.</string>
     <string name="edit_sky_no_memory">The server has too little free memory to find the sky right now. Try again later.</string>
     <string name="edit_sky_failed">The sky of the photo could not be looked for. Try again.</string>
+    <string name="edit_persons_searching">Looking for persons …</string>
+    <string name="edit_persons_cancel">Cancel the search for persons</string>
+    <string name="edit_persons_none">No persons were found in this photo. You can paint over somebody with the brush instead.</string>
+    <string name="edit_persons_one">Only one person was found in this photo. Choose “Subject” or “Background” for them instead.</string>
+    <string name="edit_persons_disabled">Telling persons apart is turned off on this server.</string>
+    <string name="edit_persons_no_model">The models that tell persons apart are not on the server yet. Try again later.</string>
+    <string name="edit_persons_busy">Too many photos are waiting to have their persons told apart. Try again in a moment.</string>
+    <string name="edit_persons_no_memory">The server has too little free memory to tell persons apart right now. Try again later.</string>
+    <string name="edit_persons_failed">The persons in the photo could not be looked for. Try again.</string>
     <string name="edit_brush">Brush</string>
     <string name="edit_brush_about">Paint over the part of the photo that is to change.</string>
     <string name="edit_brush_paint">Paint</string>

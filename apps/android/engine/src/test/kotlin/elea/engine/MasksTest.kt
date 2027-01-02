@@ -467,6 +467,19 @@ class MasksTest {
     }
 
     @Test
+    fun `the history tells of persons by the number of each`() {
+        val (ann, ben) = listOf(MAP, SKY).map { Mask(subject = Subject(it, SubjectKind.PERSON)) }
+        val stages =
+            listOf(emptyList(), listOf(ann), listOf(ann, ben), listOf(ann, ben, ben.copy(inverted = true)))
+                .map { Stage(PLAIN, Colour.PLAIN.text, it, isKnown = true) }
+        assertEquals(
+            listOf(MaskKind.PERSON to 1, MaskKind.PERSON to 2, MaskKind.AROUND_PERSON to 2)
+                .map { (kind, number) -> Phrase.MaskAdded(MaskName(kind, number)) },
+            Stage.words(stages, WIDTH, HEIGHT).drop(1).map { it.phrases.single() },
+        )
+    }
+
+    @Test
     fun `a brush paints finer where the photo is larger, and only as long as there is room`() {
         val brush = Brush(size = 50.0, softness = 30.0, erases = true)
         assertTrue(brush.radiusOn(4000.0) < brush.radiusOn(1000.0))

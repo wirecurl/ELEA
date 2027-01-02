@@ -60,6 +60,8 @@ public enum class MaskKind(
     BACKGROUND(SubjectKind.SUBJECT, isAround = true),
     SKY(SubjectKind.SKY),
     AROUND_SKY(SubjectKind.SKY, isAround = true),
+    PERSON(SubjectKind.PERSON),
+    AROUND_PERSON(SubjectKind.PERSON, isAround = true),
 }
 
 /** A part of a photo with light and colour of its own, as in the protocol crate (`masks.rs`). */
@@ -191,6 +193,10 @@ public enum class SubjectKind {
 
     @SerialName("sky")
     SKY,
+
+    /** One of the persons in it, whom only the map tells from the others. */
+    @SerialName("person")
+    PERSON,
 }
 
 /** What the server found in a photo. */

@@ -76,12 +76,19 @@ internal val MaskKind.label: Int
             MaskKind.BACKGROUND -> R.string.edit_mask_background
             MaskKind.SKY -> R.string.edit_mask_sky
             MaskKind.AROUND_SKY -> R.string.edit_mask_around_sky
+            MaskKind.PERSON -> R.string.edit_mask_person
+            MaskKind.AROUND_PERSON -> R.string.edit_mask_around_person
         }
 
-private fun MaskName.told(
+internal fun MaskName.told(
     resources: Resources,
     labels: Labels,
-) = resources.getString(R.string.edit_mask_name, resources.getString(kind.label), labels.number(number))
+): String {
+    val number = labels.number(number)
+    // The number is that of the person.
+    if (kind == MaskKind.AROUND_PERSON) return resources.getString(R.string.edit_mask_around_person_name, number)
+    return resources.getString(R.string.edit_mask_name, resources.getString(kind.label), number)
+}
 
 private val Joining.told: Int
     @StringRes

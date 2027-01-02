@@ -154,7 +154,9 @@ class SubjectMapsTest {
     fun `only the sky is asked for by its kind, which an older server does not know`() =
         test { library ->
             answers["POST $path"] = 200 to """{"map":"$name"}"""
-            for (kind in SubjectKind.entries) assertEquals(name, library.subjectMaps.find(library.key(), kind))
+            for (kind in listOf(SubjectKind.SUBJECT, SubjectKind.SKY)) {
+                assertEquals(name, library.subjectMaps.find(library.key(), kind))
+            }
             assertEquals(listOf("POST $path", "POST $path?kind=sky"), asked)
         }
 

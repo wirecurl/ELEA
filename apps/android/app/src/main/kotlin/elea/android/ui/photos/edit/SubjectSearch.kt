@@ -38,24 +38,33 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Why no subject or no sky was found, which asking again may change if it [passes]. */
+/** Why no subject, no sky or no persons were found, which asking again may change if it [passes]. */
 internal enum class SubjectProblem(
     @StringRes private val ofSubject: Int,
     @StringRes private val ofSky: Int = ofSubject,
+    @StringRes private val ofPersons: Int = ofSubject,
     val passes: Boolean = false,
 ) {
     /** The photo has no clear one. */
-    NONE(R.string.edit_subject_none, R.string.edit_sky_none),
-    DISABLED(R.string.edit_subject_disabled, R.string.edit_sky_disabled),
-    NO_MODEL(R.string.edit_subject_no_model, R.string.edit_sky_no_model, passes = true),
-    BUSY(R.string.edit_subject_busy, R.string.edit_sky_busy, passes = true),
+    NONE(R.string.edit_subject_none, R.string.edit_sky_none, R.string.edit_persons_none),
+
+    /** There is one person only, whom the subject is as well. */
+    ALONE(R.string.edit_persons_one),
+    DISABLED(R.string.edit_subject_disabled, R.string.edit_sky_disabled, R.string.edit_persons_disabled),
+    NO_MODEL(
+        R.string.edit_subject_no_model,
+        R.string.edit_sky_no_model,
+        R.string.edit_persons_no_model,
+        passes = true,
+    ),
+    BUSY(R.string.edit_subject_busy, R.string.edit_sky_busy, R.string.edit_persons_busy, passes = true),
     NOT_READY(R.string.edit_subject_not_ready, passes = true),
 
     /** Trying again right away would find as little of it. */
-    NO_MEMORY(R.string.edit_subject_no_memory, R.string.edit_sky_no_memory),
+    NO_MEMORY(R.string.edit_subject_no_memory, R.string.edit_sky_no_memory, R.string.edit_persons_no_memory),
     AWAY(R.string.problem_originals_away, passes = true),
     OFFLINE(R.string.household_offline, passes = true),
-    FAILED(R.string.edit_subject_failed, R.string.edit_sky_failed, passes = true),
+    FAILED(R.string.edit_subject_failed, R.string.edit_sky_failed, R.string.edit_persons_failed, passes = true),
     ;
 
     @StringRes
@@ -63,6 +72,7 @@ internal enum class SubjectProblem(
         when (kind) {
             SubjectKind.SUBJECT -> ofSubject
             SubjectKind.SKY -> ofSky
+            SubjectKind.PERSON -> ofPersons
         }
 
     companion object {

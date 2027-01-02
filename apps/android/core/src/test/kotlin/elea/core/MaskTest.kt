@@ -8,6 +8,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val PERSON = ""","kind":"person""""
+
 class MaskTest {
     private val gradient = """{"gradient":{"from":[0.5,0.1],"to":[0.5,0.4]}"""
 
@@ -31,7 +33,13 @@ class MaskTest {
                 """{"subject":{"map":"$sky","kind":"sky"}}""",
                 """{"subject":{"map":"$sky","kind":"sky"},"inverted":true}""",
             )
-        val read = checkNotNull(known(*masks.toTypedArray()))
+        val ofPersons =
+            listOf(
+                """{"subject":{"map":"$map","kind":"person"}}""",
+                """{"subject":{"map":"$map","kind":"person"},"inverted":true}""",
+            )
+        // All of them would be more than a photo can have.
+        val read = listOf(masks, ofPersons).flatMap { checkNotNull(known(*it.toTypedArray())) }
         val combined =
             """$gradient,"parts":[{"subtracts":true,"inverted":true,"circle":""" +
                 """{"centre":[0.5,0.3],"radii":[0.2,0.1],"feather":50.0}},""" +
@@ -43,7 +51,7 @@ class MaskTest {
             Json.encodeToJsonElement(checkNotNull(known(combined)).single()),
         )
         assertEquals(MaskKind.entries, read.map { it.kind })
-        assertEquals(listOf(false, true, true, true, true, true, true), read.map { it.isNeutral })
+        assertEquals(listOf(false) + List(8) { true }, read.map { it.isNeutral })
         assertEquals(
             Place(0.1, 0.2),
             read[2]
@@ -52,7 +60,7 @@ class MaskTest {
                 .points
                 .first(),
         )
-        assertEquals(masks.map(Json::parseToJsonElement), read.map { Json.encodeToJsonElement(it) })
+        assertEquals((masks + ofPersons).map(Json::parseToJsonElement), read.map { Json.encodeToJsonElement(it) })
     }
 
     @Test
@@ -90,17 +98,24 @@ class MaskTest {
         )
         assertEquals(emptyList<Subject>(), known("$gradient}")?.subjects)
         assertEquals("of the same kind", 2, known(of(map), of(sky))?.subjects?.size)
+        assertEquals(
+            "two persons",
+            2,
+            listOf(map, sky).map { of(it, PERSON) }.let { (a, b) -> known(a, b)?.subjects?.size },
+        )
         assertNull("of three", known(of(map), ofSky, of("0c".repeat(32))))
+        assertNull("one of two persons", known("""{"subject":{"map":"$map"$PERSON},"parts":[${of(sky, PERSON)}]}"""))
         assertNull("one of two", known("""{"subject":{"map":"$map"},"parts":[$ofSky]}"""))
         assertNull("in its parts", known("""$gradient,"parts":[${of(map)},$ofSky]}"""))
     }
 
     @Test
-    fun `only the kind of the sky is written, and one of a later version is unknown`() {
+    fun `only the kinds of others than the subject are written, and one of a later version is unknown`() {
         assertEquals("""{"map":"$map"}""", Json.encodeToString(Subject(map)))
         assertEquals("""{"map":"$map","kind":"sky"}""", Json.encodeToString(Subject(map, SubjectKind.SKY)))
-        assertNull(known("""{"subject":{"map":"$map","kind":"person"}}"""))
-        assertNull("in a part", known("""$gradient,"parts":[{"subject":{"map":"$map","kind":"person"}}]}"""))
+        assertEquals("""{"map":"$map","kind":"person"}""", Json.encodeToString(Subject(map, SubjectKind.PERSON)))
+        assertNull(known("""{"subject":{"map":"$map","kind":"moon"}}"""))
+        assertNull("in a part", known("""$gradient,"parts":[{"subject":{"map":"$map","kind":"moon"}}]}"""))
     }
 
     @Test

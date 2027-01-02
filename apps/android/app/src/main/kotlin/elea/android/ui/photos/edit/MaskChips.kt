@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -56,7 +57,6 @@ import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.ShapeName
 import elea.core.SubjectKind
-import elea.engine.MaskName
 
 private val MaskKind.icon: Int
     @DrawableRes
@@ -69,6 +69,8 @@ private val MaskKind.icon: Int
             MaskKind.BACKGROUND -> R.drawable.lucide_wallpaper
             MaskKind.SKY -> R.drawable.lucide_cloud
             MaskKind.AROUND_SKY -> R.drawable.lucide_mountain
+            MaskKind.PERSON -> R.drawable.lucide_user
+            MaskKind.AROUND_PERSON -> R.drawable.lucide_user_x
         }
 
 private val Joining.icon: Int
@@ -88,10 +90,6 @@ private val Joining.label: Int
             Joining.SUBTRACT -> R.string.edit_shape_subtract
             Joining.WITHIN -> R.string.edit_shape_within
         }
-
-@Composable
-private fun MaskName.told(labels: Labels) =
-    stringResource(R.string.edit_mask_name, stringResource(kind.label), labels.number(number))
 
 /** What a chip says beside the icon for what the shape does. */
 @Composable
@@ -159,8 +157,14 @@ internal fun MaskChips(
     modifier: Modifier = Modifier,
     onChoose: () -> Unit = {},
 ) = ChipRow(modifier) { room ->
+    val resources = LocalResources.current
     tool.names.forEachIndexed { index, name ->
-        IconChip(name.told(labels), name.kind.icon, index == tool.index, Modifier.inSight(index == tool.index, room)) {
+        IconChip(
+            name.told(resources, labels),
+            name.kind.icon,
+            index == tool.index,
+            Modifier.inSight(index == tool.index, room),
+        ) {
             tool.choose(index)
             onChoose()
         }
@@ -271,8 +275,12 @@ private fun AddMask(
         isOpen = false
         when (kind) {
             MaskKind.GRADIENT, MaskKind.CIRCLE -> tool.add(kind, joining)
+
             MaskKind.BRUSH -> tool.beginBrush(joining)
-            MaskKind.SUBJECT, MaskKind.BACKGROUND, MaskKind.SKY, MaskKind.AROUND_SKY -> search?.add(tool, kind, joining)
+
+            MaskKind.SUBJECT, MaskKind.BACKGROUND, MaskKind.SKY, MaskKind.AROUND_SKY,
+            MaskKind.PERSON, MaskKind.AROUND_PERSON,
+            -> search?.add(tool, kind, joining)
         }
     }
     Box {
@@ -345,7 +353,9 @@ private val SubjectKind.off: Int
     get() =
         when (this) {
             SubjectKind.SUBJECT -> R.string.edit_subject_off
-            SubjectKind.SKY -> R.string.edit_sky_off
+
+            // The models for the sky find persons, too.
+            SubjectKind.SKY, SubjectKind.PERSON -> R.string.edit_sky_off
         }
 
 /** One that there cannot be, and why. */

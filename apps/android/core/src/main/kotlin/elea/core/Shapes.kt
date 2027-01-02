@@ -111,11 +111,17 @@ public fun List<Mask>.fullForShape(mask: Mask): Full? = if (mask.parts.size >= M
 
 private fun List<Mask>.fullFor(shapes: Int) = Full.SHAPES.takeIf { sumOf { 1 + it.parts.size } + shapes > MOST_SHAPES }
 
-/** What of this [kind] a further mask is of, or a further shape of [one] of these; null while the server has to find it. */
+/**
+ * What of this [kind] a further mask is of, or a further shape of [one] of these; null while the server has to find it,
+ * and for a person, as the user says which one.
+ */
 public fun List<Mask>.subjectOf(
     kind: SubjectKind,
     one: Mask? = null,
-): Subject? = one?.anySubject?.takeIf { it.kind == kind } ?: subjects.firstOrNull { it.kind == kind }
+): Subject? {
+    if (kind == SubjectKind.PERSON) return null
+    return one?.anySubject?.takeIf { it.kind == kind } ?: subjects.firstOrNull { it.kind == kind }
+}
 
 /** What is in the way of a further mask that is of this [kind], or of such a shape of [one] of these. */
 public fun List<Mask>.fullForSubject(
@@ -124,8 +130,19 @@ public fun List<Mask>.fullForSubject(
 ): Full? {
     val own = one?.anySubject
     return when {
-        own != null -> Full.OTHER_SUBJECT.takeIf { own.kind != kind }
-        subjectOf(kind) == null && subjects.size >= MOST_SUBJECTS -> Full.SUBJECTS
+        // A further shape of the same person would do nothing, and one of another cannot be.
+        own != null -> Full.OTHER_SUBJECT.takeIf { kind == SubjectKind.PERSON || own.kind != kind }
+
+        subjects.size >= MOST_SUBJECTS && subjects.none { it.kind == kind } -> Full.SUBJECTS
+
         else -> null
     }
 }
+
+/** The same for just this [subject]. */
+public fun List<Mask>.fullForSubject(
+    subject: Subject,
+    one: Mask? = null,
+): Full? =
+    fullForSubject(subject.kind, one)
+        ?: Full.SUBJECTS.takeIf { subjects.size >= MOST_SUBJECTS && subject !in subjects }

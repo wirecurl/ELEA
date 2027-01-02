@@ -134,17 +134,38 @@ class ShapesTest {
         val (cat, dog, sky) = listOf(of("0a"), of("0b"), of("0c", SubjectKind.SKY))
         val one = listOf(line, cat)
         assertEquals(cat.subject to null, one.subjectOf(SubjectKind.SUBJECT) to one.subjectOf(SubjectKind.SKY))
-        assertEquals(List(2) { null }, SubjectKind.entries.map { one.fullForSubject(it) })
+        assertEquals(List(3) { null }, SubjectKind.entries.map { one.fullForSubject(it) })
         assertEquals(
             "a further shape of one that is of something",
-            listOf(null, Full.OTHER_SUBJECT),
+            listOf(null, Full.OTHER_SUBJECT, Full.OTHER_SUBJECT),
             SubjectKind.entries.map { one.fullForSubject(it, cat) },
         )
-        assertEquals(List(2) { null }, SubjectKind.entries.map { one.fullForSubject(it, line) })
+        assertEquals(List(3) { null }, SubjectKind.entries.map { one.fullForSubject(it, line) })
         val two = listOf(line, cat, dog)
         assertEquals("its own", dog.subject, two.subjectOf(SubjectKind.SUBJECT, dog))
         assertEquals("the first one", cat.subject, two.subjectOf(SubjectKind.SUBJECT, line))
-        assertEquals(listOf(null, Full.SUBJECTS), SubjectKind.entries.map { two.fullForSubject(it) })
-        assertEquals(List(2) { null }, SubjectKind.entries.map { listOf(cat, sky).fullForSubject(it) })
+        assertEquals(
+            listOf(null, Full.SUBJECTS, Full.SUBJECTS),
+            SubjectKind.entries.map { two.fullForSubject(it) },
+        )
+        assertEquals(
+            listOf(null, null, Full.SUBJECTS),
+            SubjectKind.entries.map { listOf(cat, sky).fullForSubject(it) },
+        )
+    }
+
+    @Test
+    fun `a person is never taken for another one`() {
+        fun of(map: String) = Subject(map.repeat(32), SubjectKind.PERSON)
+        val (ann, ben, cleo) = listOf(of("0a"), of("0b"), of("0c"))
+        val one = listOf(line, Mask(subject = ann))
+        assertEquals(MaskKind.PERSON to MaskKind.AROUND_PERSON, one[1].kind to one[1].opposite().kind)
+        assertNull("who it is for is not known", one.subjectOf(SubjectKind.PERSON))
+        assertNull(one.subjectOf(SubjectKind.PERSON, one[1]))
+        assertEquals("a further shape of them", Full.OTHER_SUBJECT, one.fullForSubject(ann, one[1]))
+        assertEquals(listOf(null, null), listOf(ann, ben).map { one.fullForSubject(it, line) })
+        val two = one + Mask(subject = ben)
+        assertNull("one of the two can be had again", two.fullForSubject(SubjectKind.PERSON))
+        assertEquals(listOf(null, null, Full.SUBJECTS), listOf(ann, ben, cleo).map { two.fullForSubject(it) })
     }
 }
