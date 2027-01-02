@@ -2666,19 +2666,28 @@ private slots:
         QVERIFY(!field("presetProblem")->isVisible());
     }
 
-    void whatANewerVersionDidToLightAndColourIsInNoPreset()
+    void whatANewerVersionDidToLightAndColourIsToldAndInNoPreset()
     {
         show(photo(300, 200));
         open(Part::Looks);
+        QVERIFY(!part("laterColour")->isVisible());
         const QByteArray later = R"([{"id":1,"action":"edited","author":null,"createdAt":"2026-12-01T10:00:00Z","edit":)"
             + editOf(R"("haze":3)") + R"(,"steps":[],"undone":false}])";
         const auto history = elea::bridge::history_of({later.constData(), size_t(later.size())}, 300, 200);
         const auto stage = history->stage_of(0, -1);
         editor()->change([&](elea::bridge::Editor &editor) { editor.go_back_to(*stage); });
+        QVERIFY(part("laterColour")->isVisible());
         QVERIFY(part("savePreset")->isEnabled());
         click("savePreset");
         QVERIFY(!m_view->findChild<QObject *>(u"savePresetDialog"_s)->property("visible").toBool());
         QVERIFY(part("originalNote")->property("text").toString().startsWith(u"Not saved: a newer version"_s));
+
+        open(Part::Crop);
+        QVERIFY2(!part("laterColour")->isVisible(), "it is not about the crop");
+        open(Part::Light);
+        QVERIFY(part("laterColour")->isVisible());
+        editor()->undo();
+        QVERIFY(!part("laterColour")->isVisible());
     }
 
     void partsAreReachedByKeys()

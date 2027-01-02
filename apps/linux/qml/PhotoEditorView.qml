@@ -908,6 +908,18 @@ FocusScope {
             visible: !root.cropping
             editor: draft
         }
+        AppLabel {
+            objectName: "laterColour"
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.topMargin: 10
+            visible: !draft.colourKnown && !root.cropping
+            text: qsTr("A newer version of %1 changed more about light and colour than this one shows. All of it is kept.").arg(Application.displayName)
+            wrapMode: Text.Wrap
+            color: Theme.secondaryText
+            font.pixelSize: 12
+        }
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true

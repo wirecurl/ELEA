@@ -5329,6 +5329,10 @@
         <translation>Retusche</translation>
     </message>
     <message>
+        <source>A newer version of %1 changed more about light and colour than this one shows. All of it is kept.</source>
+        <translation>Eine neuere Version von %1 hat an Licht und Farbe mehr geändert, als diese zeigt. Alles bleibt erhalten.</translation>
+    </message>
+    <message>
         <source>“%1” is no longer a version. It stays in the history.</source>
         <translation>„%1“ ist keine Version mehr. Im Verlauf bleibt sie.</translation>
     </message>
