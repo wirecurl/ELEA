@@ -127,6 +127,8 @@
     <string name="edit_mask_person">Person</string>
     <string name="edit_mask_around_person">Alles außer Person</string>
     <string name="edit_mask_around_person_name">Alles außer Person %1$s</string>
+    <string name="edit_mask_everyone">Alle Personen</string>
+    <string name="edit_mask_around_everyone">Alles außer den Personen</string>
     <string name="edit_subject_missing">Die Auswahl der Masken lässt sich nicht laden, darum erscheinen Licht und Farbe hier nicht.</string>
     <string name="edit_subject_searching">Motiv wird gesucht …</string>
     <string name="edit_subject_searching_about">Das kann einige Sekunden dauern.</string>

@@ -74,7 +74,7 @@ internal enum class SubjectProblem(
         when (kind) {
             SubjectKind.SUBJECT -> ofSubject
             SubjectKind.SKY -> ofSky
-            SubjectKind.PERSON -> ofPersons
+            SubjectKind.PERSON, SubjectKind.EVERYONE -> ofPersons
         }
 
     companion object {

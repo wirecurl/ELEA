@@ -37,6 +37,8 @@ class MaskTest {
             listOf(
                 """{"subject":{"map":"$map","kind":"person"}}""",
                 """{"subject":{"map":"$map","kind":"person"},"inverted":true}""",
+                """{"subject":{"map":"$map","kind":"everyone"}}""",
+                """{"subject":{"map":"$map","kind":"everyone"},"inverted":true}""",
             )
         // All of them would be more than a photo can have.
         val read = listOf(masks, ofPersons).flatMap { checkNotNull(known(*it.toTypedArray())) }
@@ -51,7 +53,7 @@ class MaskTest {
             Json.encodeToJsonElement(checkNotNull(known(combined)).single()),
         )
         assertEquals(MaskKind.entries, read.map { it.kind })
-        assertEquals(listOf(false) + List(8) { true }, read.map { it.isNeutral })
+        assertEquals(listOf(false) + List(10) { true }, read.map { it.isNeutral })
         assertEquals(
             Place(0.1, 0.2),
             read[2]

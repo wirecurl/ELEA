@@ -127,6 +127,8 @@
     <string name="edit_mask_person">Person</string>
     <string name="edit_mask_around_person">Everything but one person</string>
     <string name="edit_mask_around_person_name">Everything but person %1$s</string>
+    <string name="edit_mask_everyone">All people</string>
+    <string name="edit_mask_around_everyone">Everything but the people</string>
     <string name="edit_subject_missing">The selection of the masks can’t be loaded, so light and colour are not shown here.</string>
     <string name="edit_subject_searching">Looking for the subject …</string>
     <string name="edit_subject_searching_about">This may take some seconds.</string>

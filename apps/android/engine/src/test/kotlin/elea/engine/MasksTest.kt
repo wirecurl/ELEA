@@ -480,6 +480,18 @@ class MasksTest {
     }
 
     @Test
+    fun `the history tells of everyone apart from persons`() {
+        val everyone = Mask(subject = Subject(MAP, SubjectKind.EVERYONE))
+        val stages =
+            listOf(emptyList(), listOf(everyone), listOf(everyone, everyone.copy(inverted = true)))
+                .map { Stage(PLAIN, Colour.PLAIN.text, it, isKnown = true) }
+        assertEquals(
+            listOf(MaskKind.EVERYONE, MaskKind.AROUND_EVERYONE).map { Phrase.MaskAdded(MaskName(it, 1)) },
+            Stage.words(stages, WIDTH, HEIGHT).drop(1).map { it.phrases.single() },
+        )
+    }
+
+    @Test
     fun `a brush paints finer where the photo is larger, and only as long as there is room`() {
         val brush = Brush(size = 50.0, softness = 30.0, erases = true)
         assertTrue(brush.radiusOn(4000.0) < brush.radiusOn(1000.0))

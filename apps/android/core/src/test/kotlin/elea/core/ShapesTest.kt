@@ -134,22 +134,22 @@ class ShapesTest {
         val (cat, dog, sky) = listOf(of("0a"), of("0b"), of("0c", SubjectKind.SKY))
         val one = listOf(line, cat)
         assertEquals(cat.subject to null, one.subjectOf(SubjectKind.SUBJECT) to one.subjectOf(SubjectKind.SKY))
-        assertEquals(List(3) { null }, SubjectKind.entries.map { one.fullForSubject(it) })
+        assertEquals(SubjectKind.entries.map { null }, SubjectKind.entries.map { one.fullForSubject(it) })
         assertEquals(
             "a further shape of one that is of something",
-            listOf(null, Full.OTHER_SUBJECT, Full.OTHER_SUBJECT),
+            listOf(null) + List(3) { Full.OTHER_SUBJECT },
             SubjectKind.entries.map { one.fullForSubject(it, cat) },
         )
-        assertEquals(List(3) { null }, SubjectKind.entries.map { one.fullForSubject(it, line) })
+        assertEquals(SubjectKind.entries.map { null }, SubjectKind.entries.map { one.fullForSubject(it, line) })
         val two = listOf(line, cat, dog)
         assertEquals("its own", dog.subject, two.subjectOf(SubjectKind.SUBJECT, dog))
         assertEquals("the first one", cat.subject, two.subjectOf(SubjectKind.SUBJECT, line))
         assertEquals(
-            listOf(null, Full.SUBJECTS, Full.SUBJECTS),
+            listOf(null) + List(3) { Full.SUBJECTS },
             SubjectKind.entries.map { two.fullForSubject(it) },
         )
         assertEquals(
-            listOf(null, null, Full.SUBJECTS),
+            listOf(null, null, Full.SUBJECTS, Full.SUBJECTS),
             SubjectKind.entries.map { listOf(cat, sky).fullForSubject(it) },
         )
     }

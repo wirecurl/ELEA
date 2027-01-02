@@ -62,6 +62,8 @@ public enum class MaskKind(
     AROUND_SKY(SubjectKind.SKY, isAround = true),
     PERSON(SubjectKind.PERSON),
     AROUND_PERSON(SubjectKind.PERSON, isAround = true),
+    EVERYONE(SubjectKind.EVERYONE),
+    AROUND_EVERYONE(SubjectKind.EVERYONE, isAround = true),
 }
 
 /** A part of a photo with light and colour of its own, as in the protocol crate (`masks.rs`). */
@@ -197,6 +199,10 @@ public enum class SubjectKind {
     /** One of the persons in it, whom only the map tells from the others. */
     @SerialName("person")
     PERSON,
+
+    /** All of them together, which the app draws but does not look for. */
+    @SerialName("everyone")
+    EVERYONE,
 }
 
 /** What the server found in a photo. */

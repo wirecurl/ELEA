@@ -43,7 +43,7 @@ private val SubjectKind.searching: Int
         when (this) {
             SubjectKind.SUBJECT -> R.string.edit_subject_searching
             SubjectKind.SKY -> R.string.edit_sky_searching
-            SubjectKind.PERSON -> R.string.edit_persons_searching
+            SubjectKind.PERSON, SubjectKind.EVERYONE -> R.string.edit_persons_searching
         }
 
 private val SubjectKind.cancel: Int
@@ -52,7 +52,7 @@ private val SubjectKind.cancel: Int
         when (this) {
             SubjectKind.SUBJECT -> R.string.edit_subject_cancel
             SubjectKind.SKY -> R.string.edit_sky_cancel
-            SubjectKind.PERSON -> R.string.edit_persons_cancel
+            SubjectKind.PERSON, SubjectKind.EVERYONE -> R.string.edit_persons_cancel
         }
 
 /**

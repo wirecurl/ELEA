@@ -71,6 +71,8 @@ private val MaskKind.icon: Int
             MaskKind.AROUND_SKY -> R.drawable.lucide_mountain
             MaskKind.PERSON -> R.drawable.lucide_user
             MaskKind.AROUND_PERSON -> R.drawable.lucide_user_x
+            MaskKind.EVERYONE -> R.drawable.lucide_users
+            MaskKind.AROUND_EVERYONE -> R.drawable.lucide_wallpaper
         }
 
 private val Joining.icon: Int
@@ -279,7 +281,7 @@ private fun AddMask(
             MaskKind.BRUSH -> tool.beginBrush(joining)
 
             MaskKind.SUBJECT, MaskKind.BACKGROUND, MaskKind.SKY, MaskKind.AROUND_SKY,
-            MaskKind.PERSON, MaskKind.AROUND_PERSON,
+            MaskKind.PERSON, MaskKind.AROUND_PERSON, MaskKind.EVERYONE, MaskKind.AROUND_EVERYONE,
             -> search?.add(tool, kind, joining)
         }
     }
@@ -355,7 +357,7 @@ private val SubjectKind.off: Int
             SubjectKind.SUBJECT -> R.string.edit_subject_off
 
             // The models for the sky find persons, too.
-            SubjectKind.SKY, SubjectKind.PERSON -> R.string.edit_sky_off
+            SubjectKind.SKY, SubjectKind.PERSON, SubjectKind.EVERYONE -> R.string.edit_sky_off
         }
 
 /** One that there cannot be, and why. */

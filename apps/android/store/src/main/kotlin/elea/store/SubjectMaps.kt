@@ -32,7 +32,7 @@ public class SubjectMaps internal constructor(
         key: Long,
         kind: SubjectKind = SubjectKind.SUBJECT,
     ): String? {
-        require(kind != SubjectKind.PERSON) { "persons are found all at once" }
+        require(kind != SubjectKind.PERSON && kind != SubjectKind.EVERYONE) { "persons are found all at once" }
         val path = "api/assets/${idOf(key)}/subject"
         // A server that finds only subjects knows no kinds.
         val query = if (kind == SubjectKind.SKY) mapOf("kind" to "sky") else emptyMap()

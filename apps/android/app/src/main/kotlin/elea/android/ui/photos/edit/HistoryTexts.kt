@@ -78,6 +78,8 @@ internal val MaskKind.label: Int
             MaskKind.AROUND_SKY -> R.string.edit_mask_around_sky
             MaskKind.PERSON -> R.string.edit_mask_person
             MaskKind.AROUND_PERSON -> R.string.edit_mask_around_person
+            MaskKind.EVERYONE -> R.string.edit_mask_everyone
+            MaskKind.AROUND_EVERYONE -> R.string.edit_mask_around_everyone
         }
 
 internal fun MaskName.told(
