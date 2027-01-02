@@ -82,6 +82,28 @@ pub struct Laid {
     pub masks: Vec<usize>,
 }
 
+/// Whom an improvement may be for, beside what the masks of a photo have.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Somebody<'a> {
+    /// The persons to choose from, all of them together first; `None` while that is not known.
+    pub persons: Option<&'a [MaskSubject]>,
+    /// Whom the user chose last or an improvement was of: when that goes, the next one is for the same.
+    pub held: Option<&'a MaskSubject>,
+    /// What else the photo is of, which counts only without any persons.
+    pub subject: Option<&'a MaskSubject>,
+}
+
+/// Who or what gets an improvement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForWhom {
+    /// `None` while that is not known, or when there is no room for anybody.
+    pub subject: Option<MaskSubject>,
+    /// Whether each of the persons can have it.
+    pub free: Vec<bool>,
+    /// Whether masks that were made by hand are of as much as they can be.
+    pub is_full: bool,
+}
+
 /// The masks of each at its full strength, without what they are of. What one does never changes once it is released,
 /// or the photos that have it would be told no more; a better one gets another name.
 fn recipes() -> &'static BTreeMap<Improvement, Vec<Mask>> {
@@ -225,6 +247,42 @@ pub fn with_improvement(
         Err(Full::Subjects)
     } else {
         Ok(made)
+    }
+}
+
+/// Whom an improvement is for in an edit with these `masks` that starts from `base`: the one that has it, or else the one
+/// whom it could be for as soon as somebody chooses it.
+#[must_use]
+pub fn for_whom(masks: &[Mask], somebody: Somebody<'_>, base: Base) -> ForWhom {
+    let laid = improvement_in(masks, Improved::Subject, base);
+    // Another one takes the place of these.
+    let own = laid.as_ref().map(|laid| laid.masks.as_slice()).unwrap_or_default();
+    let others = (0..).zip(masks).filter(|(index, _)| !own.contains(index));
+    let others: Vec<Mask> = others.map(|(_, mask)| mask.clone()).collect();
+    let taken = Mask::subjects_of(&others);
+    let is_full = taken.len() >= MAX_SUBJECTS;
+    let is_free = |subject: &&MaskSubject| !is_full || taken.contains(subject);
+    let persons = somebody.persons.unwrap_or_default();
+    let is_nobody = somebody.persons.is_some_and(<[_]>::is_empty);
+    let next = || {
+        somebody
+            .held
+            .filter(is_free)
+            .or_else(|| persons.iter().find(is_free))
+            // Masks that were made by hand tell where somebody is as well.
+            .or_else(|| {
+                taken
+                    .iter()
+                    .copied()
+                    .find(|subject| is_full && matches!(subject.kind, SubjectKind::Person | SubjectKind::Everyone))
+            })
+            .or_else(|| somebody.subject.filter(|_| is_nobody).filter(is_free))
+            .cloned()
+    };
+    ForWhom {
+        subject: laid.map(|laid| laid.subject).or_else(next),
+        free: persons.iter().map(|person| is_free(&person)).collect(),
+        is_full,
     }
 }
 

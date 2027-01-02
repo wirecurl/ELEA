@@ -16,7 +16,7 @@ use crate::darkroom::Darkroom;
 use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 use crate::draw;
 use crate::history::{Stage, Words, words_of};
-use crate::improvements::{Improved, Improvement, Laid, improvement_in, with_improvement};
+use crate::improvements::{ForWhom, Improved, Improvement, Laid, Somebody, for_whom, improvement_in, with_improvement};
 use crate::looks::Ground;
 use crate::masks::{Full, Joining, MaskMap, ShapePlace, begun_at, joined_as, shape_at, with_further, with_shape};
 use crate::raster::{Image, SizeMismatch};
@@ -786,6 +786,12 @@ impl Editor {
     #[must_use]
     pub fn improvement(&self, improved: Improved) -> Option<Laid> {
         improvement_in(self.masks(), improved, self.base())
+    }
+
+    /// Whom the next one of persons or of the subject is for.
+    #[must_use]
+    pub fn for_whom(&self, somebody: Somebody<'_>) -> ForWhom {
+        for_whom(self.masks(), somebody, self.base())
     }
 
     /// Puts another improvement of `subject`, 1 to 100 strong, in the place of the one the photo has, or none. What follows

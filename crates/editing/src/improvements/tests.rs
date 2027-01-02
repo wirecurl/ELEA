@@ -427,3 +427,41 @@ fn how_strong_light_begins_depends_on_the_surroundings_alone() {
     }
     assert!(brighter(0.3, 0.3) < brighter(0.6, 0.85));
 }
+
+#[test]
+fn an_improvement_is_for_whom_there_is_room() {
+    let of = |map: &str, kind| MaskSubject { map: map.repeat(32), kind };
+    let everyone = of("ee", SubjectKind::Everyone);
+    let [one, other] = ["0a", "0b"].map(|map| of(map, SubjectKind::Person));
+    let (thing, sky) = (of("5b", SubjectKind::Subject), sky());
+    let all = [everyone.clone(), one.clone(), other.clone()];
+    let by_hand = |subject: &MaskSubject| Mask { subject: Some(subject.clone()), ..Mask::default() };
+    let whom = |masks: &[Mask], somebody| {
+        let ForWhom { subject, free, is_full } = for_whom(masks, somebody, Base::Picture);
+        (subject, free, is_full)
+    };
+    let known = Somebody { persons: Some(&all), ..Somebody::default() };
+    let held = |held| Somebody { held: Some(held), ..known };
+
+    assert_eq!(whom(&[], Somebody::default()), (None, vec![], false), "nobody was looked for yet");
+    assert_eq!(whom(&[], known), (Some(everyone.clone()), vec![true; 3], false));
+    assert_eq!(whom(&[], held(&other)).0.as_ref(), Some(&other));
+
+    // The one that has it, and no other takes a place beside that.
+    let mut masks = Improvement::StandOut.masks(60, &one, Base::Picture);
+    masks.push(by_hand(&sky));
+    assert_eq!(whom(&masks, held(&other)), (Some(one.clone()), vec![true; 3], false));
+
+    let full = [by_hand(&sky), by_hand(&other)];
+    assert_eq!(whom(&full, held(&one)), (Some(other.clone()), vec![false, false, true], true));
+    assert_eq!(whom(&full, Somebody::default()).0.as_ref(), Some(&other), "masks tell where somebody is as well");
+    let elsewhere = [by_hand(&sky), by_hand(&thing)];
+    assert_eq!(whom(&elsewhere, held(&one)), (None, vec![false; 3], true));
+
+    // What else the photo is of counts only once it is clear that nobody is there.
+    let of_thing = |persons| Somebody { persons, held: None, subject: Some(&thing) };
+    assert_eq!(whom(&[], of_thing(None)).0, None);
+    assert_eq!(whom(&[], of_thing(Some(&[]))).0.as_ref(), Some(&thing));
+    assert_eq!(whom(&elsewhere, of_thing(Some(&[]))).0.as_ref(), Some(&thing));
+    assert_eq!(whom(&[by_hand(&sky), by_hand(&everyone)], of_thing(Some(&[]))).0, Some(everyone));
+}
