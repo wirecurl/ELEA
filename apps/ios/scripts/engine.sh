@@ -6,7 +6,9 @@ cd "$(dirname "$0")/../../.."
 
 profile=${1:-phone}
 folder=$profile
-[ "$profile" = dev ] && folder=debug
+features=()
+# The tests, which compare drawings with the core, are built with this one.
+[ "$profile" = dev ] && folder=debug && features=(--features comparison)
 engine=apps/ios/Engine
 target=$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
 # As in Config/Shared.xcconfig; the C code of the dependencies is built for it.
@@ -15,6 +17,7 @@ export IPHONEOS_DEPLOYMENT_TARGET
 
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 cargo build --locked --package elea-ios --lib --profile "$profile" \
+  ${features[@]+"${features[@]}"} \
   --target aarch64-apple-ios --target aarch64-apple-ios-sim
 
 headers=$target/elea-ios-headers

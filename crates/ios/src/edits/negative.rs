@@ -180,3 +180,94 @@ pub(super) fn corners(vignette: &Vignette, width: u32, height: u32) -> Option<Co
 pub(super) fn grain(grain: &Grain, width: u32, height: u32) -> Option<Vec<u8>> {
     Some(GrainPattern::new(grain, (width, height))?.texels().to_vec())
 }
+
+/// For comparing what the app draws with what the core does, which is what the server draws.
+#[cfg(any(test, feature = "comparison"))]
+mod comparison {
+    use elea_color::Cube;
+    use elea_editing::{Image, Lighting, draw};
+    use elea_library::{Lut, Settings};
+    use elea_protocol::Adjustments;
+
+    use super::{Arc, Corners, Darkroom, Developed, Development, Framing, Negative, PhotoEdit, Picture};
+    use super::{Grain, Space, corners, grain};
+    use crate::GrainShape;
+
+    /// An edit that is none of a library.
+    #[derive(Debug, uniffi::Object)]
+    pub struct SampleEdit {
+        edit: PhotoEdit,
+        look: Option<Arc<Cube>>,
+    }
+
+    #[uniffi::export]
+    impl SampleEdit {
+        /// `table` is that of an imported look.
+        #[uniffi::constructor]
+        pub fn new(settings: String, table: Option<String>) -> Arc<Self> {
+            let settings = serde_json::from_str(&settings).ok().and_then(Settings::of);
+            let edit = Settings::geometry_of(settings.as_ref());
+            let adjustments = settings.map(|settings| settings.adjustments()).unwrap_or_default();
+            let look = table.map(|table| Arc::new(Cube::parse(table.as_bytes()).expect("a table").0));
+            Arc::new(Self { edit: PhotoEdit { adjustments, ..edit }, look })
+        }
+
+        pub fn framing(&self, width: u32, height: u32) -> Framing {
+            Framing::of(&self.edit, (width, height))
+        }
+
+        pub fn corners(&self, width: u32, height: u32) -> Option<Corners> {
+            corners(&self.edit.adjustments.vignette, width, height)
+        }
+
+        pub fn grain(&self, width: u32, height: u32) -> Option<Vec<u8>> {
+            grain(&self.edit.adjustments.grain, width, height)
+        }
+
+        pub fn grain_shape(&self) -> Option<GrainShape> {
+            let Grain { amount, size, roughness } = self.edit.adjustments.grain;
+            (amount > 0.0).then_some(GrainShape { size, roughness })
+        }
+
+        /// 0 to 1.
+        #[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
+        pub fn grain_amount(&self) -> f32 {
+            (self.edit.adjustments.grain.amount / elea_library::MAX_AMOUNT) as f32
+        }
+    }
+
+    impl SampleEdit {
+        fn developed(&self, negative: &Negative, size: usize) -> Developed {
+            let space = negative.room.space();
+            let table = |adjustments: &Adjustments| {
+                let look = self.look.clone().filter(|_| adjustments.look.is_some());
+                draw::lut(adjustments, look, space, size).map(Arc::new)
+            };
+            Developed::new(&self.edit.adjustments, Lighting::default(), table)
+        }
+    }
+
+    #[uniffi::export]
+    impl Negative {
+        #[uniffi::constructor]
+        pub fn of(picture: Picture, is_wide: bool) -> Arc<Self> {
+            let image = Image { width: picture.width, height: picture.height, pixels: picture.pixels };
+            let space = if is_wide { Space::DisplayP3 } else { Space::Srgb };
+            Arc::new(Self::new(Arc::new(Darkroom::scaled(image, 1.0, space))))
+        }
+
+        /// Coarse is how it is drawn while a slider moves.
+        pub fn developed_as(&self, edit: &SampleEdit, is_fine: bool) -> Development {
+            (&edit.developed(self, if is_fine { Lut::SIZE } else { 33 })).into()
+        }
+
+        /// # Panics
+        /// When what the edit leaves of the picture is none.
+        pub fn drawn_as(&self, edit: &SampleEdit) -> Picture {
+            let whole = self.room.drawn_whole(&edit.developed(self, Lut::SIZE));
+            let mut shown = draw::cropped(whole, &edit.edit).expect("a whole picture");
+            draw::finish(&mut shown, &edit.edit.adjustments);
+            Picture { width: shown.width, height: shown.height, pixels: shown.pixels, version: 0, stands_in: false }
+        }
+    }
+}

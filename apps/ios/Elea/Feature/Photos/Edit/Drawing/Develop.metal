@@ -1,0 +1,228 @@
+// An edit while it is made: what crates/color does, whose numbers a test compares. First what depends on the place, as in
+// its local.rs and even.rs, then the table of lut.rs, and last the corners of vignette.rs and the grain of grain.rs.
+
+#include <metal_stdlib>
+using namespace metal;
+
+constant float MIDDLE = -2.47;
+constant float BLACK = 0.002;
+constant float LIFT = 1.9;
+constant float HOLD = 0.7;
+constant float DEEP = 4.2;
+constant float FADE = 4.5;
+constant float HIGH = 2.2;
+constant float RELIEF = 0.2;
+constant float CLARITY = 1.0;
+constant float CLEAR = 1.4;
+constant float TEXTURE = 1.6;
+constant float SMOOTHED = 0.85;
+constant float COARSE = 0.5;
+constant float SPARED = 0.5;
+constant float CLEARED = 0.8;
+constant float DENSE = 0.85;
+constant float EDGE = 0.15;
+constant float TINTED = 0.6;
+constant float REPAID = 0.6;
+constant float HAZED = 0.3;
+
+// As `DevelopNumbers` in Swift.
+struct Numbers {
+    // From a place in what is shown to the one in the photo.
+    float3x3 framing;
+    float3x3 toSrgb;
+    // Of the space the photo and the table are in, and of sRGB.
+    float3 luminance;
+    float3 shownLuminance;
+    // The light in the haze, and how many stops the photo gets darker without it.
+    float4 haze;
+    // Texture, clarity and dehazing, -1 to 1, and exposure in stops.
+    float4 amounts;
+    // Across, down, power and depth of the corners, and where they start and are whole.
+    float4 corners;
+    float2 edge;
+    // Where what is shown lies on the target, in pixels.
+    float2 origin;
+    float2 size;
+    float2 grainSize;
+    float evenLight;
+    float grain;
+    // Of the table.
+    uint samples;
+    uint shapes;
+    bool isWide;
+};
+
+constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
+constexpr sampler shrunk(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+
+static float3 decode(float3 color)
+{
+    return select(pow((color + 0.055) / 1.055, 2.4), color / 12.92, color <= 0.04045);
+}
+
+static float3 encode(float3 light)
+{
+    return select(1.055 * pow(light, 1.0 / 2.4) - 0.055, light * 12.92, light <= 0.0031308);
+}
+
+// Light, or in the last channel how bright it is, without so much `more` haze than what is left.
+static float4 clear(float4 light, float4 air, float more)
+{
+    float4 below = max(air - light, 0.0);
+    float4 veil = more * below * below / (below + EDGE * air);
+    float4 dense = veil / DENSE;
+    return light - veil * light / sqrt(sqrt(light * light * light * light + dense * dense * dense * dense + 1e-12));
+}
+
+static float3 cleared(float3 light, float amount, float area, float4 cell, constant Numbers &numbers)
+{
+    float3 air = numbers.haze.rgb;
+    if (amount <= 0.0)
+        return mix(light, air, HAZED * -amount);
+    float part = CLEARED * amount * saturate(cell.z * area + cell.w);
+    float whole = dot(light, numbers.luminance);
+    float4 without = clear(float4(light, whole), float4(air, dot(air, numbers.luminance)), part / (1.0 - part));
+    return mix(light * without.a / (whole + 1e-6), without.rgb, TINTED);
+}
+
+// How many stops a pixel gets by its detail.
+static float detailed(float3 detail, float off, float2 close, float lost)
+{
+    float clearer = detail.y * CLARITY * off / sqrt(1.0 + (off / CLEAR) * (off / CLEAR));
+    float finer = detail.x * (detail.x > 0.0 ? TEXTURE : SMOOTHED) * COARSE * (close.x * 255.0 - 128.0) / 127.0;
+    float spared = 1.0 - SPARED * close.y;
+    return clearer * (detail.y > 0.0 ? spared : 1.0) + finer * (detail.x > 0.0 ? spared : 1.0)
+        + REPAID * lost * max(detail.z, 0.0);
+}
+
+// How many stops a pixel gets by the light of the area around it, which follows from its own.
+static float evened(float own, float exposure, float3 cell, float amount)
+{
+    float area = cell.x * own + cell.y;
+    float seen = area + exposure;
+    float lift = LIFT * smoothstep(0.0, DEEP, -seen) * (1.0 - smoothstep(DEEP, DEEP + FADE, -seen));
+    float shown = (lift + RELIEF * clamp(own - area, -1.5, 1.5)) * (1.0 - cell.z);
+    return amount * (shown - HOLD * smoothstep(0.0, HIGH, seen));
+}
+
+// The colour of light that gets so many stops, in a photo with this exposure.
+static float3 lit(float3 light, float stops, float exposure)
+{
+    float gain = exp2(stops);
+    float most = min(max3(light.r, light.g, light.b) * exp2(exposure), 1.0);
+    return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
+}
+
+static float shaped(float channel, constant float *shaper, uint shapes)
+{
+    float place = channel * float(shapes);
+    uint index = min(uint(place), shapes - 1);
+    return mix(shaper[index], shaper[index + 1], place - float(index));
+}
+
+// Between the four corners of the tetrahedron of a cell that a colour lies in.
+static float3 lookedUp(float3 color, texture3d<float> table, constant float *shaper, constant Numbers &numbers)
+{
+    float3 place = float3(shaped(color.r, shaper, numbers.shapes), shaped(color.g, shaper, numbers.shapes),
+                          shaped(color.b, shaper, numbers.shapes)) * float(numbers.samples - 1);
+    uint3 start = min(uint3(place), uint3(numbers.samples - 2));
+    float3 p = place - float3(start);
+    bool3 ahead = p >= p.gbr;
+    // The side that is furthest along comes first, the one that is least last.
+    uint3 one;
+    uint3 two;
+    float3 parts;
+    if (ahead.x) {
+        if (ahead.y) {
+            one = uint3(1, 0, 0), two = uint3(1, 1, 0), parts = p.rgb;
+        } else if (!ahead.z) {
+            one = uint3(1, 0, 0), two = uint3(1, 0, 1), parts = p.rbg;
+        } else {
+            one = uint3(0, 0, 1), two = uint3(1, 0, 1), parts = p.brg;
+        }
+    } else if (!ahead.z) {
+        one = uint3(0, 1, 0), two = uint3(1, 1, 0), parts = p.grb;
+    } else if (ahead.y) {
+        one = uint3(0, 1, 0), two = uint3(0, 1, 1), parts = p.gbr;
+    } else {
+        one = uint3(0, 0, 1), two = uint3(0, 1, 1), parts = p.bgr;
+    }
+    return table.read(start).rgb * (1.0 - parts.x) + table.read(start + one).rgb * (parts.x - parts.y)
+        + table.read(start + two).rgb * (parts.y - parts.z) + table.read(start + 1).rgb * parts.z;
+}
+
+static float3 cornered(float3 color, float2 place, constant Numbers &numbers)
+{
+    float4 corners = numbers.corners;
+    if (corners.w == 0.0)
+        return color;
+    float2 from = pow(abs(place * 2.0 - 1.0), corners.z);
+    float far = pow(min(dot(from, corners.xy), 1.0), 1.0 / corners.z);
+    float part = abs(corners.w) * smoothstep(numbers.edge.x, numbers.edge.y, far);
+    return mix(color, corners.w < 0.0 ? 1.0 : 0.0, part);
+}
+
+static float moved(texture2d<float> pattern, float2 cell)
+{
+    float2 bytes = round(pattern.read(uint2(clamp(cell, 0.0, float2(pattern.get_width(), pattern.get_height()) - 1.0))).rg * 255.0);
+    return (bytes.x * 256.0 + bytes.y - 32768.0) / 256.0 / 255.0;
+}
+
+static float3 grained(float3 color, float2 place, texture2d<float> pattern, constant Numbers &numbers)
+{
+    if (numbers.grain == 0.0)
+        return color;
+    float2 at = place * numbers.grainSize - 0.5;
+    float2 cell = floor(at);
+    float2 part = at - cell;
+    float upper = mix(moved(pattern, cell), moved(pattern, cell + float2(1.0, 0.0)), part.x);
+    float lower = mix(moved(pattern, cell + float2(0.0, 1.0)), moved(pattern, cell + 1.0), part.x);
+    float move = mix(upper, lower, part.y) * numbers.grain;
+    float light = dot(color, numbers.shownLuminance);
+    float3 room = min(color, 1.0 - color);
+    return color + clamp(float3(4.0 * light * (1.0 - light) * move), -room, room);
+}
+
+struct Corner {
+    float4 position [[position]];
+};
+
+// One triangle over all of the target; the scissors leave what is shown.
+vertex Corner developVertex(uint index [[vertex_id]])
+{
+    return { float4(index == 1 ? 3.0 : -1.0, index == 2 ? -3.0 : 1.0, 0.0, 1.0) };
+}
+
+fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &numbers [[buffer(0)]],
+                                constant float *shaper [[buffer(1)]], texture2d<float> photo [[texture(0)]],
+                                texture3d<float> table [[texture(1)]], texture2d<float> lightMap [[texture(2)]],
+                                texture2d<float> areas [[texture(3)]], texture2d<float> fine [[texture(4)]],
+                                texture2d<float> pattern [[texture(5)]])
+{
+    float2 place = (in.position.xy - numbers.origin) / numbers.size;
+    float3 there = numbers.framing * float3(place, 1.0);
+    float2 at = there.xy / there.z;
+    float3 pixel = photo.sample(shrunk, at).rgb;
+    float3 detail = numbers.amounts.xyz;
+    bool hasDetail = any(detail != 0.0);
+    if (hasDetail || numbers.evenLight > 0.0) {
+        float3 light = decode(pixel);
+        float own = log2(dot(light, numbers.luminance) + BLACK) - MIDDLE;
+        float stops = 0.0;
+        if (hasDetail) {
+            float4 cell = areas.sample(smooth, at);
+            float area = cell.x * own + cell.y;
+            stops += detailed(detail, own - area, fine.sample(smooth, at).rg, numbers.haze.a);
+            light = cleared(light, detail.z, area, cell, numbers);
+        }
+        if (numbers.evenLight > 0.0)
+            stops += evened(own, numbers.amounts.w, lightMap.sample(smooth, at).rgb, numbers.evenLight);
+        pixel = lit(light, stops, numbers.amounts.w);
+    }
+    float3 color = saturate(lookedUp(pixel, table, shaper, numbers));
+    // In whole steps, as the core hands it on. In the dark one step of Display P3 is many of sRGB.
+    if (numbers.isWide)
+        color = saturate(encode(saturate(numbers.toSrgb * decode(round(color * 255.0) / 255.0))));
+    color = cornered(color, place, numbers);
+    return float4(grained(color, place, pattern, numbers), 1.0);
+}

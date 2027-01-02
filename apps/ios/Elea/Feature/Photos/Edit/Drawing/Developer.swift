@@ -1,0 +1,225 @@
+import CoreGraphics
+import EleaEngine
+import Metal
+import simd
+
+/// Draws edits on the graphics chip. There is one for the app.
+nonisolated final class Developer: Sendable {
+    let device: any MTLDevice
+    let queue: any MTLCommandQueue
+    private let pipeline: any MTLRenderPipelineState
+
+    @MainActor private static var made: Developer?
+
+    /// That of the app, made when somebody edits first.
+    @MainActor static var shared: Developer {
+        get throws(DrawingProblem) {
+            if let made { return made }
+            let developer = try Developer()
+            made = developer
+            return developer
+        }
+    }
+
+    /// What a target has to hold: the numbers are written as they are, in sRGB.
+    static let format = MTLPixelFormat.bgra8Unorm
+
+    init() throws(DrawingProblem) {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+            let library = try? device.makeDefaultLibrary(bundle: Bundle(for: Developer.self))
+        else { throw .noChip }
+        let pipeline = MTLRenderPipelineDescriptor()
+        pipeline.vertexFunction = library.makeFunction(name: "developVertex")
+        pipeline.fragmentFunction = library.makeFunction(name: "developFragment")
+        pipeline.colorAttachments[0].pixelFormat = Self.format
+        guard let made = try? device.makeRenderPipelineState(descriptor: pipeline) else { throw .noChip }
+        self.device = device
+        self.queue = queue
+        self.pipeline = made
+    }
+
+    /// Draws into a part of the target, in pixels; beside it stays what `background` says.
+    func draw(
+        _ scene: DevelopScene,
+        in place: CGRect,
+        of target: any MTLTexture,
+        background: MTLClearColor = MTLClearColor(),
+        with commands: any MTLCommandBuffer
+    ) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = background
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        defer { encoder.endEncoding() }
+        let whole = CGRect(x: 0, y: 0, width: target.width, height: target.height)
+        let seen = place.integral.intersection(whole)
+        guard !seen.isEmpty else { return }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setScissorRect(
+            MTLScissorRect(x: Int(seen.minX), y: Int(seen.minY), width: Int(seen.width), height: Int(seen.height))
+        )
+        var numbers = scene.numbers
+        numbers.origin = SIMD2(Float(place.minX), Float(place.minY))
+        numbers.size = SIMD2(Float(place.width), Float(place.height))
+        encoder.setFragmentBytes(&numbers, length: MemoryLayout<DevelopNumbers>.stride, index: 0)
+        scene.look.development.shaper.withUnsafeBytes { shaper in
+            if let start = shaper.baseAddress { encoder.setFragmentBytes(start, length: shaper.count, index: 1) }
+        }
+        encoder.setFragmentTextures(
+            [
+                scene.photo.picture, scene.look.table, scene.photo.light, scene.photo.areas, scene.photo.fine, scene.grain,
+            ].map { $0?.texture },
+            range: 0..<6
+        )
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+}
+
+nonisolated enum DrawingProblem: Error {
+    /// There is no graphics chip to draw with, or no memory left on it.
+    case noChip
+}
+
+/// A texture that nobody writes to any more.
+nonisolated struct FilledTexture: @unchecked Sendable {
+    let texture: any MTLTexture
+
+    init(_ texture: any MTLTexture) { self.texture = texture }
+}
+
+/// A photo without its edit, where the graphics chip finds it.
+nonisolated struct DevelopPhoto: Sendable {
+    let picture: FilledTexture
+    let space: ColourSpace
+    /// Only once an edit needs them.
+    var light: FilledTexture?
+    var areas: FilledTexture?
+    var fine: FilledTexture?
+    var haze = SIMD4<Float>()
+}
+
+/// Light and colour, where the graphics chip finds them.
+nonisolated struct DevelopLook: Sendable {
+    let table: FilledTexture
+    let development: Development
+}
+
+/// All there is to draw of an edit.
+nonisolated struct DevelopScene: Sendable {
+    var photo: DevelopPhoto
+    var look: DevelopLook
+    var framing: Framing
+    var corners: Corners?
+    var grain: FilledTexture?
+    /// 0 to 1.
+    var grainAmount: Float = 0
+
+    var numbers: DevelopNumbers {
+        var numbers = DevelopNumbers()
+        let rows = framing.rows
+        numbers.framing = simd_float3x3(
+            rows: [SIMD3(rows[0], rows[1], rows[2]), SIMD3(rows[3], rows[4], rows[5]), SIMD3(rows[6], rows[7], rows[8])])
+        numbers.toSrgb = photo.space.toSrgb
+        numbers.isWide = photo.space == .displayP3
+        numbers.luminance = photo.space.luminance
+        numbers.haze = photo.haze
+        let development = look.development
+        numbers.amounts = SIMD4(development.texture, development.clarity, development.dehaze, development.exposure)
+        numbers.evenLight = photo.light == nil ? 0 : development.evenLight
+        if photo.areas == nil { numbers.amounts.x = 0; numbers.amounts.y = 0; numbers.amounts.z = 0 }
+        if let corners {
+            numbers.corners = SIMD4(corners.across, corners.down, corners.power, corners.depth)
+            numbers.edge = SIMD2(corners.from, corners.to)
+        }
+        if let grain {
+            numbers.grain = grainAmount
+            numbers.grainSize = SIMD2(Float(grain.texture.width), Float(grain.texture.height))
+        }
+        numbers.samples = development.size
+        numbers.shapes = UInt32(development.shaper.count / MemoryLayout<Float>.stride - 1)
+        return numbers
+    }
+}
+
+nonisolated extension Developer {
+    /// With smaller copies of it, for when it is shown smaller than it is.
+    func photo(_ picture: Picture, isWide: Bool) throws(DrawingProblem) -> DevelopPhoto {
+        let texture = try texture(.rgba8Unorm, Int(picture.width), Int(picture.height), isMipmapped: true)
+        texture.fill(with: picture.pixels, rowBytes: Int(picture.width) * 4)
+        guard let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { throw .noChip }
+        if texture.mipmapLevelCount > 1 { blit.generateMipmaps(for: texture) }
+        blit.endEncoding()
+        commands.commit()
+        return DevelopPhoto(picture: FilledTexture(texture), space: isWide ? .displayP3 : .srgb)
+    }
+
+    func map(_ texels: Texels) throws(DrawingProblem) -> FilledTexture {
+        let texture = try texture(.rgba16Float, Int(texels.width), Int(texels.height))
+        texture.fill(with: texels.halves, rowBytes: Int(texels.width) * 8)
+        return FilledTexture(texture)
+    }
+
+    func tell(_ detail: Detail, to photo: inout DevelopPhoto) throws(DrawingProblem) {
+        let fine = try texture(.rg8Unorm, Int(detail.fineWidth), Int(detail.fineHeight))
+        fine.fill(with: detail.fine, rowBytes: Int(detail.fineWidth) * 2)
+        photo.areas = try map(detail.areas)
+        photo.fine = FilledTexture(fine)
+        photo.haze = SIMD4(detail.haze[0], detail.haze[1], detail.haze[2], detail.haze[3])
+    }
+
+    /// Of a picture of this size, which is the one to be shown.
+    func grain(_ pattern: Data, width: Int, height: Int) throws(DrawingProblem) -> FilledTexture {
+        let texture = try texture(.rgba8Unorm, width, height)
+        texture.fill(with: pattern, rowBytes: width * 4)
+        return FilledTexture(texture)
+    }
+
+    func look(_ development: Development) throws(DrawingProblem) -> DevelopLook {
+        let side = Int(development.size)
+        let descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type3D
+        descriptor.pixelFormat = .rgba32Float
+        (descriptor.width, descriptor.height, descriptor.depth) = (side, side, side)
+        guard let table = device.makeTexture(descriptor: descriptor) else { throw .noChip }
+        table.fill(with: development.table, rowBytes: side * 16)
+        return DevelopLook(table: FilledTexture(table), development: development)
+    }
+
+    private func texture(
+        _ format: MTLPixelFormat,
+        _ width: Int,
+        _ height: Int,
+        isMipmapped: Bool = false
+    ) throws(DrawingProblem) -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format,
+            width: width,
+            height: height,
+            mipmapped: isMipmapped
+        )
+        guard let texture = device.makeTexture(descriptor: descriptor) else { throw .noChip }
+        return texture
+    }
+}
+
+nonisolated extension MTLTexture {
+    fileprivate func fill(with bytes: Data, rowBytes: Int) {
+        let region = MTLRegion(
+            origin: MTLOrigin(),
+            size: MTLSize(width: width, height: height, depth: depth)
+        )
+        bytes.withUnsafeBytes { bytes in
+            guard let start = bytes.baseAddress, bytes.count == rowBytes * height * depth else { return }
+            replace(
+                region: region,
+                mipmapLevel: 0,
+                slice: 0,
+                withBytes: start,
+                bytesPerRow: rowBytes,
+                bytesPerImage: rowBytes * height
+            )
+        }
+    }
+}

@@ -1,0 +1,122 @@
+import EleaEngine
+import Metal
+import Testing
+
+@testable import Elea
+
+@MainActor
+struct EditPreviewTests {
+    private let developer: Developer
+    private let editor: FakeEditor
+    private let preview: EditPreview
+
+    init() throws {
+        developer = try Developer()
+        editor = FakeEditor(Self.edit(1), on: Negative.of(picture: .scene, isWide: false))
+        preview = EditPreview(of: editor, by: developer)
+    }
+
+    private static func edit(_ exposure: Double, _ further: String = "") -> SampleEdit {
+        SampleSettings(name: "light", adjustments: "\"exposure\":\(exposure)\(further)").edit
+    }
+
+    private func settled(_ isTrue: () -> Bool) async throws {
+        for _ in 0..<500 where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isTrue())
+    }
+
+    @Test
+    func drawsCoarselyAtOnceAndFinelyWhenNothingMoves() async throws {
+        preview.changed()
+        #expect(editor.now.drawn.isEmpty, "there is no stage yet")
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { editor.now.drawn == [.coarse, .fine] && preview.scene?.look.development.size == 65 }
+        #expect(preview.scene?.place(on: preview.stage) == PixelPlace(left: 0, top: 45, size: PixelSize(width: 360, height: 270)))
+    }
+
+    @Test
+    func leavesOutWhatChangesAgainBeforeItIsDrawn() async throws {
+        preview.stage = PixelSize(width: 360, height: 360)
+        for step in 1...200 {
+            editor.change { $0.edit = Self.edit(Double(step) / 100) }
+            preview.changed()
+            if step % 20 == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        try await settled { editor.now.drawn.last == .fine && preview.scene?.look.development.exposure == 2 }
+        #expect(editor.now.drawn.count < 40)
+        #expect(editor.now.negatives == 1, "the photo is the same all along")
+    }
+
+    @Test
+    func keepsUpWithASliderThatMovesMoreSlowlyThanItDraws() async throws {
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { editor.now.drawn == [.coarse, .fine] }
+        for step in 1...30 {
+            editor.change { $0.edit = Self.edit(Double(step) / 100) }
+            preview.changed()
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(editor.now.drawn.count { $0 == .coarse } > 20, "each change shows before the next one")
+        try await settled { editor.now.drawn.last == .fine }
+    }
+
+    @Test
+    func comparesWithThePhotoWithoutLightAndColour() async throws {
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { editor.now.drawn == [.coarse, .fine] }
+        preview.isPlain = true
+        try await settled { preview.scene?.look.development.exposure == 0 }
+        preview.isPlain = false
+        try await settled { preview.scene?.look.development.exposure == 1 }
+    }
+
+    @Test
+    func findsOutWhatIsWhereOnlyForWhatNeedsIt() async throws {
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { preview.scene != nil }
+        #expect(preview.scene?.photo.light == nil && preview.scene?.photo.areas == nil)
+        editor.change { $0.edit = Self.edit(1, #","evenLight":40,"clarity":20,"grain":{"amount":50}"#) }
+        preview.changed()
+        try await settled { preview.scene?.photo.light != nil && preview.scene?.photo.areas != nil }
+        let grain = try #require(preview.scene?.grain?.texture)
+        #expect((grain.width, grain.height) == (360, 270), "as large as it shows")
+        preview.stage = PixelSize(width: 720, height: 720)
+        try await settled { preview.scene?.grain?.texture.width == 720 }
+    }
+
+    @Test
+    func takesThePhotoAnewWhenTheEditAsksForAnother() async throws {
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { editor.now.drawn == [.coarse, .fine] }
+        editor.change {
+            $0.negative = Negative.of(picture: .colours, isWide: false)
+            $0.needsNegative = true
+        }
+        preview.changed()
+        try await settled { preview.scene?.photo.picture.texture.width == 512 }
+        #expect(editor.now.negatives == 2)
+    }
+
+    @Test
+    func getsAllColoursAsSoonAsTheServerHasThem() async throws {
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { preview.scene != nil }
+        editor.change {
+            $0.widenings = [.making, .widened]
+            $0.negative = Negative.of(picture: .scene, isWide: true)
+        }
+        await preview.widen()
+        try await settled { preview.scene?.photo.space == .displayP3 }
+        #expect(editor.now.widenings.isEmpty)
+        await preview.widen()
+        #expect(editor.now.negatives == 2, "there is nothing more to get")
+    }
+
+    @Test
+    func drawsNothingOnceItIsClosed() async throws {
+        preview.stage = PixelSize(width: 360, height: 360)
+        preview.close()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(preview.scene == nil)
+    }
+}

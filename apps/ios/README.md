@@ -11,7 +11,8 @@ yet.
   and writes its Swift side; neither is checked in.
 - `EleaTests`, `EleaUITests`: the tests, in the simulator.
 
-Building needs a Mac with Apple silicon and Xcode 27, and Rust through mise.
+Building needs a Mac with Apple silicon and Xcode 27 with its Metal toolchain (`xcodebuild -downloadComponent
+MetalToolchain`), and Rust through mise.
 
 - `mise run ios:engine`: build the library; again after every change in Rust.
 - `mise run ios:check`: format check, build and tests, on the simulator that `IOS_SIMULATOR` names; part of
