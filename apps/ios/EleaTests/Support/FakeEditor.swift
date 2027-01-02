@@ -53,6 +53,10 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var masks: [FakeMask] = []
         /// How many there can be.
         var mostMasks = 8
+        var drawsShapes = true
+        var mostShapes = 8
+        var takesStroke = true
+        var strokes: [String] = []
         var saves = 0
         var problem: Problem?
         var presets: [String] = []
@@ -63,22 +67,33 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var state: MaskState
         var middle = CGPoint(x: 0.5, y: 0.5)
 
-        init(_ kind: MaskKind, number: UInt32 = 1, shapes: UInt32 = 1) {
+        init(_ kind: MaskKind, number: UInt32 = 1, shapes: Int = 1) {
             state = MaskState(
                 kind: kind,
                 number: number,
                 isInverted: false,
-                shapes: shapes,
-                circle: kind == .circle ? MaskCircle(feather: 50, angle: 0) : nil,
+                shapes: (0..<shapes).map { Self.shape(kind, joining: $0 == 0 ? nil : .add) },
                 amounts: [:],
-                canCopy: true
+                canCopy: true,
+                limit: nil
             )
         }
 
-        func outline(shape: UInt32) -> MaskOutline? {
+        static func shape(_ kind: MaskKind, joining: MaskJoining?) -> ShapeState {
+            ShapeState(
+                kind: kind,
+                joining: joining,
+                number: nil,
+                isAround: false,
+                isInverted: false,
+                circle: kind == .circle ? MaskCircle(feather: 50, angle: 0) : nil
+            )
+        }
+
+        func outline(shape: Int) -> MaskOutline? {
             func point(_ across: Double, _ down: Double) -> MaskPoint { MaskPoint(x: middle.x + across, y: middle.y + down) }
-            guard shape < state.shapes else { return nil }
-            switch state.kind {
+            guard shape < state.shapes.count else { return nil }
+            switch state.shapes[shape].kind {
             case .circle:
                 let edge = (0..<72).map { Double($0) * .pi / 36 }
                 return MaskOutline(
@@ -294,8 +309,56 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func masks() -> MaskList {
         let now = now
         let isFull = now.masks.count >= now.mostMasks
-        return MaskList(masks: now.masks.map(\.state), limit: isFull ? .masks(most: UInt32(now.mostMasks)) : nil)
+        return MaskList(masks: now.masks.map(state), limit: isFull ? .masks(most: UInt32(now.mostMasks)) : nil)
     }
+    private func state(of mask: FakeMask) -> MaskState {
+        var (state, most) = (mask.state, now.mostShapes)
+        state.limit = state.shapes.count >= most ? .parts(most: UInt32(most)) : nil
+        return state
+    }
+    override func drawsShapes() -> Bool { now.drawsShapes }
+    override func addShape(index: UInt32, new: NewMask, joining: MaskJoining) -> UInt32? {
+        let count = now.masks[Int(index)].state.shapes.count
+        guard count < now.mostShapes else { return nil }
+        change { $0.masks[Int(index)].state.shapes.append(FakeMask.shape(new == .circle ? .circle : .gradient, joining: joining)) }
+        return UInt32(count)
+    }
+    override func joinShape(place: MaskPlace, joining: MaskJoining) { change(place) { $0.joining = joining } }
+    override func invertShape(place: MaskPlace) { change(place) { $0.isInverted.toggle() } }
+    override func removeShape(place: MaskPlace) {
+        change { $0.masks[Int(place.mask)].state.shapes.remove(at: Int(place.shape)) }
+    }
+    private func change(_ place: MaskPlace, _ act: (inout ShapeState) -> Void) {
+        change { act(&$0.masks[Int(place.mask)].state.shapes[Int(place.shape)]) }
+    }
+
+    /// The masks with what a stroke begins at a place.
+    private func begun(at place: MaskPlace, joining: MaskJoining?) -> [FakeMask]? {
+        var (masks, mask, shape) = (now.masks, Int(place.mask), Int(place.shape))
+        if mask == masks.count, shape == 0 { return masks + [FakeMask(.brush)] }
+        guard mask < masks.count, shape <= masks[mask].state.shapes.count else { return nil }
+        if shape == masks[mask].state.shapes.count { masks[mask].state.shapes.append(FakeMask.shape(.brush, joining: joining)) }
+        return masks
+    }
+    override func begunMask(place: MaskPlace, joining: MaskJoining?) -> MaskState? {
+        begun(at: place, joining: joining).map { $0[Int(place.mask)].state }
+    }
+    override func takesStroke(place: MaskPlace) -> Bool { now.takesStroke }
+    override func brushRadius(brush: MaskBrush, x: Double, y: Double, width: Double) -> Double { brush.size }
+    override func beginStroke(place: MaskPlace, joining: MaskJoining?, brush: MaskBrush, x: Double, y: Double, width: Double) -> Painting {
+        FakePainting(place, joining, brush, from: CGPoint(x: x, y: y))
+    }
+    override func keepStroke(painting: Painting) -> Bool {
+        guard let painting = painting as? FakePainting, let masks = begun(at: painting.place, joining: painting.joining) else {
+            return false
+        }
+        change {
+            $0.masks = masks
+            $0.strokes.append(painting.told)
+        }
+        return true
+    }
+    override func paintedArea(painting: Painting) -> MaskArea? { MaskArea(width: 2, height: 1, bytes: Data([0, 200])) }
     override func addMask(new: NewMask) -> UInt32? { add(FakeMask(new == .circle ? .circle : .gradient)) }
     override func copyMask(index: UInt32) -> UInt32? { add(now.masks[Int(index)]) }
     private func add(_ mask: FakeMask) -> UInt32? {
@@ -308,15 +371,15 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func setMaskAmount(index: UInt32, amount: Amount, value: Double) {
         change { $0.masks[Int(index)].state.amounts[amount] = value }
     }
-    override func setMaskFeather(index: UInt32, feather: Double) { change { $0.masks[Int(index)].state.circle?.feather = feather } }
-    override func maskOutline(index: UInt32, shape: UInt32) -> MaskOutline? { now.masks[Int(index)].outline(shape: shape) }
-    override func dragMask(index: UInt32, grip: MaskGrip, x: Double, y: Double) {
+    override func setMaskFeather(place: MaskPlace, feather: Double) { change(place) { $0.circle?.feather = feather } }
+    override func maskOutline(place: MaskPlace) -> MaskOutline? { now.masks[Int(place.mask)].outline(shape: Int(place.shape)) }
+    override func dragMask(place: MaskPlace, grip: MaskGrip, x: Double, y: Double) {
         change {
             $0.reshapes.append("\(grip) to \((x * 100).rounded() / 100) \((y * 100).rounded() / 100)")
-            if grip == .middle { $0.masks[Int(index)].middle = CGPoint(x: x, y: y) }
+            if grip == .middle { $0.masks[Int(place.mask)].middle = CGPoint(x: x, y: y) }
         }
     }
-    override func turnMask(index: UInt32, degrees: Double) { change { $0.masks[Int(index)].state.circle?.angle += degrees } }
+    override func turnMask(place: MaskPlace, degrees: Double) { change(place) { $0.circle?.angle += degrees } }
     override func maskArea(index: UInt32) -> MaskArea? {
         gate?.wait()
         return MaskArea(width: 2, height: 1, bytes: Data([0, UInt8(index) + 1]))
@@ -376,6 +439,30 @@ nonisolated final class FakeLight: Light, @unchecked Sendable {
     init() { super.init(noHandle: NoHandle()) }
 
     required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
+}
+
+nonisolated private final class FakePainting: Painting, @unchecked Sendable {
+    let place: MaskPlace
+    let joining: MaskJoining?
+    private let brush: MaskBrush
+    private let path: Mutex<[CGPoint]>
+
+    init(_ place: MaskPlace, _ joining: MaskJoining?, _ brush: MaskBrush, from start: CGPoint) {
+        (self.place, self.joining, self.brush) = (place, joining, brush)
+        path = Mutex([start])
+        super.init(noHandle: NoHandle())
+    }
+
+    required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
+
+    override func goTo(x: Double, y: Double) { path.withLock { $0.append(CGPoint(x: x, y: y)) } }
+    override func radiusAt(x: Double, y: Double, width: Double) -> Double { brush.size }
+
+    /// Where it is and led along, in hundredths.
+    var told: String {
+        let way = path.withLock { $0.map { "\(Int(($0.x * 100).rounded())),\(Int(($0.y * 100).rounded()))" } }.joined(separator: " ")
+        return "\(brush.erases ? "erase" : "paint") \(place.mask).\(place.shape): \(way)"
+    }
 }
 
 nonisolated private final class FakeMoment: EditMoment, @unchecked Sendable {

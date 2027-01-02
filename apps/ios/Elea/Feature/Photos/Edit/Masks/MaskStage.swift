@@ -12,7 +12,9 @@ struct MaskStage: View {
     var body: some View {
         let area = masking.area
         let (shape, others) = masking.showsLines ? (shape, masking.otherOutlines.map { MaskShape($0, in: place) }) : (nil, [])
-        Canvas { context, _ in
+        let painted = masking.painted
+        let sized = masking.isSizing ? masking.brush : nil
+        Canvas { context, size in
             var inside = context
             inside.clip(to: Path(place))
             if let area {
@@ -21,6 +23,13 @@ struct MaskStage: View {
                 inside.draw(image, in: place)
             }
             for other in others { inside.drawFaintly(other) }
+            if let painted { context.drawRing(at: painted.finger, radius: painted.radius, softness: masking.brush.softness) }
+            if let sized {
+                // In the middle of what shows of the photo.
+                let shown = place.intersection(CGRect(origin: .zero, size: size))
+                let middle = CGPoint(x: shown.midX, y: shown.midY)
+                context.drawRing(at: middle, radius: masking.reach(at: middle, in: place), softness: sized.softness)
+            }
             guard let shape else { return }
             for (index, line) in shape.lines.enumerated() {
                 inside.drawLine(Path(through: line, isClosed: shape.isClosed), isDashed: index > 0)
@@ -51,6 +60,17 @@ private extension GraphicsContext {
                 with: .color(colour)
             )
         }
+    }
+
+    /// How large a brush is, and up to where it paints in full.
+    func drawRing(at point: CGPoint, radius: CGFloat, softness: Double) {
+        let ring = { (radius: CGFloat) in
+            Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+        }
+        drawLine(ring(radius), isDashed: false)
+        let whole = radius * (1 - softness / 100)
+        guard softness > 0, whole > 0 else { return }
+        stroke(ring(whole), with: .color(Palette.mark), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
     }
 
     /// A shape beside the one that is held: from where to where a gradient fades, or the edge of a circle.
@@ -84,7 +104,7 @@ struct MaskForReaders: View {
     private static let turn = 15.0
 
     var body: some View {
-        if let outline = masking.outline {
+        if let outline = masking.outline, !masking.paints {
             let shape = MaskShape(outline, in: place)
             ZStack {
                 ForEach(Array(zip(outline.handles, shape.handles)), id: \.0.grip) { handle, shown in
@@ -103,7 +123,7 @@ struct MaskForReaders: View {
 
     private func value(of handle: MaskHandle) -> Text {
         if handle.grip == .turn {
-            return Text(.editDegrees((masking.mask?.circle?.angle ?? 0).formatted(.number.precision(.fractionLength(0...1)))))
+            return Text(.editDegrees((masking.alone?.circle?.angle ?? 0).formatted(.number.precision(.fractionLength(0...1)))))
         }
         return Text(.editMaskPlace(Int((handle.at.x * 100).rounded()), Int((handle.at.y * 100).rounded())))
     }

@@ -7,11 +7,14 @@ struct Chip: View {
     var mark: Color?
     let text: Text
     let isSet: Bool
+    /// What VoiceOver says instead.
+    var told: Text?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) { ChipLabel(icon: icon, mark: mark, text: text, isSet: isSet) }
             .buttonStyle(.plain)
+            .accessibilityLabel(told ?? text)
             .accessibilityAddTraits(isSet ? .isSelected : [])
     }
 }

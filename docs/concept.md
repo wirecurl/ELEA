@@ -2110,8 +2110,9 @@ of the curve or, where nothing has to scroll, the curve itself; a tap sets a poi
 ### Editing on iOS
 
 The editor works as [on Android](#editing-on-android) and has looks, crop, light, colour, detail and masks so far. New
-masks are gradients and circles; the other kinds and further shapes of a mask keep what they are, and only their light
-and colour can be changed. Retouching and red eyes, versions and the history are still to come. Where it is different:
+masks and shapes are gradients, circles and what a brush paints. What the server finds and the ranges of brightness and
+colour keep what they are, and only the light and colour of such masks can be changed. Retouching and red eyes, versions
+and the history are still to come. Where it is different:
 
 - **The shape** of the sharpness, the vignette and the grain stays open until somebody closes it, also while other
   controls show.

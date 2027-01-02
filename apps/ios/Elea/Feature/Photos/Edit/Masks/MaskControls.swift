@@ -8,18 +8,24 @@ struct MaskControls: View {
     let masking: Masking
     let place: ControlPlace
 
+    /// Whether the masks are to show where the shapes of the chosen one do.
+    @State private var showsMasks = false
+
     var body: some View {
         switch place {
         case .below, .low:
             VStack(spacing: place == .low ? 0 : 4) {
-                if masking.mask == nil {
+                if masking.paints {
+                    BrushControls(masking: masking, line: place == .low ? .single : .list)
+                } else if masking.mask == nil {
                     about
                 } else {
                     slider(masking.part, line: place == .low ? .single : .stack)
                     partChips
                 }
+                if place == .below, masking.shapes.count > 1 { shapeChips }
                 HStack(spacing: 0) {
-                    maskChips
+                    if place == .low { choice } else { maskChips }
                     actions.padding(.trailing, 8)
                 }
             }
@@ -31,19 +37,31 @@ struct MaskControls: View {
                         maskChips
                         actions.padding(.trailing, 8)
                     }
-                    if masking.mask == nil { about } else { ForEach(masking.parts, id: \.self) { slider($0, line: .list) } }
+                    if masking.shapes.count > 1 { shapeChips }
+                    numbers { slider($0, line: .list) }
                 }
                 .padding(.vertical, 8)
             }
         case .narrow:
             ScrollView {
                 VStack(spacing: 0) {
-                    maskChips
+                    choice
                     actions.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 4)
-                    if masking.mask == nil { about } else { ForEach(masking.parts, id: \.self, content: listed) }
+                    numbers(listed)
                 }
             }
             .contentMargins(.vertical, 4, for: .scrollContent)
+        }
+    }
+
+    @ViewBuilder
+    private func numbers(_ row: @escaping (MaskPart) -> some View) -> some View {
+        if masking.paints {
+            BrushControls(masking: masking, line: place == .narrow ? .stack : .list)
+        } else if masking.mask == nil {
+            about
+        } else {
+            ForEach(masking.parts, id: \.self, content: row)
         }
     }
 
@@ -60,11 +78,12 @@ struct MaskControls: View {
         AmountSlider(grip: masking.grip(of: part), line: line, isChosen: part == masking.part) { masking.choose(part) }
             .padding(.horizontal, Metrics.titleMargin)
             // Each mask has its own, with its own finger and place.
-            .id(Slid(mask: masking.index, part: part))
+            .id(Slid(mask: masking.index, shape: masking.shape, part: part))
     }
 
     private struct Slid: Hashable {
         let mask: Int?
+        let shape: Int
         let part: MaskPart
     }
 
@@ -87,10 +106,44 @@ struct MaskControls: View {
         }
     }
 
+    /// Where there is one row for both: the shapes of the chosen mask if it has several, beside an icon that leads back and
+    /// does not roll away with them.
+    @ViewBuilder private var choice: some View {
+        if masking.shapes.count > 1, !showsMasks {
+            HStack(spacing: 0) {
+                IconAction(icon: .lucideArrowLeft, name: .editMasksBack) { showsMasks = true }.padding(.leading, 8)
+                shapeChips
+            }
+            .onChange(of: masking.index) { showsMasks = false }
+        } else {
+            maskChips
+                .onChange(of: masking.shapes.count) { showsMasks = false }
+        }
+    }
+
     private var maskChips: some View {
-        ChipRow(values: Array(masking.all.indices), chosen: masking.index) { index in
-            let mask = masking.all[index]
-            Chip(icon: mask.kind.icon, text: Text(verbatim: mask.name), isSet: index == masking.index) { masking.choose(index) }
+        let all = masking.all
+        return ChipRow(values: Array(all.indices), chosen: masking.index) { index in
+            Chip(icon: all[index].kind.icon, text: Text(verbatim: all[index].name), isSet: index == masking.index) {
+                masking.choose(index)
+                showsMasks = false
+            }
+        }
+    }
+
+    /// Each with what it does to those before it.
+    private var shapeChips: some View {
+        let shapes = masking.shapes
+        return ChipRow(values: Array(shapes.indices), chosen: masking.shape) { index in
+            let shape = shapes[index]
+            return Chip(
+                icon: shape.joining?.icon ?? shape.kind.icon,
+                text: Text(verbatim: shape.name),
+                isSet: index == masking.shape,
+                told: Text(verbatim: shape.told)
+            ) {
+                masking.choose(shape: index)
+            }
         }
     }
 
@@ -98,25 +151,93 @@ struct MaskControls: View {
         HStack(spacing: 0) {
             if let mask = masking.mask {
                 IconAction(icon: .lucideEye, name: .editMaskArea, isOn: masking.showsArea) { masking.showArea(!masking.showsArea) }
-                IconMenu(icon: .lucideEllipsisVertical, name: .moreActions) {
-                    Toggle(isOn: Binding(get: { mask.isInverted && !mask.kind.isAround }, set: { _ in masking.invert() })) {
-                        Label(title: { Text(.editMaskInvert) }, icon: { Image(.lucideContrast) })
-                    }
-                    MenuAction(icon: .lucideCopy, name: .editMaskDuplicate, action: masking.duplicate).disabled(!mask.canCopy)
-                    MenuAction(icon: .lucideTrash2, name: .editMaskDelete, role: .destructive, action: masking.remove)
-                }
+                IconAction(icon: .lucideBrush, name: .editMaskBrush, isOn: masking.paints) { masking.paint(!masking.paints) }
+                IconMenu(icon: .lucideEllipsisVertical, name: .moreActions) { more(of: mask) }
             }
-            IconMenu(icon: .lucidePlus, name: .editMaskAdd) {
-                let limit = desk.masks.limit
-                Section {
-                    MenuAction(icon: .lucideSquareAxisHorizontal, name: .editMaskGradient) { masking.add(.gradient) }
-                    MenuAction(icon: .lucideCircleDashed, name: .editMaskCircle) { masking.add(.circle) }
-                } header: {
-                    if let limit { Text(limit.told) }
-                }
-                .disabled(limit != nil)
-            }
+            IconMenu(icon: .lucidePlus, name: .editMaskAdd) { further }
         }
+    }
+
+    @ViewBuilder
+    private func more(of mask: MaskState) -> some View {
+        if mask.shapes.count > 1, let shape = masking.alone {
+            Section {
+                more(of: shape)
+            } header: {
+                Text(verbatim: shape.told)
+            }
+            Section {
+                changes(of: mask)
+            } header: {
+                Text(.editMaskWhole)
+            }
+        } else {
+            changes(of: mask)
+        }
+    }
+
+    /// What becomes of the chosen one of several. The first one goes with its mask.
+    @ViewBuilder
+    private func more(of shape: ShapeState) -> some View {
+        if let joining = shape.joining {
+            Picker(selection: Binding(get: { joining }, set: masking.join)) {
+                ForEach(MaskJoining.all, id: \.self) { joining in
+                    Label(title: { Text(joining.name) }, icon: { Image(joining.icon) }).tag(joining)
+                }
+            } label: {
+                Text(verbatim: shape.told)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        Toggle(isOn: Binding(get: { shape.isInverted && !shape.kind.isAround }, set: { _ in masking.invertShape() })) {
+            Label(title: { Text(.editShapeInvert) }, icon: { Image(.lucideContrast) })
+        }
+        if shape.joining != nil {
+            MenuAction(icon: .lucideTrash2, name: .editShapeDelete, role: .destructive, action: masking.removeShape)
+        }
+    }
+
+    @ViewBuilder
+    private func changes(of mask: MaskState) -> some View {
+        Toggle(isOn: Binding(get: { mask.isInverted && !mask.kind.isAround }, set: { _ in masking.invert() })) {
+            Label(title: { Text(.editMaskInvert) }, icon: { Image(.lucideContrast) })
+        }
+        MenuAction(icon: .lucideCopy, name: .editMaskDuplicate, action: masking.duplicate).disabled(!mask.canCopy)
+        MenuAction(icon: .lucideTrash2, name: .editMaskDelete, role: .destructive, action: masking.remove)
+    }
+
+    /// A mask, or where the server draws that a shape of the chosen one.
+    @ViewBuilder private var further: some View {
+        let limit = desk.masks.limit
+        let mask = desk.drawsShapes ? masking.mask : nil
+        Section {
+            kinds(joining: nil)
+        } header: {
+            if let limit { Text(limit.told) } else if mask != nil { Text(.editMaskNew) }
+        }
+        .disabled(limit != nil)
+        if let mask {
+            Section {
+                ForEach(MaskJoining.all, id: \.self) { joining in
+                    Menu {
+                        kinds(joining: joining)
+                    } label: {
+                        Label(title: { Text(joining.name) }, icon: { Image(joining.icon) })
+                    }
+                }
+            } header: {
+                Text(mask.limit?.told ?? .editMaskThis)
+            }
+            .disabled(mask.limit != nil)
+        }
+    }
+
+    @ViewBuilder
+    private func kinds(joining: MaskJoining?) -> some View {
+        MenuAction(icon: .lucideSquareAxisHorizontal, name: .editMaskGradient) { masking.add(.gradient, joining: joining) }
+        MenuAction(icon: .lucideCircleDashed, name: .editMaskCircle) { masking.add(.circle, joining: joining) }
+        MenuAction(icon: .lucideBrush, name: .editMaskBrush) { masking.beginPainting(joining: joining) }
     }
 }
 
@@ -124,9 +245,42 @@ private extension MaskLimit {
     var told: LocalizedStringResource {
         switch self {
         case .masks(let most): .editMasksMost(Int(most))
+        case .parts(let most): .editShapesMost(Int(most))
         case .shapes(let most): .editShapesMostAll(Int(most))
         }
     }
+}
+
+extension MaskJoining {
+    static let all = [Self.add, .subtract, .within]
+
+    var name: LocalizedStringResource {
+        switch self {
+        case .add: .editShapeAdd
+        case .subtract: .editShapeSubtract
+        case .within: .editShapeWithin
+        }
+    }
+
+    var icon: ImageResource {
+        switch self {
+        case .add: .lucideSquaresUnite
+        case .subtract: .lucideSquaresSubtract
+        case .within: .lucideSquaresIntersect
+        }
+    }
+}
+
+extension ShapeState {
+    /// What its chip says beside the icon for what it does.
+    var name: String {
+        let kind = String(localized: kind.name)
+        let name = number.map { String(localized: .editMaskName(kind, Int($0))) } ?? kind
+        return isAround ? String(localized: .editShapeAround(name)) : name
+    }
+
+    /// Also with what it does.
+    var told: String { joining.map { String(localized: .editShapeName(String(localized: $0.name), name)) } ?? name }
 }
 
 extension MaskState {

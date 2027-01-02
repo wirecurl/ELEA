@@ -10,6 +10,7 @@ struct StageFingersTests {
         var told: [String] = []
         var hasStroke = true
         var takesTaps = false
+        var takesAll = false
 
         func stroke(at point: CGPoint) -> Stroke? {
             told.append("stroke \(Int(point.x))")
@@ -57,6 +58,15 @@ struct StageFingersTests {
         fingers.move(to: at(300), of: 1, at: 11)
         fingers.leave(isLost: false)
         #expect(log.told == ["hold", "lift"], "then it is no stroke, however far it goes")
+    }
+
+    @Test func `a finger that does something wherever it is need not lie still, and may`() {
+        log.takesAll = true
+        let fingers = fingers()
+        #expect(fingers.patience(at: 10) == nil && fingers.patience(at: 20) == nil)
+        fingers.move(to: at(140), of: 1, at: 20)
+        fingers.leave(isLost: false)
+        #expect(log.told == ["stroke 100", "begin 140", "move 140?", "end"])
     }
 
     @Test func `a finger that only touches taps, unless another one comes or it is lost`() {

@@ -13,6 +13,8 @@ protocol Stroke: AnyObject {
 
 /// What fingers do to the photo, everywhere the same.
 protocol StageTouches {
+    /// Whether one finger does something wherever it is, so that it need not lie still for anything.
+    var takesAll: Bool { get }
     /// What one finger that landed at a point does from there on; nil if it has nothing to do.
     func stroke(at point: CGPoint) -> Stroke?
     /// Whether a finger lies still.
@@ -67,7 +69,7 @@ final class StageFingers {
 
     /// How much longer the finger has to lie still; nil once it has done something.
     func patience(at now: TimeInterval) -> TimeInterval? {
-        meaning == .open ? max(restsSince + Self.hold - now, 0) : nil
+        meaning == .open && !touches.takesAll ? max(restsSince + Self.hold - now, 0) : nil
     }
 
     /// The finger has lain still for so long.

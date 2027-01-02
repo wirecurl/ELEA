@@ -10,19 +10,20 @@ const lucide = join(here, '../../web/node_modules/lucide-react/dist/esm/icons')
 const catalog = join(here, '../Elea/Resources/Icons.xcassets')
 
 const ICONS = [
-  'aperture', 'archive', 'arrow-up-down', 'ban', 'battery-charging', 'bookmark-plus', 'brush', 'calendar',
-  'calendar-arrow-down', 'calendar-arrow-up', 'camera', 'carets-to-axis-dashed-vertical', 'check', 'chevron-down',
-  'chevron-left', 'chevron-right', 'chevrons-up-down', 'circle-check', 'circle-dashed', 'circle-dot-dashed',
-  'circle-x', 'clock', 'clock-plus', 'cloud', 'cloud-off', 'cloud-upload', 'columns-2', 'contrast', 'copy', 'crop',
-  'ellipsis-vertical', 'eye', 'eye-off', 'file', 'gallery-vertical-end', 'heart', 'hourglass', 'image-minus',
-  'images', 'info', 'layers', 'layers-2', 'list-filter-plus', 'log-out', 'map-pin', 'maximize', 'merge', 'minimize',
-  'minus', 'mountain', 'move-vertical', 'palette', 'pause', 'pencil', 'pipette', 'play', 'plus', 'redo-2',
-  'rotate-3d', 'rotate-ccw', 'rotate-ccw-clock', 'rotate-ccw-square', 'rotate-cw-square', 'scan', 'scan-face',
-  'search', 'search-slash', 'search-x', 'server', 'sliders-horizontal', 'smartphone', 'sparkles',
-  'square-axis-horizontal', 'square-dashed', 'square-library', 'square-plus', 'square-user', 'star', 'sun',
-  'sun-moon', 'swatch-book', 'tags', 'text', 'trash-2', 'triangle-alert', 'undo-2', 'user', 'user-pen', 'user-plus',
-  'user-round', 'user-round-search', 'user-x', 'users', 'users-round', 'video', 'volume-2', 'volume-x', 'wallpaper',
-  'wand-sparkles', 'x', 'zap',
+  'aperture', 'archive', 'arrow-left', 'arrow-up-down', 'ban', 'battery-charging', 'bookmark-plus', 'brush',
+  'calendar', 'calendar-arrow-down', 'calendar-arrow-up', 'camera', 'carets-to-axis-dashed-vertical', 'check',
+  'chevron-down', 'chevron-left', 'chevron-right', 'chevrons-up-down', 'circle-check', 'circle-dashed',
+  'circle-dot-dashed', 'circle-x', 'clock', 'clock-plus', 'cloud', 'cloud-off', 'cloud-upload', 'columns-2',
+  'contrast', 'copy', 'crop', 'ellipsis-vertical', 'eraser', 'eye', 'eye-off', 'file', 'gallery-vertical-end',
+  'heart', 'hourglass', 'image-minus', 'images', 'info', 'layers', 'layers-2', 'list-filter-plus', 'log-out',
+  'map-pin', 'maximize', 'merge', 'minimize', 'minus', 'mountain', 'move-vertical', 'palette', 'pause',
+  'pencil', 'pipette', 'play', 'plus', 'redo-2', 'rotate-3d', 'rotate-ccw', 'rotate-ccw-clock',
+  'rotate-ccw-square', 'rotate-cw-square', 'scan', 'scan-face', 'search', 'search-slash', 'search-x', 'server',
+  'sliders-horizontal', 'smartphone', 'sparkles', 'square-axis-horizontal', 'square-dashed', 'square-library',
+  'square-plus', 'square-user', 'squares-intersect', 'squares-subtract', 'squares-unite', 'star', 'sun',
+  'sun-moon', 'swatch-book', 'tags', 'text', 'trash-2', 'triangle-alert', 'undo-2', 'user', 'user-pen',
+  'user-plus', 'user-round', 'user-round-search', 'user-x', 'users', 'users-round', 'video', 'volume-2',
+  'volume-x', 'wallpaper', 'wand-sparkles', 'x', 'zap',
 ]
 /** Icons that are drawn filled as well, as `<name>-filled`. */
 const FILLED = ['heart', 'star']

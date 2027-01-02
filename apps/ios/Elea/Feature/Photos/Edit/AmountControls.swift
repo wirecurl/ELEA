@@ -266,10 +266,14 @@ struct ChipRow<Value: Hashable>: View {
             }
             .contentMargins(.horizontal, Metrics.titleMargin, for: .scrollContent)
             .scrollIndicators(.hidden)
+            // Else it gives way where the text is large.
+            .fixedSize(horizontal: false, vertical: true)
             .onAppear { show(in: row) }
             .onChange(of: chosen) { withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { show(in: row) } }
             // Others before it push it on.
             .onChange(of: values) { show(in: row) }
+            // What comes up beside the row takes from its width.
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { _ in show(in: row) }
         }
     }
 

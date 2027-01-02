@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use elea_color::Coverage;
-use elea_library::masks::{self, Full, GradientEnd, MaskGrip as Held, MaskKind as Kind, MaskMap, Radius, ShapePlace};
-use elea_library::{Editor, MAX_MASKS, MAX_SHAPES, Mask, MaskHold, Rect, Setting};
+use elea_library::masks::{
+    self, Full, GradientEnd, Joining, MaskGrip as Held, MaskKind as Kind, MaskMap, Radius, ShapePlace,
+};
+use elea_library::{Editor, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, MaskShape, Rect, Setting};
 
 use super::amounts::{Amount, Place};
 use super::editor::{PhotoEditor, lock};
@@ -64,18 +66,94 @@ impl From<Kind> for MaskKind {
     }
 }
 
-/// What a new mask is.
+/// What a new mask or shape is that does not begin with a stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum NewMask {
     Gradient,
     Circle,
 }
 
-/// What is in the way of a further mask, with how many there can be of it.
+impl NewMask {
+    fn in_middle(self, editor: &Editor) -> Mask {
+        let (edit, size) = (editor.geometry(), editor.size());
+        match self {
+            Self::Gradient => masks::new_gradient(&edit, size),
+            Self::Circle => masks::new_circle(&edit, size),
+        }
+    }
+}
+
+/// What is in the way of a further mask or shape, with how many there can be of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum MaskLimit {
-    Masks { most: u32 },
-    Shapes { most: u32 },
+    Masks {
+        most: u32,
+    },
+    /// Of one mask.
+    Parts {
+        most: u32,
+    },
+    /// Of all masks together.
+    Shapes {
+        most: u32,
+    },
+}
+
+/// What a further shape of a mask does to those before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum MaskJoining {
+    Add,
+    Subtract,
+    /// Leaves only what lies within it.
+    Within,
+}
+
+impl From<Joining> for MaskJoining {
+    fn from(joining: Joining) -> Self {
+        match joining {
+            Joining::Add => Self::Add,
+            Joining::Subtract => Self::Subtract,
+            Joining::Within => Self::Within,
+        }
+    }
+}
+
+impl From<MaskJoining> for Joining {
+    fn from(joining: MaskJoining) -> Self {
+        match joining {
+            MaskJoining::Add => Self::Add,
+            MaskJoining::Subtract => Self::Subtract,
+            MaskJoining::Within => Self::Within,
+        }
+    }
+}
+
+/// A shape of a mask by the places of both, from 0 on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct MaskPlace {
+    pub mask: u32,
+    pub shape: u32,
+}
+
+impl From<MaskPlace> for ShapePlace {
+    fn from(MaskPlace { mask, shape }: MaskPlace) -> Self {
+        Self { mask: mask as usize, shape: shape as usize }
+    }
+}
+
+/// A shape of a mask as its controls tell it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ShapeState {
+    pub kind: MaskKind,
+    /// `None` for the first one.
+    pub joining: Option<MaskJoining>,
+    /// Among those that are called the same, from 1 on; `None` for the only one.
+    pub number: Option<u32>,
+    /// Whether it stands for what is all around it.
+    pub is_around: bool,
+    pub is_inverted: bool,
+    /// What of its circle has a number; `None` without one.
+    pub circle: Option<MaskCircle>,
 }
 
 /// A mask as its controls tell it.
@@ -86,14 +164,14 @@ pub struct MaskState {
     pub number: u32,
     /// Whether it is everywhere but there, which the name of a background says already.
     pub is_inverted: bool,
-    /// How many shapes it is made of.
-    pub shapes: u32,
-    /// What of its circle has a number; `None` without one.
-    pub circle: Option<MaskCircle>,
+    /// What it is made of, at least one.
+    pub shapes: Vec<ShapeState>,
     /// What it adds to each of [`mask_amounts`].
     pub amounts: HashMap<Amount, f64>,
     /// Whether there is room for another one like it.
     pub can_copy: bool,
+    /// What is in the way of a further shape.
+    pub limit: Option<MaskLimit>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -187,21 +265,21 @@ fn setting_of(amount: Amount) -> Option<Setting> {
 fn limit_of(full: Full) -> MaskLimit {
     match full {
         Full::Masks => MaskLimit::Masks { most: count(MAX_MASKS) },
-        // The rest is about further shapes of one mask.
-        Full::Shapes | Full::Parts | Full::Subjects | Full::OtherSubject => {
-            MaskLimit::Shapes { most: count(MAX_SHAPES) }
-        }
+        Full::Parts => MaskLimit::Parts { most: count(MAX_PARTS + 1) },
+        // The rest is about what is found.
+        Full::Shapes | Full::Subjects | Full::OtherSubject => MaskLimit::Shapes { most: count(MAX_SHAPES) },
     }
 }
 
 /// From what the crop leaves of a photo to the places of its masks and back.
-struct View {
-    map: MaskMap,
+#[derive(Debug)]
+pub(super) struct View {
+    pub(super) map: MaskMap,
     crop: Rect,
 }
 
 impl View {
-    fn of(editor: &Editor) -> Self {
+    pub(super) fn of(editor: &Editor) -> Self {
         Self { map: editor.mask_map(), crop: editor.state().crop }
     }
 
@@ -209,8 +287,17 @@ impl View {
         MaskPoint { x: (x - self.crop.left) / self.crop.width, y: (y - self.crop.top) / self.crop.height }
     }
 
-    fn place(&self, x: f64, y: f64) -> [f64; 2] {
-        self.map.to_photo([self.crop.left + x * self.crop.width, self.crop.top + y * self.crop.height])
+    fn in_frame(&self, x: f64, y: f64) -> [f64; 2] {
+        [self.crop.left + x * self.crop.width, self.crop.top + y * self.crop.height]
+    }
+
+    pub(super) fn place(&self, x: f64, y: f64) -> [f64; 2] {
+        self.map.to_photo(self.in_frame(x, y))
+    }
+
+    /// How long the longer side of the photo would be around a place where what the crop leaves of it is so wide.
+    pub(super) fn long_at(&self, x: f64, y: f64, width: f64) -> f64 {
+        self.map.scale_at(self.in_frame(x, y)) * width / self.crop.width
     }
 
     fn outline(&self, mask: &Mask) -> Option<MaskOutline> {
@@ -227,6 +314,12 @@ impl View {
         let lines =
             outline.lines.chunks(points.max(1)).map(|line| line.iter().map(|point| self.seen(*point)).collect());
         (!handles.is_empty()).then(|| MaskOutline { lines: lines.collect(), handles, is_closed })
+    }
+
+    pub(super) fn area_in(&self, coverage: &Coverage, editor: &Editor) -> MaskArea {
+        let (width, height) = editor.size();
+        let long = f64::from(width.max(height));
+        self.area(coverage, [width, height].map(|side| f64::from(side) / long))
     }
 
     /// Of a photo whose sides are such parts of its longer one.
@@ -258,18 +351,26 @@ impl View {
     }
 }
 
-fn state_of(all: &[Mask], index: usize) -> Option<MaskState> {
+pub(super) fn state_of(all: &[Mask], index: usize) -> Option<MaskState> {
     let (mask, name) = (all.get(index)?, masks::mask_name(all, index)?);
     let amount = |amount: &Amount| Some((*amount, masks::mask_amount(mask, setting_of(*amount)?)));
-    let shapes = 1 + mask.parts.len();
+    let shape = |(name, shape): (masks::ShapeName, MaskShape<'_>)| ShapeState {
+        kind: name.kind.into(),
+        joining: name.joining.map(Into::into),
+        number: name.number.map(count),
+        is_around: name.is_around,
+        is_inverted: shape.inverted,
+        circle: shape.circle.map(|circle| MaskCircle { feather: circle.feather, angle: circle.angle }),
+    };
+    let shapes: Vec<_> = masks::shape_names(mask).into_iter().zip(mask.shapes()).map(shape).collect();
     Some(MaskState {
         kind: name.kind.into(),
         number: count(name.number),
         is_inverted: mask.inverted,
-        shapes: count(shapes),
-        circle: mask.circle.map(|circle| MaskCircle { feather: circle.feather, angle: circle.angle }),
+        can_copy: masks::full_for_mask(all, shapes.len()).is_none(),
+        shapes,
         amounts: MASK_AMOUNTS.iter().filter_map(amount).collect(),
-        can_copy: masks::full_for_mask(all, shapes).is_none(),
+        limit: masks::full_for_shape(all, mask).map(limit_of),
     })
 }
 
@@ -278,6 +379,11 @@ impl PhotoEditor {
     /// Whether the server draws masks, without which there is no use in making any.
     pub fn draws_masks(&self) -> bool {
         self.library.account().is_some_and(|account| account.draws_masks())
+    }
+
+    /// The same for masks of several shapes.
+    pub fn draws_shapes(&self) -> bool {
+        self.library.account().is_some_and(|account| account.draws_mask_shapes())
     }
 
     pub fn masks(&self) -> MaskList {
@@ -292,12 +398,29 @@ impl PhotoEditor {
     /// Adds a mask in the middle of what shows, which changes nothing yet; its place, or `None` when there is no room.
     pub fn add_mask(&self, new: NewMask) -> Option<u32> {
         let mut editor = lock(&self.editor);
-        let (edit, size) = (editor.geometry(), editor.size());
-        let mask = match new {
-            NewMask::Gradient => masks::new_gradient(&edit, size),
-            NewMask::Circle => masks::new_circle(&edit, size),
-        };
+        let mask = new.in_middle(&editor);
         editor.add_mask(mask).map(count)
+    }
+
+    /// The same with a further shape of a mask.
+    pub fn add_shape(&self, index: u32, new: NewMask, joining: MaskJoining) -> Option<u32> {
+        let mut editor = lock(&self.editor);
+        let shape = new.in_middle(&editor);
+        editor.add_shape(index as usize, shape, joining.into()).map(count)
+    }
+
+    /// Has a further shape do something else to those before it.
+    pub fn join_shape(&self, place: MaskPlace, joining: MaskJoining) {
+        lock(&self.editor).join_shape(place.into(), joining.into());
+    }
+
+    pub fn invert_shape(&self, place: MaskPlace) {
+        lock(&self.editor).change_shape(place.into(), None, |shape| Mask { inverted: !shape.inverted, ..shape });
+    }
+
+    /// Takes a shape from its mask, which goes with the first one.
+    pub fn remove_shape(&self, place: MaskPlace) {
+        lock(&self.editor).remove_shape(place.into());
     }
 
     /// The same with another one like a mask.
@@ -324,29 +447,30 @@ impl PhotoEditor {
         }
     }
 
-    /// The same with how softly its circle ends.
-    pub fn set_mask_feather(&self, index: u32, feather: f64) {
-        let (place, hold) = (first_shape(index), Some(MaskHold::Feather(0)));
+    /// The same with how softly the circle of a shape ends.
+    pub fn set_mask_feather(&self, place: MaskPlace, feather: f64) {
+        let place = ShapePlace::from(place);
+        let hold = Some(MaskHold::Feather(place.shape));
         lock(&self.editor).change_shape(place, hold, |shape| masks::with_feather(shape, feather));
     }
 
-    /// A shape of a mask, counted from 0; `None` for what is only painted or found.
-    pub fn mask_outline(&self, index: u32, shape: u32) -> Option<MaskOutline> {
+    /// `None` for a shape that is only painted or found.
+    pub fn mask_outline(&self, place: MaskPlace) -> Option<MaskOutline> {
         let editor = lock(&self.editor);
-        let alone = masks::shape_at(editor.masks().get(index as usize)?, shape as usize)?;
+        let alone = masks::shape_at(editor.masks().get(place.mask as usize)?, place.shape as usize)?;
         View::of(&editor).outline(&alone)
     }
 
-    /// Drags the first shape of a mask to a place by what is held of it. Until [`Self::let_go`] all of it is one step.
-    pub fn drag_mask(&self, index: u32, grip: MaskGrip, x: f64, y: f64) {
+    /// Drags a shape to a point by what is held of it. Until [`Self::let_go`] all of it is one step.
+    pub fn drag_mask(&self, place: MaskPlace, grip: MaskGrip, x: f64, y: f64) {
         let mut editor = lock(&self.editor);
-        let place = View::of(&editor).place(x, y);
-        reshape(&mut editor, index, |shape| masks::dragged(shape, grip.into(), place));
+        let point = View::of(&editor).place(x, y);
+        reshape(&mut editor, place, |shape| masks::dragged(shape, grip.into(), point));
     }
 
     /// The same turning its circle clockwise by so many degrees.
-    pub fn turn_mask(&self, index: u32, degrees: f64) {
-        reshape(&mut lock(&self.editor), index, |shape| masks::turned_by(shape, degrees));
+    pub fn turn_mask(&self, place: MaskPlace, degrees: f64) {
+        reshape(&mut lock(&self.editor), place, |shape| masks::turned_by(shape, degrees));
     }
 
     /// Where a mask is. Takes a moment.
@@ -355,18 +479,13 @@ impl PhotoEditor {
         let room = Arc::clone(&lock(&self.negative).room);
         // Nothing opens without the maps of its masks.
         let coverage = room.area(editor.masks().get(index as usize)?, None).ok()?;
-        let (width, height) = editor.size();
-        let long = f64::from(width.max(height));
-        Some(View::of(&editor).area(&coverage, [width, height].map(|side| f64::from(side) / long)))
+        Some(View::of(&editor).area_in(&coverage, &editor))
     }
 }
 
-fn reshape(editor: &mut Editor, index: u32, change: impl FnOnce(Mask) -> Mask) {
-    editor.change_shape(first_shape(index), Some(MaskHold::Shape(0)), change);
-}
-
-fn first_shape(index: u32) -> ShapePlace {
-    ShapePlace { mask: index as usize, shape: 0 }
+fn reshape(editor: &mut Editor, place: MaskPlace, change: impl FnOnce(Mask) -> Mask) {
+    let place = ShapePlace::from(place);
+    editor.change_shape(place, Some(MaskHold::Shape(place.shape)), change);
 }
 
 #[cfg(test)]

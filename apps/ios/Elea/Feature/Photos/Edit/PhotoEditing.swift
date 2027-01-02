@@ -78,6 +78,8 @@ final class EditDesk {
     private(set) var changes = 0
     /// What the server draws.
     let parts: [EditPart]
+    /// Whether that is also a mask of several shapes.
+    let drawsShapes: Bool
     /// Nothing changes meanwhile, as it would not be saved with the rest.
     private(set) var isSaving = false {
         didSet {
@@ -109,6 +111,7 @@ final class EditDesk {
         self.session = session
         (state, crop, curves, masks) = (editor.state(), editor.crop(), ToneCurves(of: editor), editor.masks())
         let drawsMasks = editor.drawsMasks()
+        drawsShapes = editor.drawsShapes()
         parts = EditPart.allCases.filter { $0 != .masks || drawsMasks }
         undrawn = Set(EditPart.allAmounts.filter { !editor.draws(amount: $0) })
         preview = EditPreview(of: editor, by: developer)
@@ -253,16 +256,49 @@ final class EditDesk {
     func aim(_ part: ColourPart, at place: CGPoint) -> [ColourRange] { editor.aim(part: part, x: place.x, y: place.y) }
 
     /// A shape of a mask in what the crop leaves of the photo; nil for what is only painted or found.
-    func outline(of mask: Int, shape: Int) -> MaskOutline? {
+    func outline(at place: MaskPlace) -> MaskOutline? {
         // Only that says when it is another one.
         _ = changes
-        return editor.maskOutline(index: UInt32(mask), shape: UInt32(shape))
+        return editor.maskOutline(place: place)
+    }
+
+    /// The mask at a place with what a stroke is to begin there.
+    func begun(at place: MaskPlace, joining: MaskJoining?) -> MaskState? {
+        _ = changes
+        return editor.begunMask(place: place, joining: joining)
+    }
+
+    /// Whether a further stroke fits.
+    func takesStroke(at place: MaskPlace) -> Bool {
+        _ = changes
+        return editor.takesStroke(place: place)
+    }
+
+    /// How far a brush reaches around a place in what the crop leaves of the photo, where that is so wide.
+    func reach(of brush: MaskBrush, at place: CGPoint, width: CGFloat) -> CGFloat {
+        editor.brushRadius(brush: brush, x: place.x, y: place.y, width: width)
+    }
+
+    func beginStroke(
+        at place: MaskPlace,
+        joining: MaskJoining?,
+        with brush: MaskBrush,
+        from start: CGPoint,
+        width: CGFloat
+    ) -> Painting {
+        editor.beginStroke(place: place, joining: joining, brush: brush, x: start.x, y: start.y, width: width)
     }
 
     /// Where a mask is.
     func area(of mask: Int) async -> MaskArea? {
         let editor = editor
         return (try? await blocking { editor.maskArea(index: UInt32(mask)) }) ?? nil
+    }
+
+    /// Where its mask is with what is being painted.
+    func area(with painting: Painting) async -> MaskArea? {
+        let editor = editor
+        return (try? await blocking { editor.paintedArea(painting: painting) }) ?? nil
     }
 
     func reset(_ section: EditSection) { step { $0.resetSection(section: section) } }

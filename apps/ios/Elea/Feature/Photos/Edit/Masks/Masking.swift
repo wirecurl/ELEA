@@ -17,6 +17,7 @@ nonisolated enum MaskPart: Hashable {
 final class Masking {
     /// How softly a circle ends at first.
     private static let soft = 50.0
+    private static let middleSize = 50.0
 
     private enum Change {
         /// Where the mask is.
@@ -24,13 +25,24 @@ final class Masking {
         case colour
     }
 
-    /// Where a mask is to show, as the edit has it after so many changes.
+    /// Where a mask is to show, as the edit has it after so many changes and with so much of a stroke.
     struct Wish: Equatable {
         let index: Int
         let changes: Int
+        let painted: Int
     }
 
-    private var chosen = 0
+    private struct Choice {
+        var mask = 0
+        var shape = 0
+        /// Whether the next stroke begins another mask, or a shape that joins as said.
+        var begins = false
+        /// How a shape joins the others that a stroke begins, or began; nil when that is a mask.
+        var joining: MaskJoining?
+        var paints = false
+    }
+
+    private var choice = Choice()
     private var wantedPart = MaskPart.amount(.exposure)
     /// Whether somebody wants to see where the chosen one is.
     private(set) var showsArea = false
@@ -38,6 +50,11 @@ final class Masking {
     private var changing: Change?
     /// Where the chosen one is in what the crop leaves of the photo; nil while that is not to be seen.
     private(set) var area: CGImage?
+    private(set) var brush = MaskBrush(size: Masking.middleSize, softness: Masking.soft, erases: false)
+    /// Whether how large or soft it is just changes, which has to be seen on the photo.
+    private(set) var isSizing = false
+    /// What a finger paints.
+    private(set) var painted: Painted?
 
     @ObservationIgnored private let desk: EditDesk
     @ObservationIgnored private var wish: Wish?
@@ -45,36 +62,91 @@ final class Masking {
 
     init(_ desk: EditDesk) { self.desk = desk }
 
-    var all: [MaskState] { desk.masks.masks }
-    /// Nil without any. One that is gone leaves it to the last.
-    var index: Int? { all.isEmpty ? nil : min(chosen, all.count - 1) }
-    var mask: MaskState? { index.map { all[$0] } }
+    private var made: [MaskState] { desk.masks.masks }
 
-    var parts: [MaskPart] { (mask?.circle == nil ? [] : [.feather]) + MaskPart.amounts }
+    /// Whether the next stroke begins a mask, as it does again when the first one was undone.
+    private var beginsMask: Bool {
+        desk.masks.limit == nil && ((choice.begins && choice.joining == nil) || (choice.paints && choice.mask >= made.count))
+    }
+
+    /// How the shape joins the others that the next stroke begins, as it does again when the first one was undone.
+    private var joins: MaskJoining? {
+        guard choice.mask < made.count, made[choice.mask].limit == nil else { return nil }
+        let isGone = choice.paints && choice.shape >= made[choice.mask].shapes.count
+        return choice.begins || isGone ? choice.joining : nil
+    }
+
+    /// Which mask is chosen, the one after the last while a stroke is to begin that; nil without any. One that is gone leaves
+    /// it to the last.
+    var index: Int? {
+        if beginsMask { return made.count }
+        return made.isEmpty ? nil : min(choice.mask, made.count - 1)
+    }
+
+    /// Nil also while it has yet to begin.
+    var mask: MaskState? { index.flatMap { $0 < made.count ? made[$0] : nil } }
+
+    /// Which of its shapes is chosen, the one after the last while a stroke is to begin that.
+    var shape: Int {
+        guard let mask else { return 0 }
+        return joins == nil ? min(choice.shape, mask.shapes.count - 1) : mask.shapes.count
+    }
+
+    /// Nil while it has yet to begin.
+    var alone: ShapeState? {
+        guard let mask, shape < mask.shapes.count else { return nil }
+        return mask.shapes[shape]
+    }
+
+    private var place: MaskPlace { MaskPlace(mask: UInt32(index ?? 0), shape: UInt32(shape)) }
+
+    /// The masks, also with what is to begin.
+    var all: [MaskState] {
+        guard beginsMask || joins != nil, let index, let begun = desk.begun(at: place, joining: joins) else { return made }
+        return Array(made.prefix(index)) + [begun] + made.dropFirst(index + 1)
+    }
+
+    /// Those of the chosen mask, also with the one that is to begin.
+    var shapes: [ShapeState] {
+        let all = all
+        return index.map { all[$0].shapes } ?? []
+    }
+
+    /// Whether a finger paints.
+    var paints: Bool { beginsMask || joins != nil || (choice.paints && mask != nil) }
+    /// Whether a further stroke fits.
+    var takesStroke: Bool { desk.takesStroke(at: place) }
+
+    var parts: [MaskPart] { (alone?.circle == nil ? [] : [.feather]) + MaskPart.amounts }
     var part: MaskPart { parts.contains(wantedPart) ? wantedPart : .amount(.exposure) }
 
-    /// Whether its lines show. They would be in the way of what light and colour do.
-    var showsLines: Bool { mask != nil && changing != .colour && !desk.preview.isPlain }
+    /// Whether its lines show. They would be in the way of what light and colour do, and of the brush.
+    var showsLines: Bool { mask != nil && !paints && changing != .colour && !desk.preview.isPlain }
 
-    /// The shapes of the chosen one in what the crop leaves of the photo. The first has handles.
-    var outline: MaskOutline? { index.flatMap { desk.outline(of: $0, shape: 0) } }
+    /// The chosen shape in what the crop leaves of the photo, which has handles, and the others of its mask.
+    var outline: MaskOutline? { alone == nil ? nil : desk.outline(at: place) }
     var otherOutlines: [MaskOutline] {
-        guard let index, let mask else { return [] }
-        return (1..<max(Int(mask.shapes), 1)).compactMap { desk.outline(of: index, shape: $0) }
+        guard let mask else { return [] }
+        return mask.shapes.indices.filter { $0 != shape }
+            .compactMap { desk.outline(at: MaskPlace(mask: place.mask, shape: UInt32($0))) }
     }
 
     /// Where it is shows on request, and while that changes.
     var wished: Wish? {
-        guard let index, showsArea || changing == .place, !desk.preview.isPlain else { return nil }
-        return Wish(index: index, changes: desk.changes)
+        guard let index, mask != nil || painted != nil, !desk.preview.isPlain else { return nil }
+        guard showsArea || painted != nil || changing == .place else { return nil }
+        return Wish(index: index, changes: desk.changes, painted: painted?.steps ?? 0)
     }
 
-    func choose(_ index: Int) { chosen = index }
+    func choose(_ index: Int) { if index != self.index { choice = Choice(mask: index) } }
+    func choose(shape: Int) {
+        if let index, shape != self.shape { choice = Choice(mask: index, shape: shape) }
+    }
     func choose(_ part: MaskPart) { wantedPart = part }
     func showArea(_ isShown: Bool) { showsArea = isShown }
 
     /// What a swipe over the photo turns.
-    var grip: DialGrip? { mask == nil ? nil : grip(of: part) }
+    var grip: DialGrip? { mask == nil || paints ? nil : grip(of: part) }
 
     func grip(of part: MaskPart) -> DialGrip {
         switch part {
@@ -83,10 +155,10 @@ final class Masking {
                 Dial(name: .editMaskFeather, value: value(of: part), range: 0...100, neutral: Self.soft),
                 of: part,
                 changing: .place
-            ) { $0.setMaskFeather(index: $1, feather: $2) }
+            ) { $0.setMaskFeather(place: $1, feather: $2) }
         case .amount(let amount):
             return grip(amount.dial(at: value(of: part)), of: part, changing: .colour) {
-                $0.setMaskAmount(index: $1, amount: amount, value: $2)
+                $0.setMaskAmount(index: $1.mask, amount: amount, value: $2)
             }
         }
     }
@@ -95,7 +167,7 @@ final class Masking {
         _ dial: Dial,
         of part: MaskPart,
         changing change: Change,
-        _ set: @escaping (PhotoEditor, UInt32, Double) -> Void
+        _ set: @escaping (PhotoEditor, MaskPlace, Double) -> Void
     ) -> DialGrip {
         DialGrip(
             dial: dial,
@@ -112,40 +184,136 @@ final class Masking {
 
     private func value(of part: MaskPart) -> Double {
         switch part {
-        case .feather: mask?.circle?.feather ?? Self.soft
+        case .feather: alone?.circle?.feather ?? Self.soft
         case .amount(let amount): mask?.amounts[amount] ?? 0
         }
     }
 
-    /// Adds a mask that changes nothing yet, and shows where it is.
-    func add(_ new: NewMask) { add { $0.addMask(new: new) } }
-
-    func duplicate() {
-        if let index { add { $0.copyMask(index: UInt32(index)) } }
+    /// Adds a mask that changes nothing yet, or a shape to the chosen one, and shows where it is.
+    func add(_ new: NewMask, joining: MaskJoining? = nil) {
+        guard let joining else {
+            return add {
+                $0.addMask(new: new)
+            } then: {
+                Choice(mask: $0)
+            }
+        }
+        guard let index, mask != nil else { return }
+        add {
+            $0.addShape(index: UInt32(index), new: new, joining: joining)
+        } then: {
+            Choice(mask: index, shape: $0)
+        }
     }
 
-    private func add(_ act: (PhotoEditor) -> UInt32?) {
+    func duplicate() {
+        if let index, mask != nil {
+            add {
+                $0.copyMask(index: UInt32(index))
+            } then: {
+                Choice(mask: $0)
+            }
+        }
+    }
+
+    private func add(_ act: (PhotoEditor) -> UInt32?, then chosen: (Int) -> Choice) {
         var added: UInt32?
         desk.recolour { added = act($0) }
         desk.letGo()
         guard let added else { return }
-        (chosen, showsArea) = (Int(added), true)
+        (choice, showsArea) = (chosen(Int(added)), true)
     }
 
-    func invert() { step { $0.invertMask(index: $1) } }
+    func invert() { step { $0.invertMask(index: $1.mask) } }
+    func invertShape() { step { $0.invertShape(place: $1) } }
+    /// Has the chosen shape do something else to those before it.
+    func join(_ joining: MaskJoining) { step { $0.joinShape(place: $1, joining: joining) } }
 
     func remove() {
-        guard let index else { return }
-        step { $0.removeMask(index: $1) }
-        chosen = max(index - 1, 0)
+        guard let index, mask != nil else { return }
+        step { $0.removeMask(index: $1.mask) }
+        choice = Choice(mask: max(index - 1, 0))
+    }
+
+    /// Takes a further shape from its mask.
+    func removeShape() {
+        let gone = shape
+        guard let index, alone != nil, gone > 0 else { return }
+        step { $0.removeShape(place: $1) }
+        choice = Choice(mask: index, shape: gone - 1)
+    }
+
+    /// Has the next stroke begin a mask, or a shape of the chosen one.
+    func beginPainting(joining: MaskJoining? = nil) {
+        guard joining == nil || mask != nil else { return }
+        choice = Choice(mask: index ?? 0, shape: shape, begins: true, joining: joining)
+        (brush.erases, showsArea) = (false, true)
+    }
+
+    /// Whether a finger paints in the chosen shape.
+    func paint(_ isOn: Bool) {
+        guard let index, let mask else { return }
+        choice = Choice(mask: index, shape: min(shape, mask.shapes.count - 1), paints: isOn)
+        if isOn { showsArea = true }
+    }
+
+    func erase(_ isOn: Bool) { brush.erases = isOn }
+
+    var size: DialGrip {
+        grip(Dial(name: .editBrushSize, value: brush.size, range: 1...100, neutral: Self.middleSize), of: \.size)
+    }
+    var softness: DialGrip {
+        grip(Dial(name: .editMaskFeather, value: brush.softness, range: 0...100, neutral: Self.soft), of: \.softness)
+    }
+
+    /// Changes the brush, which is no step of the edit.
+    private func grip(_ dial: Dial, of number: WritableKeyPath<MaskBrush, Double>) -> DialGrip {
+        DialGrip(
+            dial: dial,
+            value: { self.brush[keyPath: number] },
+            onChange: { value in
+                self.brush[keyPath: number] = value
+                self.isSizing = true
+            },
+            onLetGo: { self.isSizing = false },
+            remember: {
+                let before = self.brush[keyPath: number]
+                return {
+                    self.brush[keyPath: number] = before
+                    self.isSizing = false
+                }
+            }
+        )
+    }
+
+    /// How far the brush reaches on the stage around a point of it, where the photo is at `photo`.
+    func reach(at point: CGPoint, in photo: CGRect) -> CGFloat { desk.reach(of: brush, at: photo.part(of: point), width: photo.width) }
+
+    /// What a finger that landed at a point of the stage paints; nil where there is no room for it.
+    func stroke(at point: CGPoint, in photo: CGRect) -> PaintStroke? {
+        guard takesStroke else { return nil }
+        let painting = desk.beginStroke(at: place, joining: joins, with: brush, from: photo.part(of: point), width: photo.width)
+        return PaintStroke(self, painting, to: place, in: photo)
+    }
+
+    func show(_ painted: Painted?) { self.painted = painted }
+
+    /// Goes on in the shape that the stroke is of now.
+    func keep(_ painting: Painting, to place: MaskPlace) {
+        painted = nil
+        var isKept = false
+        desk.recolour { isKept = $0.keepStroke(painting: painting) }
+        desk.letGo()
+        guard isKept else { return }
+        choice = Choice(mask: Int(place.mask), shape: Int(place.shape), joining: choice.joining, paints: true)
     }
 
     /// Moves a handle to a place in what the crop leaves of the photo, until `letGo` in one step.
     func drag(_ grip: MaskGrip, to place: CGPoint) {
-        change(.place) { $0.dragMask(index: $1, grip: grip, x: place.x, y: place.y) }
+        change(.place) { $0.dragMask(place: $1, grip: grip, x: place.x, y: place.y) }
     }
 
-    func turn(by degrees: Double) { step { $0.turnMask(index: $1, degrees: degrees) } }
+    func turn(by degrees: Double) { step { $0.turnMask(place: $1, degrees: degrees) } }
 
     /// The end of a drag.
     func letGo() {
@@ -161,16 +329,18 @@ final class Masking {
         }
     }
 
-    private func step(_ act: (PhotoEditor, UInt32) -> Void) {
-        guard let index else { return }
-        desk.recolour { act($0, UInt32(index)) }
+    private func step(_ act: (PhotoEditor, MaskPlace) -> Void) {
+        guard alone != nil else { return }
+        let place = place
+        desk.recolour { act($0, place) }
         desk.letGo()
     }
 
-    private func change(_ change: Change, _ act: (PhotoEditor, UInt32) -> Void) {
-        guard let index, !desk.isSaving else { return }
+    private func change(_ change: Change, _ act: (PhotoEditor, MaskPlace) -> Void) {
+        guard alone != nil, !desk.isSaving else { return }
+        let place = place
         changing = change
-        desk.recolour { act($0, UInt32(index)) }
+        desk.recolour { act($0, place) }
     }
 
     /// To be told of every other wish. What changes again before its picture is made gets none.
@@ -184,7 +354,7 @@ final class Masking {
     private func follow() async {
         var made: Wish?
         while let wish, wish != made {
-            let found = await desk.area(of: wish.index)
+            let found = if let painted { await desk.area(with: painted.painting) } else { await desk.area(of: wish.index) }
             made = wish
             if self.wish != nil { area = found.flatMap(CGImage.covering) }
         }

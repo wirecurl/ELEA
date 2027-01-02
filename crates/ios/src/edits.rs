@@ -7,6 +7,7 @@ mod looks;
 mod masking;
 mod masks;
 mod negative;
+mod painting;
 mod pick;
 
 use elea_library::EditStatus as Status;
@@ -20,11 +21,12 @@ pub use editor::{
 };
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
 pub use masking::{
-    MaskArea, MaskCircle, MaskGrip, MaskHandle, MaskKind, MaskLimit, MaskList, MaskOutline, MaskPoint, MaskState,
-    NewMask, mask_amounts,
+    MaskArea, MaskCircle, MaskGrip, MaskHandle, MaskJoining, MaskKind, MaskLimit, MaskList, MaskOutline, MaskPlace,
+    MaskPoint, MaskState, NewMask, ShapeState, mask_amounts,
 };
 pub use masks::{BrightnessLeft, Cells, Cover, Found, Layer, TintsLeft};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Table, Texels};
+pub use painting::{MaskBrush, Painting};
 pub use pick::Picking;
 
 use crate::{Engine, Problem};
