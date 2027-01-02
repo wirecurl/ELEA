@@ -14,6 +14,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+using elea::bridge::Improvement;
 using elea::bridge::LightSetting;
 using elea::bridge::MaskJoining;
 using elea::bridge::MaskKind;
@@ -142,6 +143,28 @@ QString kindOf(MaskKind kind)
     return kind == MaskKind::Circle ? EditHistory::tr("Circle") : EditHistory::tr("Brush");
 }
 
+QString improvementOf(const Phrase &phrase)
+{
+    const auto name = [&phrase] {
+        switch (phrase.improvement) {
+        case Improvement::Bluer:
+            return EditHistory::tr("Bluer");
+        case Improvement::Dramatic:
+            return EditHistory::tr("Dramatic");
+        case Improvement::Evening:
+            return EditHistory::tr("Evening light");
+        case Improvement::Brighter:
+            return EditHistory::tr("Brighter");
+        case Improvement::StandOut:
+            return EditHistory::tr("Stand out");
+        case Improvement::GreyAround:
+            return EditHistory::tr("Rest in grey");
+        }
+        return QString();
+    };
+    return kindOf(phrase.mask) + u": "_s + name();
+}
+
 QString maskOf(const Phrase &phrase)
 {
     const QString number = QLocale().toString(phrase.number);
@@ -223,6 +246,10 @@ QString toText(const Phrase &phrase)
         return shapeAdded(phrase);
     case PhraseKind::ShapeRemoved:
         return EditHistory::tr("%1: %2 removed").arg(maskOf(phrase), kindOf(phrase.shape));
+    case PhraseKind::Improved:
+        return improvementOf(phrase) + u", "_s + number(phrase.value, 0) + u" %"_s;
+    case PhraseKind::ImprovementRemoved:
+        return EditHistory::tr("%1 removed").arg(improvementOf(phrase));
     case PhraseKind::SpotsAdded:
         return EditHistory::tr("%Ln spot(s) retouched", nullptr, int(phrase.number));
     case PhraseKind::SpotsRemoved:

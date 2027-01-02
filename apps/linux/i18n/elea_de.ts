@@ -2318,6 +2318,30 @@
         <translation>Alles außer Person</translation>
     </message>
     <message>
+        <source>Bluer</source>
+        <translation>Blauer</translation>
+    </message>
+    <message>
+        <source>Dramatic</source>
+        <translation>Dramatisch</translation>
+    </message>
+    <message>
+        <source>Evening light</source>
+        <translation>Abendlicht</translation>
+    </message>
+    <message>
+        <source>Brighter</source>
+        <translation>Aufhellen</translation>
+    </message>
+    <message>
+        <source>Stand out</source>
+        <translation>Hervorheben</translation>
+    </message>
+    <message>
+        <source>Rest in grey</source>
+        <translation>Rest schwarz-weiß</translation>
+    </message>
+    <message>
         <source>Everything but person %1</source>
         <translation>Alles außer Person %1</translation>
     </message>

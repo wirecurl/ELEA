@@ -13,7 +13,10 @@ use time::format_description::well_known::Rfc3339;
 use crate::colour::{Channel, Colour, Setting};
 use crate::draft::{Draft, Size, as_seen};
 use crate::editor::whole;
-use crate::masks::{Joining, MASK_SETTINGS, MaskKind, MaskName, joining_of, kind_of_part, mask_amount, mask_name};
+use crate::improvements::{Improved, Improvement, Laid, improvement_in};
+use crate::masks::{
+    Joining, MASK_SETTINGS, MaskKind, MaskName, joining_of, kind_of_part, kind_of_subject, mask_amount, mask_name,
+};
 use crate::settings::is_near;
 use crate::spots::Retouching;
 use crate::{Darkroom, Development, Image, Lighting, Settings, SizeMismatch, Subjects};
@@ -109,6 +112,9 @@ pub enum Phrase {
     MaskChanged(MaskName),
     ShapeAdded(MaskName, Joining, MaskKind),
     ShapeRemoved(MaskName, MaskKind),
+    /// How strong one is now of what masks of this kind are of.
+    Improved(MaskKind, Improvement, u8),
+    ImprovementRemoved(MaskKind, Improvement),
     /// So many.
     SpotsAdded(usize),
     SpotsRemoved(usize),
@@ -423,8 +429,54 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
         .collect()
 }
 
+/// The improvements of a photo, and the masks it has besides.
+struct Improvements<'a> {
+    laid: [Option<Laid>; 2],
+    others: Vec<&'a Mask>,
+}
+
+impl<'a> Improvements<'a> {
+    fn of(stage: &'a Stage) -> Self {
+        let laid = [Improved::Sky, Improved::Subject]
+            .map(|improved| improvement_in(&stage.masks, improved, stage.colour.base));
+        let is_own = |index| laid.iter().flatten().any(|laid| laid.masks.contains(&index));
+        let others =
+            stage.masks.iter().enumerate().filter_map(|(index, mask)| (!is_own(index)).then_some(mask)).collect();
+        Self { laid, others }
+    }
+
+    /// Whether the one in this `place` is as it was, though its masks may have other numbers for another light.
+    fn keep(&self, before: &Self, place: usize) -> bool {
+        let told = |one: &Option<Laid>| one.as_ref().map(|one| (one.improvement, one.strength, one.subject.clone()));
+        told(&self.laid[place]) == told(&before.laid[place])
+    }
+
+    /// What changed about them, nothing when other masks changed as well.
+    fn phrases_since(&self, before: &Self) -> Vec<Phrase> {
+        if before.others != self.others {
+            return Vec::new();
+        }
+        let of = |laid: &Laid| kind_of_subject(laid.subject.kind, false);
+        let changed = |place: usize| match (&before.laid[place], &self.laid[place]) {
+            _ if self.keep(before, place) => None,
+            (_, Some(now)) => Some(Phrase::Improved(of(now), now.improvement, now.strength)),
+            (was, None) => was.as_ref().map(|was| Phrase::ImprovementRemoved(of(was), was.improvement)),
+        };
+        (0..self.laid.len()).filter_map(changed).collect()
+    }
+}
+
 /// What changed about the masks.
 fn mask_phrases(before: &Stage, after: &Stage) -> Vec<Phrase> {
+    let (were, are) = (Improvements::of(before), Improvements::of(after));
+    let improved = are.phrases_since(&were);
+    if !improved.is_empty() {
+        return improved;
+    }
+    let is_kept = |index: usize| {
+        let has_it = |laid: &Option<Laid>| laid.as_ref().is_some_and(|laid| laid.masks.contains(&index));
+        (0..are.laid.len()).any(|place| has_it(&are.laid[place]) && are.keep(&were, place))
+    };
     let is_from_elsewhere = before.colour.base != after.colour.base;
     let (before, after) = (&before.masks, &after.masks);
     if after.len() > before.len() {
@@ -448,6 +500,7 @@ fn mask_phrases(before: &Stage, after: &Stage) -> Vec<Phrase> {
         .iter()
         .zip(before)
         .enumerate()
+        .filter(|(index, _)| !is_kept(*index))
         .filter(|(_, (mask, was))| mask != was || MASK_SETTINGS.into_iter().any(|setting| is_relit(mask, setting)));
     changed
         .filter_map(|(index, (mask, was))| Some((mask_name(after, index)?, mask, was)))
@@ -568,12 +621,13 @@ fn steps(steps: Option<&Value>, mut before: Stage, size: Size, subjects: Subject
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{Exposing, PROCESS};
+    use elea_protocol::{Exposing, MaskSubject, PROCESS, SubjectKind};
     use serde_json::json;
 
     use elea_color::{Base, Space};
 
     use super::*;
+    use crate::improvements::with_improvement;
     use crate::masks::{moved_to, new_circle, new_gradient, with_further, with_mask_amount};
     use crate::settings::tests::{dust, eye, settings};
     use crate::{Ratio, Tilt};
@@ -730,6 +784,41 @@ mod tests {
         assert_eq!(words(&masked(&[&line]), &original), [Phrase::Reset]);
         let tinted = Stage { colour: adjusted(&json!({ "tint": 3 })).colour, ..masked(&[]) };
         assert_eq!(words(&Stage { masks: vec![line], ..tinted.clone() }, &tinted), [Phrase::MaskRemoved(gradient(1))]);
+    }
+
+    #[test]
+    fn an_improvement_is_told_instead_of_all_its_masks_do() {
+        let line = with_mask_amount(new_gradient(&PhotoEdit::none(), (3000, 2000)), Setting::Contrast, 20.0);
+        let of = |kind| MaskSubject { map: "5b".repeat(32), kind };
+        let laid = |base, improvements: &[(Improvement, u8, SubjectKind)]| {
+            let masks = improvements.iter().fold(vec![line.clone()], |masks, (improvement, strength, kind)| {
+                with_improvement(&masks, Some((*improvement, *strength)), &of(*kind), base).expect("there is room")
+            });
+            Stage::new(PhotoEdit::none(), Colour::default().starting_from(base)).with_masks(masks)
+        };
+        let evening = (Improvement::Evening, 60, SubjectKind::Sky);
+        let brighter = (Improvement::Brighter, 45, SubjectKind::Everyone);
+        let [none, sky, both] = [&[][..], &[evening], &[evening, brighter]].map(|all| laid(Base::Picture, all));
+        let told = || Phrase::Improved(MaskKind::Sky, Improvement::Evening, 60);
+        assert_eq!(words(&none, &sky), [told()]);
+        assert_eq!(words(&sky, &none), [Phrase::ImprovementRemoved(MaskKind::Sky, Improvement::Evening)]);
+        assert_eq!(words(&none, &both), [told(), Phrase::Improved(MaskKind::Everyone, Improvement::Brighter, 45)]);
+        let person = laid(Base::Picture, &[evening, (Improvement::Brighter, 45, SubjectKind::Person)]);
+        assert_eq!(words(&both, &person), [Phrase::Improved(MaskKind::Person, Improvement::Brighter, 45)]);
+
+        // What is done by hand is told as what it is.
+        let gradient = MaskName { kind: MaskKind::Gradient, number: 1 };
+        let mut moved = sky.clone();
+        moved.masks[0] = with_mask_amount(moved.masks[0].clone(), Setting::Contrast, 30.0);
+        assert_eq!(words(&sky, &moved), [Phrase::MaskAmount(gradient, Setting::Contrast, 30.0)]);
+        let half = Stage { masks: sky.masks[..2].to_vec(), ..sky.clone() };
+        let around = MaskName { kind: MaskKind::AroundSky, number: 1 };
+        assert_eq!(words(&sky, &half), [Phrase::MaskRemoved(around)]);
+
+        // Its temperatures have other numbers there, but it is the same.
+        let lit = laid(Base::Light, &[evening]);
+        assert_ne!(lit.masks, sky.masks);
+        assert_eq!(words(&sky, &lit), [Phrase::Nothing]);
     }
 
     #[test]

@@ -236,17 +236,21 @@ fn kind_of_shape(shape: &MaskShape<'_>, is_around: bool) -> MaskKind {
     match (shape.gradient, shape.circle, shape.subject) {
         (Some(_), ..) => MaskKind::Gradient,
         (_, Some(_), _) => MaskKind::Circle,
-        (_, _, Some(subject)) => match (subject.kind, is_around) {
-            (SubjectKind::Subject, false) => MaskKind::Subject,
-            (SubjectKind::Subject, true) => MaskKind::Background,
-            (SubjectKind::Sky, false) => MaskKind::Sky,
-            (SubjectKind::Sky, true) => MaskKind::AroundSky,
-            (SubjectKind::Person, false) => MaskKind::Person,
-            (SubjectKind::Person, true) => MaskKind::AroundPerson,
-            (SubjectKind::Everyone, false) => MaskKind::Everyone,
-            (SubjectKind::Everyone, true) => MaskKind::AroundEveryone,
-        },
+        (_, _, Some(subject)) => kind_of_subject(subject.kind, is_around),
         _ => MaskKind::Brush,
+    }
+}
+
+pub(crate) fn kind_of_subject(kind: SubjectKind, is_around: bool) -> MaskKind {
+    match (kind, is_around) {
+        (SubjectKind::Subject, false) => MaskKind::Subject,
+        (SubjectKind::Subject, true) => MaskKind::Background,
+        (SubjectKind::Sky, false) => MaskKind::Sky,
+        (SubjectKind::Sky, true) => MaskKind::AroundSky,
+        (SubjectKind::Person, false) => MaskKind::Person,
+        (SubjectKind::Person, true) => MaskKind::AroundPerson,
+        (SubjectKind::Everyone, false) => MaskKind::Everyone,
+        (SubjectKind::Everyone, true) => MaskKind::AroundEveryone,
     }
 }
 

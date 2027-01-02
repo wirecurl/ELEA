@@ -492,6 +492,39 @@ class MasksTest {
     }
 
     @Test
+    fun `the history tells of an improvement instead of its masks`() {
+        fun brighter(
+            exposure: Double,
+            kind: SubjectKind,
+        ) = Mask(
+            subject = Subject(MAP, kind),
+            adjustments = mapOf("exposure" to exposure, "shadows" to exposure * 20, "saturation" to exposure * 8),
+        )
+        val stages =
+            listOf(
+                listOf(round),
+                listOf(round, brighter(0.5, SubjectKind.EVERYONE)),
+                listOf(round, brighter(1.0, SubjectKind.PERSON)),
+                listOf(round, brighter(1.0, SubjectKind.PERSON).with(Setting.SATURATION, 9.0)),
+                listOf(round, brighter(1.0, SubjectKind.PERSON)),
+                listOf(round),
+            ).map { Stage(PLAIN, Colour.PLAIN.text, it, isKnown = true) }
+        val grey = Mask(subject = Subject(MAP), inverted = true, adjustments = mapOf("saturation" to -100.0))
+        val around = Stage(PLAIN, Colour.PLAIN.text, listOf(round, grey), isKnown = true)
+        assertEquals(
+            listOf(
+                Phrase.Improved(MaskKind.EVERYONE, Improvement.BRIGHTER, 50),
+                Phrase.Improved(MaskKind.PERSON, Improvement.BRIGHTER, 100),
+                Phrase.MaskAmount(MaskName(MaskKind.PERSON, 1), Setting.SATURATION.ordinal, 9.0),
+                Phrase.MaskAmount(MaskName(MaskKind.PERSON, 1), Setting.SATURATION.ordinal, 8.0),
+                Phrase.ImprovementRemoved(MaskKind.PERSON, Improvement.BRIGHTER),
+                Phrase.Improved(MaskKind.SUBJECT, Improvement.GREY_AROUND, 100),
+            ),
+            Stage.words(stages + around, WIDTH, HEIGHT).drop(1).map { it.phrases.single() },
+        )
+    }
+
+    @Test
     fun `a brush paints finer where the photo is larger, and only as long as there is room`() {
         val brush = Brush(size = 50.0, softness = 30.0, erases = true)
         assertTrue(brush.radiusOn(4000.0) < brush.radiusOn(1000.0))

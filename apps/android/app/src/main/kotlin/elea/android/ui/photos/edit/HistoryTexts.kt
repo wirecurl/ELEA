@@ -8,6 +8,7 @@ import elea.android.ui.photos.Labels
 import elea.core.Joining
 import elea.core.MaskKind
 import elea.core.Tilt
+import elea.engine.Improvement
 import elea.engine.MaskName
 import elea.engine.Phrase
 import elea.engine.StyleWords
@@ -57,6 +58,8 @@ private fun Phrase.told(
         is Phrase.ShapeAdded -> shapeTold(joining.told, mask, shape, resources, labels)
         is Phrase.ShapeRemoved -> shapeTold(R.string.history_shape_removed, mask, shape, resources, labels)
         is Phrase.MaskAmount -> amountOf(this, resources, labels)
+        is Phrase.Improved -> improved(this, resources, labels)
+        is Phrase.ImprovementRemoved -> improvementRemoved(this, resources)
         is Phrase.SpotsAdded -> counted(R.plurals.history_spots_added, count, resources, labels)
         is Phrase.SpotsRemoved -> counted(R.plurals.history_spots_removed, count, resources, labels)
         Phrase.SpotChanged -> resources.getString(R.string.history_spot_changed)
@@ -119,6 +122,42 @@ private fun amountOf(
     resources.getString(now.setting.label),
     labels.amount(now.setting, now.value),
 )
+
+internal val Improvement.label: Int
+    @StringRes
+    get() =
+        when (this) {
+            Improvement.BLUER -> R.string.edit_improve_bluer
+            Improvement.DRAMATIC -> R.string.edit_improve_dramatic
+            Improvement.EVENING -> R.string.edit_improve_evening
+            Improvement.BRIGHTER -> R.string.edit_improve_brighter
+            Improvement.STAND_OUT -> R.string.edit_improve_stand_out
+            Improvement.GREY_AROUND -> R.string.edit_improve_grey_around
+        }
+
+private fun improvementOf(
+    of: MaskKind,
+    improvement: Improvement,
+    resources: Resources,
+) = resources.getString(
+    R.string.history_improvement,
+    resources.getString(of.label),
+    resources.getString(improvement.label),
+)
+
+private fun improvementRemoved(
+    gone: Phrase.ImprovementRemoved,
+    resources: Resources,
+) = resources.getString(R.string.history_mask_removed, improvementOf(gone.of, gone.improvement, resources))
+
+private fun improved(
+    now: Phrase.Improved,
+    resources: Resources,
+    labels: Labels,
+) = listOf(
+    improvementOf(now.of, now.improvement, resources),
+    resources.getString(R.string.edit_percent, labels.number(now.strength)),
+).joinToString()
 
 private fun counted(
     @PluralsRes text: Int,

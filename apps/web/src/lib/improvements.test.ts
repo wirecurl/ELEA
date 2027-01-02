@@ -8,6 +8,7 @@ import type { Subject } from './color/subject'
 import { subjectTones } from './color/surroundings'
 import {
   type Improved,
+  improvementChanges,
   improvementIn,
   IMPROVEMENTS,
   type Laying,
@@ -43,6 +44,8 @@ describe('improvements', () => {
     const made = withImprovement(all, read<Laying | null>(next) ?? undefined, subject, raw)
     if (then.full !== undefined) expect(made).toBe(then.full)
     else expect(made).toEqual(read<Mask[]>(then.result).map(tidyMask))
+    const after = read<Mask[]>(then.result ?? masks)
+    expect(improvementChanges({ masks: all, raw }, { masks: after, raw }).changes).toEqual(then.told)
   })
 
   it.each(starts)('begin as strong as on the server: $name', ({ tones, starts: expected }) => {

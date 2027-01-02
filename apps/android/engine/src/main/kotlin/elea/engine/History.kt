@@ -236,6 +236,22 @@ public sealed interface Phrase {
         val shape: MaskKind,
     ) : Phrase
 
+    /** The [improvement] of what masks of the kind [of] are of has this [strength] now, in percent. */
+    @Serializable
+    @SerialName("improved")
+    public data class Improved(
+        val of: MaskKind,
+        val improvement: Improvement,
+        val strength: Int,
+    ) : Phrase
+
+    @Serializable
+    @SerialName("improvementRemoved")
+    public data class ImprovementRemoved(
+        val of: MaskKind,
+        val improvement: Improvement,
+    ) : Phrase
+
     @Serializable
     @SerialName("spotsAdded")
     public data class SpotsAdded(

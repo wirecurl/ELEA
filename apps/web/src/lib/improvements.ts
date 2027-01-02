@@ -5,7 +5,17 @@ import { slider } from './base'
 import type { SkyTones } from './color/sky'
 import type { SubjectTones } from './color/surroundings'
 import type { Full } from './mask-names'
-import { MASK_AMOUNTS, MAX_MASKS, MAX_SHAPES, MAX_SUBJECTS, shapesOf, subjectsOf, tidyMask } from './masks'
+import {
+  MASK_AMOUNTS,
+  MAX_MASKS,
+  MAX_SHAPES,
+  MAX_SUBJECTS,
+  sameMasks,
+  sameSubject,
+  shapesOf,
+  subjectsOf,
+  tidyMask,
+} from './masks'
 
 /*
  * Improvements of the sky, or of the persons or the subject of a photo, at a touch. An edit does not say that it has
@@ -159,4 +169,40 @@ export function withImprovement(
   if (made.length > MAX_MASKS) return 'masks'
   if (shapesOf(made).length > MAX_SHAPES) return 'shapes'
   return subjectsOf(made).length > MAX_SUBJECTS ? 'subjects' : made
+}
+
+type Masked = Pick<PhotoEdit, 'masks' | 'raw'>
+
+const allIn = ({ masks = [], raw }: Masked) =>
+  (['sky', 'subject'] as const).map((improved) => improvementIn(masks, improved, raw))
+
+/** Whether one is as it was, though its masks may have other numbers for another light. */
+const isSame = (one: Laid | undefined, other: Laid | undefined) =>
+  one?.improvement === other?.improvement &&
+  one?.strength === other?.strength &&
+  (!one || !other || sameSubject(one.subject, other.subject))
+
+/** One that is other than before; without a strength it is gone. */
+export interface ImprovementChange {
+  improvement: Improvement
+  of: NonNullable<MaskSubject['kind']>
+  strength?: number
+}
+
+/**
+ * What changed about the improvements of a photo, nothing when other masks changed as well, and which of its masks are
+ * those of improvements that stayed the same.
+ */
+export function improvementChanges(before: Masked, after: Masked): { changes: ImprovementChange[]; kept: number[] } {
+  const [were, are] = [allIn(before), allIn(after)]
+  const othersOf = ({ masks = [] }: Masked, laid: typeof are) =>
+    masks.filter((_, index) => !laid.some((one) => one?.masks.includes(index)))
+  const kept = are.flatMap((one, index) => (one && isSame(one, were[index]) ? one.masks : []))
+  if (!sameMasks(othersOf(before, were), othersOf(after, are))) return { changes: [], kept }
+  const changes = are.flatMap((now, index) => {
+    const one = now ?? were[index]
+    if (!one || isSame(now, were[index])) return []
+    return [{ improvement: one.improvement, of: one.subject.kind ?? 'subject', ...(now && { strength: now.strength }) }]
+  })
+  return { changes, kept }
 }

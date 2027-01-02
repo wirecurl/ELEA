@@ -1215,6 +1215,60 @@ private slots:
                  (QStringList{u"Everything but the people 1 changed"_s, u"Everything but the people 1 removed"_s}));
     }
 
+    void improvementsAreToldByTheirNamesInsteadOfTheirMasks_data()
+    {
+        QTest::addColumn<QByteArray>("masks");
+        QTest::addColumn<QString>("title");
+        const QByteArray everyone = R"("subject":{"map":"A","kind":"everyone"})";
+        const QByteArray sky = R"("subject":{"map":"C","kind":"sky"})";
+        QTest::newRow("brighter") << QByteArray("[{" + everyone + R"(,"adjustments":{"exposure":0.45,"shadows":9,"saturation":3.6}}])")
+                                  << u"All people: Brighter, 45 %"_s;
+        QTest::newRow("stand out") << QByteArray("[{" + everyone + R"(,"adjustments":{"exposure":0.6,"shadows":12,"saturation":6}},{)"
+                                                 + everyone + R"(,"inverted":true,"brightness":{"low":0,"high":80},)"
+                                                 + R"("adjustments":{"exposure":-1.25,"saturation":-33}}])")
+                                   << u"All people: Stand out, 100 %"_s;
+        QTest::newRow("rest in grey")
+            << QByteArray(R"([{"subject":{"map":"A"},"inverted":true,"adjustments":{"saturation":-100}}])")
+            << u"Subject: Rest in grey, 100 %"_s;
+        QTest::newRow("bluer") << QByteArray("[{" + sky + R"(,"color":{"red":-5,"yellow":-20,"tolerance":55},"adjustments":)"
+                                             + R"({"exposure":-0.5,"temperature":-14,"tint":-3,"saturation":30,"dehaze":15}}])")
+                               << u"Sky: Bluer, 50 %"_s;
+        QTest::newRow("dramatic") << QByteArray("[{" + sky + R"(,"brightness":{"low":0,"high":80},"adjustments":)"
+                                                + R"({"exposure":-1.5,"contrast":80,"saturation":5,"clarity":100,"dehaze":75}}])")
+                                  << u"Sky: Dramatic, 100 %"_s;
+        QTest::newRow("evening light")
+            << QByteArray("[{" + sky + R"(,"color":{"red":-5,"yellow":-20,"tolerance":35,"inverted":true},"adjustments":)"
+                          + R"({"exposure":-0.4,"temperature":95,"tint":34,"saturation":40}},{)" + sky
+                          + R"(,"inverted":true,"adjustments":{"exposure":-0.25,"temperature":36,"tint":8}}])")
+            << u"Sky: Evening light, 100 %"_s;
+    }
+
+    void improvementsAreToldByTheirNamesInsteadOfTheirMasks()
+    {
+        QFETCH(QByteArray, masks);
+        QFETCH(QString, title);
+        show(photo(300, 200));
+        openStates(masks.constData(), title);
+    }
+
+    void anImprovementIsToldToBeGone()
+    {
+        show(photo(300, 200));
+        openStates(R"([{"subject":{"map":"A","kind":"person"},"adjustments":{"exposure":1,"shadows":20,"saturation":8}},)"
+                   R"({"gradient":{"from":[0.5,0.1],"to":[0.5,0.4]},"adjustments":{"contrast":5}}])",
+                   {u"Person 1 added, Gradient 1 added"_s});
+        editor()->darkroom()->learnSubject(*foundSubject('a'));
+        settleLayout();
+        click("state1");
+        QTRY_COMPARE(tool()->names().size(), 2);
+        choose("showHistory");
+        openMasks();
+        tool()->choose(0);
+        tool()->remove();
+        choose("showHistory");
+        QCOMPARE(titles().constFirst(), u"Person: Brighter removed"_s);
+    }
+
     void masksAreOfTwoMapsAtMost()
     {
         show(photo(300, 200));

@@ -84,6 +84,20 @@ describe('what an edit changed', () => {
     expect(words(evening, { ...evening, masks: [first, others[0]] })).toBe('Everything but the sky 1 removed')
   })
 
+  it('does not tell of an improvement again when the light comes from somewhere else', () => {
+    const laid = (raw: PhotoEdit['raw']): PhotoEdit => {
+      const masks = withImprovement(
+        [],
+        { improvement: 'evening', strength: 60 },
+        { map: '5b'.repeat(32), kind: 'sky' },
+        raw,
+      )
+      return { ...UNEDITED, raw, masks: typeof masks === 'string' ? [] : masks }
+    }
+    expect(laid(1).masks).not.toEqual(laid(undefined).masks)
+    expect(words(laid(undefined), laid(1))).toBe(words(UNEDITED, UNEDITED))
+  })
+
   it('names looks, how strong they are, and that one is gone', () => {
     const golden = adjusted({ look: { name: 'golden', strength: 100 } })
     expect(words(UNEDITED, golden)).toBe('Look Golden light')

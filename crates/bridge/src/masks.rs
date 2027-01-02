@@ -8,8 +8,8 @@ use elea_library::masks::{
 };
 use elea_library::stroke::{Brush, room_in};
 use elea_library::{
-    BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, MaskSubject,
-    NEW_TOLERANCE, Setting, Sought, SubjectKind, SubjectMap, TintRange,
+    BrightnessRange, BrushStroke, Coverage, Improvement, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold,
+    MaskSubject, NEW_TOLERANCE, Setting, Sought, SubjectKind, SubjectMap, TintRange,
 };
 
 use crate::{Darkroom, Development, Editor, FoundSubject, at, empty_image, ffi, of_index, picked, place, texels};
@@ -35,6 +35,19 @@ pub struct MaskArea {
     mask: Mask,
     /// And the place of its shape.
     stroke: Option<(usize, BrushStroke)>,
+}
+
+impl From<Improvement> for ffi::Improvement {
+    fn from(improvement: Improvement) -> Self {
+        match improvement {
+            Improvement::Bluer => Self::Bluer,
+            Improvement::Dramatic => Self::Dramatic,
+            Improvement::Evening => Self::Evening,
+            Improvement::Brighter => Self::Brighter,
+            Improvement::StandOut => Self::StandOut,
+            Improvement::GreyAround => Self::GreyAround,
+        }
+    }
 }
 
 impl From<MaskKind> for ffi::MaskKind {

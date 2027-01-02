@@ -242,6 +242,12 @@
     <string name="edit_eye_name">Rotes Auge %1$s</string>
     <string name="edit_neutral">%1$s zurücksetzen</string>
     <string name="edit_crop">Zuschnitt</string>
+    <string name="edit_improve_bluer">Blauer</string>
+    <string name="edit_improve_dramatic">Dramatisch</string>
+    <string name="edit_improve_evening">Abendlicht</string>
+    <string name="edit_improve_brighter">Aufhellen</string>
+    <string name="edit_improve_stand_out">Hervorheben</string>
+    <string name="edit_improve_grey_around">Rest schwarz-weiß</string>
     <string name="edit_percent">%1$s %%</string>
     <string name="edit_side_left">Linke Seite des Zuschnitts</string>
     <string name="edit_side_top">Obere Seite des Zuschnitts</string>

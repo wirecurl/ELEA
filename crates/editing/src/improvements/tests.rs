@@ -3,6 +3,8 @@ use elea_protocol::{Adjustments, MaskAdjustments, PhotoEdit};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::masks::MaskKind;
+use crate::{Colour, Phrase, Stage, words_of};
 
 /// Inputs with what comes of them, for every implementation.
 #[derive(Serialize, Deserialize)]
@@ -30,6 +32,18 @@ struct LaidCase {
     result: Option<Vec<Mask>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     full: Option<String>,
+    /// What the history says of the step to the `result`.
+    #[serde(default)]
+    told: Vec<Told>,
+}
+
+/// What became of one in the history; without a `strength` it is gone.
+#[derive(Serialize, Deserialize)]
+struct Told {
+    of: SubjectKind,
+    improvement: Improvement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    strength: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -144,6 +158,25 @@ fn values(starts: [(Improvement, Result<u8, Unsuited>); 3]) -> BTreeMap<Improvem
     starts.into_iter().map(|(improvement, start)| (improvement, value(start))).collect()
 }
 
+fn told(before: &[Mask], after: &[Mask], base: Base) -> Vec<Told> {
+    let stage = |masks: &[Mask]| {
+        Stage::new(PhotoEdit::none(), Colour::default().starting_from(base)).with_masks(masks.to_vec())
+    };
+    let subject_of = |kind| match kind {
+        MaskKind::Sky => SubjectKind::Sky,
+        MaskKind::Person => SubjectKind::Person,
+        MaskKind::Everyone => SubjectKind::Everyone,
+        _ => SubjectKind::Subject,
+    };
+    let words = words_of(&[stage(before), stage(after)], (3000, 2000)).swap_remove(1);
+    let told = words.phrases.into_iter().filter_map(|phrase| match phrase {
+        Phrase::Improved(kind, improvement, strength) => Some((kind, improvement, Some(strength))),
+        Phrase::ImprovementRemoved(kind, improvement) => Some((kind, improvement, None)),
+        _ => None,
+    });
+    told.map(|(kind, improvement, strength)| Told { of: subject_of(kind), improvement, strength }).collect()
+}
+
 fn worked_out(mut cases: Cases) -> Cases {
     for case in &mut cases.laid {
         let base = if case.raw.is_some() { Base::Light } else { Base::Picture };
@@ -154,6 +187,7 @@ fn worked_out(mut cases: Cases) -> Cases {
             Ok(masks) => (Some(masks), None),
             Err(full) => (None, Some(format!("{full:?}").to_lowercase())),
         };
+        case.told = case.result.as_ref().map(|result| told(&case.masks, result, base)).unwrap_or_default();
     }
     for case in &mut cases.starts {
         case.starts = values(starts_on_sky(&case.tones.into()));

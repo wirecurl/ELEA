@@ -170,6 +170,13 @@ fn phrase(phrase: &Phrase) -> Value {
         Phrase::ShapeRemoved(name, kind) => {
             json!({ "type": "shapeRemoved", "mask": named(name), "shape": kind_name(*kind) })
         }
+        Phrase::Improved(kind, improvement, strength) => {
+            let of = kind_name(*kind);
+            json!({ "type": "improved", "of": of, "improvement": improvement, "strength": strength })
+        }
+        Phrase::ImprovementRemoved(kind, improvement) => {
+            json!({ "type": "improvementRemoved", "of": kind_name(*kind), "improvement": improvement })
+        }
         Phrase::SpotsAdded(count) => json!({ "type": "spotsAdded", "count": count }),
         Phrase::SpotsRemoved(count) => json!({ "type": "spotsRemoved", "count": count }),
         Phrase::SpotChanged => plain("spotChanged"),

@@ -1530,6 +1530,17 @@ mod ffi {
         Failed,
     }
 
+    /// What can be made of the sky, the persons or the subject of a photo at a touch.
+    #[repr(u32)]
+    enum Improvement {
+        Bluer,
+        Dramatic,
+        Evening,
+        Brighter,
+        StandOut,
+        GreyAround,
+    }
+
     /// What a change of a photo did, or a part of that.
     #[repr(u32)]
     enum PhraseKind {
@@ -1580,6 +1591,9 @@ mod ffi {
         /// A shape of the kind `shape` that joins the others of the mask as `joining` says.
         ShapeAdded,
         ShapeRemoved,
+        /// An `improvement` of what masks of the kind `mask` are of, whose strength is `value`.
+        Improved,
+        ImprovementRemoved,
         /// So many spots as `number` says.
         SpotsAdded,
         SpotsRemoved,
@@ -1607,6 +1621,7 @@ mod ffi {
         number: u32,
         shape: MaskKind,
         joining: MaskJoining,
+        improvement: Improvement,
     }
 
     /// The few phrases that say most of a change, and how many more there would be.
@@ -5380,6 +5395,7 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         number: 0,
         shape: ffi::MaskKind::Brush,
         joining: ffi::MaskJoining::Add,
+        improvement: ffi::Improvement::Bluer,
     };
     let of_mask = |kind, name: &MaskName| ffi::Phrase { mask: name.kind.into(), number: number(name), ..plain(kind) };
     let counted = |kind, count: usize| ffi::Phrase { number: u32::try_from(count).unwrap_or(u32::MAX), ..plain(kind) };
@@ -5430,6 +5446,17 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         Phrase::ShapeRemoved(name, kind) => {
             ffi::Phrase { shape: (*kind).into(), ..of_mask(ffi::PhraseKind::ShapeRemoved, name) }
         }
+        Phrase::Improved(kind, improvement, strength) => ffi::Phrase {
+            mask: (*kind).into(),
+            improvement: (*improvement).into(),
+            value: f64::from(*strength),
+            ..plain(ffi::PhraseKind::Improved)
+        },
+        Phrase::ImprovementRemoved(kind, improvement) => ffi::Phrase {
+            mask: (*kind).into(),
+            improvement: (*improvement).into(),
+            ..plain(ffi::PhraseKind::ImprovementRemoved)
+        },
         Phrase::SpotsAdded(count) => counted(ffi::PhraseKind::SpotsAdded, *count),
         Phrase::SpotsRemoved(count) => counted(ffi::PhraseKind::SpotsRemoved, *count),
         Phrase::SpotChanged => plain(ffi::PhraseKind::SpotChanged),
