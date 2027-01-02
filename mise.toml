@@ -100,6 +100,15 @@ run = "./gradlew installDebug"
 description = "Build what the iOS app has of the Rust workspace (needs Xcode); after a change there"
 run = "apps/ios/scripts/engine.sh dev"
 
+[tasks."ios:rust"]
+description = "Format check, lint and tests of the crate for the iOS app, which a Mac can check alone"
+run = [
+  "cargo fmt --package elea-ios --check",
+  "cargo clippy --package elea-ios --all-targets --locked -- -D warnings",
+  # macOS allows 256 open files, fewer than the tests have at once.
+  "ulimit -n 4096 && cargo test --package elea-ios --locked",
+]
+
 [tasks."ios:check"]
 description = "Format check, build and tests of the iOS app; skipped without Xcode"
 run = "apps/ios/scripts/xcode.sh test"

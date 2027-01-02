@@ -21,7 +21,8 @@ case $action in
 esac
 shift
 
-[ -d Engine/EleaEngineFFI.xcframework ] || scripts/engine.sh dev
+# Quick when nothing in Rust has changed; with an old library it would be another app that is tested.
+scripts/engine.sh dev
 swift format lint --strict --parallel --recursive Elea Shared Uploads EleaTests EleaUITests Engine/Package.swift
 # The library in Rust is built for no Intel Macs.
 exec xcodebuild "$action" -quiet -project Elea.xcodeproj -scheme Elea \

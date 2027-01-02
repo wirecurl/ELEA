@@ -15,7 +15,9 @@ clients for desktop, web and phones. These rules apply to every change.
 - `apps/ios`: Swift 6 and SwiftUI from iOS 26 on, on the local library `crates/library`, bound through `crates/ios`
   (UniFFI) and built with Xcode.
 - `mise run check` runs format check, lint, types, tests and the build of everything. It must pass once for the very tip
-  that goes to `main`: the hook before a push refuses any other. Parts that the same tree passed before are not run again.
+  that goes to `main`: the hook before a push refuses any other. A part that passed before is not run again until
+  something changes that touches it. That of the iOS app runs on a Mac; the lines it adds to `elea-checks` in the
+  directory of git count in another clone as well.
 - Before each commit `mise run check:changed` runs the same for what is staged and all that depends on it. Which path
   needs what is said in `scripts/checks.mjs`; a path it does not know needs everything.
 

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path'
 import { test } from 'node:test'
 
-import { CLIENTS, missingOf, PARTS, TESTED_WITH, touchedBy, workspace } from './checks.mjs'
+import { CLIENTS, hasPassed, missingOf, PARTS, TESTED_WITH, touchedBy, workspace } from './checks.mjs'
 
 const crates = workspace()
 const touched = (...files) => touchedBy(files, crates)
@@ -66,6 +66,25 @@ test('a tip for main needs every part, other branches and what is deleted nothin
   assert.deepEqual(missing('HEAD web refs/heads/main 0'), [
     { sha: 'web', parts: PARTS.filter((part) => part !== 'web') },
   ])
+})
+
+test('what a tree passed counts until something changes that touches the part', () => {
+  const passed = [
+    ['gone', 'web'],
+    ['old', 'web'],
+    ['old', 'ios'],
+    ['old', 'rules'],
+  ]
+  const counts = (part, ...files) =>
+    hasPassed('new', part, passed, (one) => (one === 'old' ? files : undefined), crates)
+  assert.ok(counts('web', 'apps/android/app/build.gradle.kts', 'crates/server/src/main.rs'))
+  assert.ok(!counts('web', 'apps/android/app/build.gradle.kts', 'apps/web/src/main.tsx'))
+  assert.ok(counts('ios', 'apps/web/src/main.tsx'))
+  assert.ok(!counts('ios', 'crates/library/src/lib.rs'))
+  assert.ok(!counts('web', 'Cargo.lock'))
+  assert.ok(!counts('android'), 'no tree passed it')
+  assert.ok(!counts('rules', 'README.md'), 'they are quick, and about all paths')
+  assert.ok(hasPassed('gone', 'web', passed, () => undefined, crates))
 })
 
 /** What the code in `directory` names of the crates and apps, without its comments. */

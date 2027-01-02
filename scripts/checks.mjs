@@ -1,8 +1,10 @@
 // What of `mise run check` a change needs, in one place.
 //
 //   checks.mjs changed   what the staged changes touch and all that depends on it, before a commit
-//   checks.mjs all       everything this very tree has not passed yet
+//   checks.mjs all       everything this tree has not passed yet
 //   checks.mjs pushed    as a pre-push hook: refuses a tip for main that has not passed everything
+//
+// What a tree passed counts for later ones as well, until something changes that the part is touched by.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -97,9 +99,36 @@ export function workspace() {
 /** Where it is kept which tree passed what, for all working copies of the clone. */
 const passedFile = () => join(resolve(ROOT, output('git', 'rev-parse', '--git-common-dir').trim()), 'elea-checks')
 
-const hasPassed = (tree, part) => {
+/** What passed, a line `<tree> <part>` each, the last first. */
+const passes = () => {
   const file = passedFile()
-  return existsSync(file) && readFileSync(file, 'utf8').split('\n').includes(`${tree} ${part}`)
+  const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []
+  return lines.map((line) => line.split(' ')).reverse()
+}
+
+/** How many trees of a part are looked at. One from long ago hardly ever helps. */
+const LOOKED_AT = 30
+
+/**
+ * Whether a tree passed a part: it did, or one did from which it differs in nothing that touches the part. `between` tells
+ * the files in which two trees differ, or nothing for a tree that is gone.
+ */
+export function hasPassed(tree, part, passed, between, crates) {
+  const trees = passed.filter(([, name]) => name === part).map(([passedTree]) => passedTree)
+  if (trees.includes(tree)) return true
+  return [...new Set(trees)].slice(0, LOOKED_AT).some((other) => {
+    const files = between(other, tree)
+    return files !== undefined && !touchedBy(files, crates).parts.includes(part)
+  })
+}
+
+function between(one, other) {
+  const { status, stdout } = spawnSync('git', ['diff-tree', '-r', '-z', '--name-only', '--no-renames', one, other], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  return status === 0 ? stdout.split('\0').filter(Boolean) : undefined
 }
 
 /** The tree that the files here are, or nothing while some of them are not staged. */
@@ -110,7 +139,14 @@ function stagedTree() {
   return isStaged ? output('git', 'write-tree').trim() : undefined
 }
 
-function run(parts, crates) {
+/** The iOS app is built on a Mac; elsewhere its check does nothing, which counts for nothing. */
+const canCheck = (part) => part !== 'ios' || spawnSync('xcodebuild', ['-version'], { stdio: 'ignore' }).status === 0
+
+/** Most crates build on Linux alone; of the one for iOS a Mac checks all there is. */
+const taskOf = (part, crates) =>
+  process.platform === 'darwin' && part === 'rust' && crates?.join() === 'elea-ios' ? 'ios:rust' : `${part}:check`
+
+function run(parts, crates, all) {
   const host = /^host: (.+)$/m.exec(output('rustc', '-vV'))[1]
   const some = {
     ELEA_TESTED_CRATES: crates?.join(' '),
@@ -119,14 +155,18 @@ function run(parts, crates) {
   for (const part of parts) {
     const isWhole = part !== 'rust' || !crates
     const tree = stagedTree()
-    if (tree && hasPassed(tree, part)) {
-      console.log(`${part}: this tree passed it before`)
+    if (tree && hasPassed(tree, part, passes(), between, all)) {
+      console.log(`${part}: passed before, and nothing it is touched by has changed`)
+      continue
+    }
+    if (!canCheck(part)) {
+      console.log(`${part}: not checked here, it needs a Mac with Xcode`)
       continue
     }
     console.log(isWhole ? `${part}: all of it` : `${part}: with the tests of ${crates.join(', ')}`)
     const env = isWhole ? process.env : { ...process.env, ...some }
     const start = performance.now()
-    const { status } = spawnSync('mise', ['run', `${part}:check`], { cwd: ROOT, stdio: 'inherit', env })
+    const { status } = spawnSync('mise', ['run', taskOf(part, crates)], { cwd: ROOT, stdio: 'inherit', env })
     if (status !== 0) process.exit(status ?? 1)
     console.log(`${part}: passed in ${Math.round((performance.now() - start) / 1000)} s`)
     if (isWhole && tree && tree === stagedTree()) appendFileSync(passedFile(), `${tree} ${part}\n`)
@@ -147,16 +187,20 @@ function main([wanted]) {
     const files = output('git', 'diff', '--cached', '--name-only', '--no-renames', '-z').split('\0').filter(Boolean)
     const all = workspace()
     const { parts, crates } = touchedBy(files, all)
-    run(parts, crates.length === all.length ? undefined : crates)
+    run(parts, crates.length === all.length ? undefined : crates, all)
   } else if (wanted === 'all') {
-    run(PARTS)
+    run(PARTS, undefined, workspace())
   } else if (wanted === 'pushed') {
     const treeOf = (sha) => output('git', 'rev-parse', `${sha}^{tree}`).trim()
-    const missing = missingOf(readFileSync(0, 'utf8').split('\n').filter(Boolean), treeOf, hasPassed)
+    const [passed, all] = [passes(), workspace()]
+    const isPassed = (tree, part) => hasPassed(tree, part, passed, between, all)
+    const missing = missingOf(readFileSync(0, 'utf8').split('\n').filter(Boolean), treeOf, isPassed)
     for (const { sha, parts } of missing) {
       console.error(
         `${sha.slice(0, 9)} has not passed: ${parts.join(', ')}. Run \`mise run check\` on it, then push again.`,
       )
+      if (parts.includes('ios'))
+        console.error(`ios needs a Mac with Xcode; its lines in ${passedFile()} count here too.`)
     }
     if (missing.length > 0) process.exit(1)
   } else {
