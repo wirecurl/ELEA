@@ -4,8 +4,8 @@ use elea_editing::Image;
 use elea_protocol::{
     COPY_VERSIONS_SINCE, Change as FieldChange, Collection as PhotoCollection, Destination, EYES_SINCE, FacePlace,
     FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE,
-    MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, SKY_SINCE,
-    SUBJECTS_SINCE, TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
+    MASK_SHAPES_SINCE, MASKS_SINCE, PERSONS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE,
+    SKY_SINCE, SUBJECTS_SINCE, TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -1054,6 +1054,8 @@ pub struct Account {
     pub subjects: bool,
     /// Whether it also looks for the sky.
     pub sky: bool,
+    /// And for the persons.
+    pub persons: bool,
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.
     pub expired: bool,
@@ -1124,6 +1126,17 @@ impl Account {
         self.sky && self.draws_sky()
     }
 
+    /// The same for masks of one person.
+    #[must_use]
+    pub fn draws_persons(&self) -> bool {
+        self.editing >= PERSONS_SINCE
+    }
+
+    #[must_use]
+    pub fn finds_persons(&self) -> bool {
+        self.persons && self.draws_persons()
+    }
+
     /// Whether the user, who looks after the server, can have it find subjects, which it does not.
     #[must_use]
     pub fn misses_subjects(&self) -> bool {
@@ -1134,6 +1147,12 @@ impl Account {
     #[must_use]
     pub fn misses_sky(&self) -> bool {
         self.is_admin && self.draws_sky() && self.subjects && !self.sky
+    }
+
+    /// And for the persons.
+    #[must_use]
+    pub fn misses_persons(&self) -> bool {
+        self.is_admin && self.draws_persons() && self.subjects && !self.persons
     }
 
     /// Whether the server keeps states of a photo under names.

@@ -4,6 +4,7 @@
 mod full;
 mod light;
 mod looks;
+mod persons;
 mod styling;
 mod subject;
 
@@ -31,8 +32,9 @@ pub use crate::store::{EditStatus, EditSummary};
 use crate::{Backend, Error, Library, MAX_COMMAND_ASSETS, Result, elea_id, lock};
 pub use full::FullSize;
 pub use light::LightBehind;
+pub use persons::{FoundPerson, PersonsAnswer, cut_out, person_at};
 pub use styling::{Stylable, Styled, Styling};
-pub use subject::{FoundSubject, SubjectAnswer, SubjectSearch};
+pub use subject::{FoundSubject, Sought, SubjectAnswer, SubjectSearch};
 
 /// What a change of edits did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

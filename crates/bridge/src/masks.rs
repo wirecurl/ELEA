@@ -9,7 +9,7 @@ use elea_library::masks::{
 use elea_library::stroke::{Brush, room_in};
 use elea_library::{
     BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, MaskSubject,
-    NEW_TOLERANCE, Setting, SubjectKind, SubjectMap, TintRange,
+    NEW_TOLERANCE, Setting, Sought, SubjectKind, SubjectMap, TintRange,
 };
 
 use crate::{Darkroom, Development, Editor, FoundSubject, at, empty_image, ffi, of_index, picked, place, texels};
@@ -52,11 +52,17 @@ impl From<MaskKind> for ffi::MaskKind {
     }
 }
 
-pub(crate) fn subject_kind(kind: ffi::SubjectKind) -> SubjectKind {
-    match kind {
-        ffi::SubjectKind::Sky => SubjectKind::Sky,
-        _ => SubjectKind::Subject,
+impl From<ffi::SubjectKind> for Sought {
+    fn from(kind: ffi::SubjectKind) -> Self {
+        match kind {
+            ffi::SubjectKind::Sky => Self::Sky,
+            _ => Self::Subject,
+        }
     }
+}
+
+pub(crate) fn subject_kind(kind: ffi::SubjectKind) -> SubjectKind {
+    Sought::from(kind).into()
 }
 
 impl From<Joining> for ffi::MaskJoining {

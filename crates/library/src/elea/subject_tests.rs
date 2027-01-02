@@ -14,12 +14,12 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{ASSET, DEVICE, drawn, key_of, one_user, quarters, quit, sent, signed_in, stand_in};
 use super::testing::{
-    MemorySecrets, PASSWORD, TestServer, User, left_half, named, open_for, paths, wait_for, wait_until,
+    MemorySecrets, PASSWORD, TestServer, User, left_half, named, open_for, paths, upper_half, wait_for, wait_until,
 };
 use crate::media::{MediaCache, MediaKind};
 use crate::{
-    Darkroom, EditStatus, ErrorKind, Event, ImageSize, Library, Paths, Scope, Settings, SubjectAnswer, SubjectSearch,
-    Subjects, masks,
+    Darkroom, EditStatus, ErrorKind, Event, ImageSize, Library, Paths, PersonsAnswer, Scope, Settings, Sought,
+    SubjectAnswer, SubjectSearch, Subjects, masks,
 };
 
 /// A mask around each of these.
@@ -207,7 +207,11 @@ impl Home {
         let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::All);
         library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
         wait_for(&events, |event| *event == Event::RefreshFinished);
-        assert!(library.account().is_some_and(|account| account.finds_subjects() && account.finds_sky()));
+        assert!(
+            library
+                .account()
+                .is_some_and(|account| { account.finds_subjects() && account.finds_sky() && account.finds_persons() })
+        );
         let key = key_of(&library, &Scope::Library, ASSET.parse().expect("an id"));
         Self { runtime, server, library, events, key, directory }
     }
@@ -226,19 +230,33 @@ impl Home {
     }
 
     fn find(&self) -> crate::Result<SubjectAnswer> {
-        self.library.find_subject(self.key, SubjectKind::Subject, &SubjectSearch::default())
+        self.library.find_subject(self.key, Sought::Subject, &SubjectSearch::default())
     }
 
+    /// The same for a search for the persons.
+    fn answer_persons(&self, answer: ResponseTemplate, times: u64) {
+        let asked = Mock::given(method("POST")).and(path(format!("/api/assets/{ASSET}/persons")));
+        let given = asked.respond_with(answer).up_to_n_times(times).with_priority(1);
+        self.runtime.block_on(given.mount(&self.server));
+    }
+
+    fn find_persons(&self) -> crate::Result<PersonsAnswer> {
+        self.library.find_persons(self.key, &SubjectSearch::default())
+    }
+
+    /// How often it was asked for the subject or the persons.
     fn searches(&self) -> usize {
         let requests = self.runtime.block_on(self.server.received_requests()).expect("recorded");
-        requests.iter().filter(|request| request.method == "POST" && request.url.path().ends_with("/subject")).count()
+        let is_search = |path: &str| path.ends_with("/subject") || path.ends_with("/persons");
+        requests.iter().filter(|request| request.method == "POST" && is_search(request.url.path())).count()
     }
 }
 
-/// What the server says of itself while it finds the subject and the sky, or neither.
+/// What the server says of itself while it finds the subject, the sky and the persons, or nothing.
 fn finding(finds: bool) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(json!({
-        "version": "0.1.0", "needsSetup": false, "passkeys": true, "editing": 15, "subjects": finds, "sky": finds,
+        "version": "0.1.0", "needsSetup": false, "passkeys": true, "editing": 16, "subjects": finds, "sky": finds,
+        "persons": finds,
     }))
 }
 
@@ -287,25 +305,86 @@ fn the_sky_is_asked_for_by_name_and_its_map_says_so() {
     let given = asked.and(query_param("kind", "sky")).respond_with(found(&map)).expect(1);
     home.runtime.block_on(given.mount(&home.server));
     assert!(matches!(home.find(), Ok(SubjectAnswer::NothingClear)), "the subject is something else");
-    let answer = home.library.find_subject(home.key, SubjectKind::Sky, &SubjectSearch::default());
+    let answer = home.library.find_subject(home.key, Sought::Sky, &SubjectSearch::default());
     let Ok(SubjectAnswer::Found(sky)) = answer else { panic!("a sky") };
     assert_eq!(sky.subject, MaskSubject { map, kind: SubjectKind::Sky });
 }
 
+/// Somebody in the left half of a photo.
+fn person(map: &str) -> serde_json::Value {
+    json!({ "map": map, "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 })
+}
+
+fn persons(persons: &[serde_json::Value]) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({ "persons": persons }))
+}
+
+#[test]
+fn persons_are_told_in_the_order_of_the_server_once_all_their_maps_are_here() {
+    let home = Home::new();
+    let maps = [left_half(), upper_half()];
+    let names = maps.each_ref().map(|map| named(map));
+    for (name, map) in names.iter().zip(maps) {
+        home.give_map(name, png(map), 1);
+    }
+    home.answer_persons(problem(404, "not_ready"), 1);
+    home.answer_persons(persons(&names.each_ref().map(|name| person(name))), 2);
+    for searches in [2, 3] {
+        let Ok(PersonsAnswer::Found(found)) = home.find_persons() else { panic!("persons") };
+        let subjects: Vec<_> = found.iter().map(|person| person.found.subject.clone()).collect();
+        assert_eq!(subjects, names.each_ref().map(|map| MaskSubject { map: map.clone(), kind: SubjectKind::Person }));
+        assert_eq!(home.searches(), searches);
+        let room = room();
+        found[1].found.teach(&room);
+        assert!(room.knows_subject(&names[1]) && !room.knows_subject(&names[0]));
+    }
+
+    home.answer_persons(persons(&[]), 1);
+    assert!(matches!(home.find_persons(), Ok(PersonsAnswer::Found(found)) if found.is_empty()));
+}
+
+#[test]
+fn nobody_is_told_where_one_of_the_persons_cannot_be_shown() {
+    let home = Home::new();
+    let (here, gone) = (named(&left_half()), "0c".repeat(32));
+    home.give_map(&here, png(left_half()), 1);
+    home.give_map(&gone, problem(404, "map_not_found"), 1);
+    let beside = json!({ "map": here, "left": 0.9, "top": 0.0, "width": 0.5, "height": 1.0 });
+    for (answer, kind) in [
+        (persons(&[person(&here), person(&gone)]), ErrorKind::SubjectGone),
+        (persons(&[person("../../me")]), ErrorKind::Other),
+        (persons(&[beside]), ErrorKind::Other),
+        (problem(503, "not_enough_memory"), ErrorKind::ServerMemoryLow),
+        (problem(502, ""), ErrorKind::Offline),
+    ] {
+        home.answer_persons(answer, 1);
+        assert_eq!(home.find_persons().map(drop).expect_err("nobody").kind(), kind);
+    }
+    let stopped = SubjectSearch::default();
+    stopped.stop();
+    let searches = home.searches();
+    assert!(matches!(home.library.find_persons(home.key, &stopped), Ok(PersonsAnswer::Stopped)));
+    assert_eq!(home.searches(), searches);
+}
+
 #[test]
 fn a_server_that_finds_nothing_any_more_is_asked_what_it_does() {
-    for code in ["subjects_disabled", "model_not_ready"] {
+    for (code, persons) in [("subjects_disabled", false), ("model_not_ready", false), ("model_not_ready", true)] {
         let home = Home::new();
+        let find = || if persons { home.find_persons().map(drop) } else { home.find().map(drop) };
+        let answer = |answer| if persons { home.answer_persons(answer, 1) } else { home.answer(answer, 1) };
         home.runtime.block_on(async {
             Mock::given(path("/api/server")).respond_with(finding(false)).with_priority(1).mount(&home.server).await;
         });
-        home.answer(problem(429, "too_many_subjects"), 1);
-        home.find().map(drop).expect_err("no subject");
+        answer(problem(429, "too_many_subjects"));
+        find().expect_err("no subject");
         assert!(home.library.account().is_some_and(|account| account.finds_subjects()), "that passes");
-        home.answer(problem(409, code), 1);
-        home.find().map(drop).expect_err("no subject");
+        answer(problem(409, code));
+        find().expect_err("no subject");
         wait_until(&home.events, || {
-            home.library.account().is_some_and(|account| !account.finds_subjects() && !account.finds_sky())
+            home.library
+                .account()
+                .is_some_and(|account| !account.finds_subjects() && !account.finds_sky() && !account.finds_persons())
         });
     }
 }
@@ -362,13 +441,13 @@ fn a_search_ends_at_once_when_it_is_stopped() {
     let home = Home::new();
     let begun = SubjectSearch::default();
     begun.stop();
-    assert!(matches!(home.library.find_subject(home.key, SubjectKind::Subject, &begun), Ok(SubjectAnswer::Stopped)));
+    assert!(matches!(home.library.find_subject(home.key, Sought::Subject, &begun), Ok(SubjectAnswer::Stopped)));
     assert_eq!(home.searches(), 0);
 
     home.answer(found(&named(&left_half())).set_delay(Duration::from_secs(60)), 1);
     let (search, started) = (SubjectSearch::default(), Instant::now());
     std::thread::scope(|scope| {
-        let answer = scope.spawn(|| home.library.find_subject(home.key, SubjectKind::Subject, &search));
+        let answer = scope.spawn(|| home.library.find_subject(home.key, Sought::Subject, &search));
         while home.searches() == 0 {
             assert!(started.elapsed() < Duration::from_secs(20), "the server is asked");
             std::thread::sleep(Duration::from_millis(10));

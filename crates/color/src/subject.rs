@@ -23,6 +23,8 @@ const EDGES: usize = 170;
 const FLAT: f32 = 0.0001;
 /// So close to nothing and to all, a place is that. Else what a photo shows next to an edge would show in its mask.
 const NEARLY: f32 = 0.1;
+/// From here on, more of a cell is of the subject than not.
+const MOSTLY: u8 = 128;
 /// How far the sides of a map may be off, as parts of them, to be those of a photo of the same shape. An edit goes over to
 /// duplicates that differ as much, and none of them is to have a strip without subject at its end.
 const SAME_SHAPE: f32 = 0.01;
@@ -78,6 +80,44 @@ impl Subject {
     pub fn new(size: (u32, u32), cells: Vec<u8>) -> Option<Self> {
         let own = sides(size);
         (Self::is_size(size) && cells.len() == own.0 * own.1).then_some(Self { size: own, cells })
+    }
+
+    /// How many cells it has across and down.
+    #[must_use]
+    pub fn size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    /// How much of each cell is of it, 0 to 255, row by row.
+    #[must_use]
+    pub fn cells(&self) -> &[u8] {
+        &self.cells
+    }
+
+    /// The same for the one at a place, which is in parts of the longer side of the photo.
+    #[must_use]
+    pub fn part_at(&self, place: [f64; 2]) -> u8 {
+        let [column, row] = place.map(|side| side * self.long());
+        let is_there = column >= 0.0 && row >= 0.0 && column < self.size.0 as f64 && row < self.size.1 as f64;
+        if is_there { self.cells[row as usize * self.size.0 + column as usize] } else { 0 }
+    }
+
+    /// The place on it that is closest to the middle of it, which something else may hide. `None` when it is nowhere.
+    #[must_use]
+    pub fn middle(&self) -> Option<[f64; 2]> {
+        let own = || {
+            let cells = self.cells.iter().enumerate().filter(|(_, cell)| **cell >= MOSTLY);
+            cells.map(|(index, _)| [index % self.size.0, index / self.size.0].map(|side| side as f64 + 0.5))
+        };
+        let (count, [across, down]) =
+            own().fold((0.0, [0.0; 2]), |(count, [x, y]), [column, row]| (count + 1.0, [x + column, y + row]));
+        let away = |[column, row]: &[f64; 2]| (column - across / count).powi(2) + (row - down / count).powi(2);
+        let nearest = own().min_by(|one, other| away(one).total_cmp(&away(other)))?;
+        Some(nearest.map(|side| side / self.long()))
+    }
+
+    fn long(&self) -> f64 {
+        self.size.0.max(self.size.1) as f64
     }
 
     /// How much of it there is in the cells of a photo that are `size` across and down, 0 to 1.

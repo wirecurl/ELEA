@@ -59,6 +59,9 @@ pub(crate) struct AccountFile {
     /// Whether it also looks for the sky.
     #[serde(default)]
     pub sky: bool,
+    /// And for the persons.
+    #[serde(default)]
+    pub persons: bool,
     /// How the user wanted copies last.
     #[serde(default)]
     pub copies: LastCopies,
@@ -89,6 +92,7 @@ impl AccountFile {
             copying: 0,
             subjects: false,
             sky: false,
+            persons: false,
             copies: LastCopies::default(),
             device_id: None,
             expired: false,
@@ -113,6 +117,7 @@ impl AccountFile {
             copying: 0,
             subjects: false,
             sky: false,
+            persons: false,
             copies: LastCopies::default(),
             device_id: Some(device_id),
             expired: false,
@@ -142,6 +147,7 @@ impl AccountFile {
         self.copying = server.copying;
         self.subjects = server.subjects;
         self.sky = server.sky;
+        self.persons = server.persons;
         *self != before
     }
 
@@ -167,6 +173,7 @@ impl AccountFile {
             copying: self.copying,
             subjects: self.subjects,
             sky: self.sky,
+            persons: self.persons,
             expired: self.expired,
         }
     }
@@ -262,7 +269,9 @@ mod tests {
         assert_eq!(file.account().editing, 0, "nor is it known what the server draws");
         assert!(!file.account().filters_labels(), "nor what it searches by");
         assert!(!file.account().chooses_link_files(), "nor what its links give");
-        assert!(!file.account().finds_subjects() && !file.account().finds_sky(), "nor that it finds anything");
+        let account = file.account();
+        let finds = [account.finds_subjects(), account.finds_sky(), account.finds_persons()];
+        assert_eq!(finds, [false; 3], "nor that it finds anything");
         assert!(!file.account().is_admin, "nor who looks after it");
         assert_eq!(file.kind, ServerKind::Immich, "files from before Elea servers are Immich accounts");
         assert_eq!(file.login, "ada@example.com");
@@ -331,20 +340,33 @@ mod tests {
             let draws = (account.draws_subjects(), account.draws_sky());
             assert_eq!((draws, account.finds_sky()), ((true, editing == 15), editing == 15 && sky));
         }
+        for (editing, persons) in [(15, true), (16, false), (16, true)] {
+            (server.editing, server.persons) = (editing, persons);
+            assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
+            let account = file.account();
+            let draws = (account.draws_sky(), account.draws_persons());
+            assert_eq!((draws, account.finds_persons()), ((true, editing == 16), editing == 16 && persons));
+        }
         let admin = Me { name: "Ada L.".to_owned(), is_admin: true, ..me.clone() };
-        for (editing, subjects, sky, misses) in [
-            (13, false, false, (false, false)),
-            (14, false, false, (true, false)),
-            (14, true, false, (false, false)),
-            (15, false, false, (true, false)),
-            (15, true, false, (false, true)),
-            (15, true, true, (false, false)),
+        // Of the subject, the sky and the persons.
+        for (editing, finds, misses) in [
+            (13, [false; 3], [false; 3]),
+            (14, [false; 3], [true, false, false]),
+            (14, [true, false, false], [false; 3]),
+            (15, [false; 3], [true, false, false]),
+            (15, [true, false, false], [false, true, false]),
+            (15, [true, true, false], [false; 3]),
+            (16, [false; 3], [true, false, false]),
+            (16, [true, true, false], [false, false, true]),
+            (16, [true; 3], [false; 3]),
         ] {
-            (server.editing, server.subjects, server.sky) = (editing, subjects, sky);
-            for (who, misses) in [(&me, (false, false)), (&admin, misses)] {
+            server.editing = editing;
+            [server.subjects, server.sky, server.persons] = finds;
+            for (who, misses) in [(&me, [false; 3]), (&admin, misses)] {
                 file.update_elea(who.clone(), &server);
                 let account = file.account();
-                assert_eq!((account.misses_subjects(), account.misses_sky()), misses, "{editing} {subjects} {sky}");
+                let missing = [account.misses_subjects(), account.misses_sky(), account.misses_persons()];
+                assert_eq!(missing, misses, "{editing} {finds:?}");
             }
         }
     }

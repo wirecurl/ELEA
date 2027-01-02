@@ -1,4 +1,4 @@
-//! The subject of a photo and its sky: having the server look for them, and the maps of where they are, without which no
+//! The subject of a photo, its sky and its persons: having the server look for the first two, and the maps of where they are, without which no
 //! mask of them is drawn.
 
 use std::time::Duration;
@@ -8,7 +8,6 @@ use elea_editing::{Darkroom, Image, draw};
 use elea_protocol::{Mask, MaskSubject, SubjectKind};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
-use uuid::Uuid;
 
 use super::Source;
 use crate::elea::{Client, Error as EleaError, code};
@@ -23,11 +22,11 @@ const SEARCH: Duration = Duration::from_secs(200);
 const WAITS: [Duration; 4] =
     [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8)];
 
-/// Where a subject or the sky is in its photo, for the rooms of that.
+/// Where a subject, the sky or a person is in its photo, for the rooms of that.
 #[derive(Debug, Clone)]
 pub struct FoundSubject {
     pub subject: MaskSubject,
-    place: Subject,
+    pub(super) place: Subject,
 }
 
 impl FoundSubject {
@@ -46,6 +45,22 @@ impl FoundSubject {
     }
 }
 
+/// What the server finds at most one of in a photo. Persons are told apart with [`Library::find_persons`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sought {
+    Subject,
+    Sky,
+}
+
+impl From<Sought> for SubjectKind {
+    fn from(sought: Sought) -> Self {
+        match sought {
+            Sought::Subject => Self::Subject,
+            Sought::Sky => Self::Sky,
+        }
+    }
+}
+
 /// What came of [`Library::find_subject`].
 #[derive(Debug)]
 pub enum SubjectAnswer {
@@ -55,7 +70,7 @@ pub enum SubjectAnswer {
     Stopped,
 }
 
-/// The way for another thread to end [`Library::find_subject`], also before it has begun.
+/// The way for another thread to end [`Library::find_subject`] or [`Library::find_persons`], also before it has begun.
 #[derive(Debug, Default)]
 pub struct SubjectSearch(watch::Sender<bool>);
 
@@ -77,11 +92,15 @@ impl SubjectSearch {
 }
 
 impl Library {
-    /// Has the server look for what is of this `kind` in a photo, which may take it minutes, and keeps the map of it. Refused
+    /// Has the server look for the subject of a photo or its sky, which may take it minutes, and keeps the map of it. Refused
     /// with [`Error::Unsupported`] on Immich. Where the server turns out not to find such any more, it is asked again what
     /// it does. Blocks; call it from a worker thread.
-    pub fn find_subject(&self, key: i64, kind: SubjectKind, search: &SubjectSearch) -> Result<SubjectAnswer> {
-        let answer = self.look_for(key, kind, search);
+    pub fn find_subject(&self, key: i64, sought: Sought, search: &SubjectSearch) -> Result<SubjectAnswer> {
+        self.unless_gone(self.look_for(key, sought, search))
+    }
+
+    /// Asks the server what it does where an answer is that it does not find such any more.
+    pub(super) fn unless_gone<T>(&self, answer: Result<T>) -> Result<T> {
         let is_gone = |error: &Error| matches!(error.kind(), ErrorKind::SubjectsDisabled | ErrorKind::SubjectsNotReady);
         if answer.as_ref().is_err_and(is_gone) {
             self.refresh();
@@ -89,26 +108,49 @@ impl Library {
         answer
     }
 
-    fn look_for(&self, key: i64, kind: SubjectKind, search: &SubjectSearch) -> Result<SubjectAnswer> {
+    fn look_for(&self, key: i64, sought: Sought, search: &SubjectSearch) -> Result<SubjectAnswer> {
         let photo = self.photo_source(key)?;
         let session = self.live_session()?;
-        let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
         let asset = elea_id(&photo.id)?;
-        let asked = search.unless_stopped(async { tokio::time::timeout(SEARCH, asked(client, asset, kind)).await });
-        let map = match self.inner.runtime.block_on(asked) {
-            None => return Ok(SubjectAnswer::Stopped),
-            Some(Err(_)) => return Err(Error::SubjectTookTooLong),
-            Some(Ok(answer)) => self.inner.noting(client, answer)?,
-        };
+        let answer = self.ask(&session, search, async |client| client.find_subject(asset, sought).await)?;
+        let Some(map) = answer else { return Ok(SubjectAnswer::Stopped) };
         let Some(map) = map else { return Ok(SubjectAnswer::NothingClear) };
-        let place = match self.kept_subject(&photo, &map)? {
-            Some(place) => place,
-            None => match self.inner.runtime.block_on(search.unless_stopped(self.fetched(&session, &photo, &map))) {
-                None => return Ok(SubjectAnswer::Stopped),
-                Some(place) => place?,
-            },
+        let found = self.found(&session, &photo, MaskSubject { map, kind: sought.into() }, search)?;
+        Ok(found.map_or(SubjectAnswer::Stopped, SubjectAnswer::Found))
+    }
+
+    /// What the server answers to a question that may take it minutes; `None` once the search is stopped.
+    pub(super) fn ask<T>(
+        &self,
+        session: &Session,
+        search: &SubjectSearch,
+        question: impl AsyncFn(&Client) -> std::result::Result<T, EleaError>,
+    ) -> Result<Option<T>> {
+        let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
+        let asked = search.unless_stopped(async { tokio::time::timeout(SEARCH, asked(client, question)).await });
+        match self.inner.runtime.block_on(asked) {
+            None => Ok(None),
+            Some(Err(_)) => Err(Error::SubjectTookTooLong),
+            Some(Ok(answer)) => self.inner.noting(client, answer).map(Some),
+        }
+    }
+
+    /// Something the server found with its map, which is kept then; `None` once the search is stopped.
+    pub(super) fn found(
+        &self,
+        session: &Session,
+        photo: &PhotoSource,
+        subject: MaskSubject,
+        search: &SubjectSearch,
+    ) -> Result<Option<FoundSubject>> {
+        let kept = self.kept_subject(photo, &subject.map)?;
+        let place = if kept.is_some() {
+            kept
+        } else {
+            let fetched = self.fetched(session, photo, &subject.map);
+            self.inner.runtime.block_on(search.unless_stopped(fetched)).transpose()?
         };
-        Ok(SubjectAnswer::Found(FoundSubject::new(MaskSubject { map, kind }, place)))
+        Ok(place.map(|place| FoundSubject::new(subject, place)))
     }
 
     /// Lets the masks of a photo be drawn in a room of it. Refused with [`Error::SubjectNotKept`] where a map of theirs is
@@ -155,16 +197,18 @@ impl Library {
     }
 }
 
-/// The name of the map that the server found.
-async fn asked(client: &Client, asset: Uuid, kind: SubjectKind) -> std::result::Result<Option<String>, EleaError> {
+async fn asked<T>(
+    client: &Client,
+    question: impl AsyncFn(&Client) -> std::result::Result<T, EleaError>,
+) -> std::result::Result<T, EleaError> {
     let patient = client.patient()?;
     for wait in WAITS {
-        match patient.find_subject(asset, kind).await {
+        match question(&patient).await {
             Err(error) if error.code() == Some(code::NOT_READY) => tokio::time::sleep(wait).await,
             answer => return answer,
         }
     }
-    patient.find_subject(asset, kind).await
+    question(&patient).await
 }
 
 /// Tells the maps of a photo apart, which are named by their SHA-256.

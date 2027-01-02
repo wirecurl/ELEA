@@ -187,3 +187,26 @@ fn a_graphics_card_gets_what_is_there_without_the_subject_and_with_all_of_it() {
         assert!(is_all(nothing, 0) && whole.iter().zip(round.cells().iter()).all(|(cell, taken)| *cell == 255 - taken));
     }
 }
+
+#[test]
+fn a_place_belongs_to_a_subject_as_its_cell_does() {
+    // Two columns that go around something in the middle.
+    let cells = vec![0, 0, 0, 0, 0, 200, 0, 200, 0, 200, 9, 200];
+    let subject = Subject::new((4, 3), cells).expect("a map");
+    assert_eq!((subject.size(), subject.cells()[5]), ((4, 3), 200));
+    for (place, part) in [
+        ([0.3, 0.3], 200),
+        ([0.55, 0.6], 9),
+        ([0.3, 0.1], 0),
+        ([0.99, 0.74], 200),
+        ([1.0, 0.5], 0),
+        ([0.3, 0.75], 0),
+        ([-0.01, 0.5], 0),
+        ([0.3, f64::NAN], 0),
+    ] {
+        assert_eq!(subject.part_at(place), part, "{place:?}");
+    }
+    let middle = subject.middle().expect("somewhere");
+    assert_eq!(subject.part_at(middle), 200, "on it and not in the gap: {middle:?}");
+    assert_eq!(Subject::new((2, 1), vec![127, 0]).expect("a map").middle(), None, "nowhere for sure");
+}

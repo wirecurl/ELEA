@@ -11,9 +11,10 @@ use elea_protocol::{
     ContributionRules, Copies, CopyProgress, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform,
     DeviceUse, ErrorBody, GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library,
     LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
-    Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SubjectKind, SubjectMap, TimelineAsset,
-    TimelineScope, TrimHistory, TrimHistoryEntry, UploadCheck, UploadCheckResult, UploadChecked,
+    PhotoPerson, PhotoPersons, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo,
+    SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SubjectKind,
+    SubjectMap, TimelineAsset, TimelineScope, TrimHistory, TrimHistoryEntry, UploadCheck, UploadCheckResult,
+    UploadChecked,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, LOCATION, RANGE};
@@ -24,6 +25,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::criteria::{CriteriaAnswer, PreviewAnswer};
+use crate::edits::Sought;
 use crate::map::Tile;
 use crate::search::{PhotoSearch, SearchFilters};
 use crate::store::ToldTrip;
@@ -601,13 +603,19 @@ impl Client {
 
     /// Has the server look for the subject of a photo or for its sky and returns the name of the map; `None` when there is
     /// none to tell. The server may say nothing for minutes, which only a [`patient`](Self::patient) client waits for.
-    pub async fn find_subject(&self, asset: Uuid, kind: SubjectKind) -> Result<Option<String>> {
+    pub async fn find_subject(&self, asset: Uuid, sought: Sought) -> Result<Option<String>> {
         let request = self.request(Method::POST, &format!("assets/{asset}/subject"));
-        let request = match kind {
-            SubjectKind::Subject => request,
-            SubjectKind::Sky | SubjectKind::Person => request.query(&[("kind", kind)]),
+        let request = match sought {
+            Sought::Subject => request,
+            Sought::Sky => request.query(&[("kind", SubjectKind::Sky)]),
         };
         json(self.send(request).await?).await.map(|SubjectMap { map }| map)
+    }
+
+    /// Has the server tell the persons in a photo apart, which takes as long.
+    pub async fn find_persons(&self, asset: Uuid) -> Result<Vec<PhotoPerson>> {
+        let request = self.request(Method::POST, &format!("assets/{asset}/persons"));
+        json(self.send(request).await?).await.map(|PhotoPersons { persons }| persons)
     }
 
     /// The map of a subject as PNG.

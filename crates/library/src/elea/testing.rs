@@ -849,7 +849,7 @@ pub(crate) fn left_half() -> Vec<u8> {
     subject_map(|column, _| column < 32)
 }
 
-fn upper_half() -> Vec<u8> {
+pub(crate) fn upper_half() -> Vec<u8> {
     subject_map(|_, row| row < 24)
 }
 

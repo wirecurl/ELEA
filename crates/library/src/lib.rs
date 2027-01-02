@@ -64,8 +64,8 @@ pub use backup::{
 pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{
-    EditStatus, EditSummary, Edited, FoundSubject, FullSize, LightBehind, Originals, Stylable, Styled, Styling,
-    SubjectAnswer, SubjectSearch, WideRoom,
+    EditStatus, EditSummary, Edited, FoundPerson, FoundSubject, FullSize, LightBehind, Originals, PersonsAnswer,
+    Sought, Stylable, Styled, Styling, SubjectAnswer, SubjectSearch, WideRoom, cut_out, person_at,
 };
 pub use elea::browser::BrowserPages;
 pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
