@@ -883,7 +883,7 @@ private slots:
         QVERIFY(masks->names().isEmpty());
         editor()->undo();
         QCOMPARE(shapes().size(), 2);
-        choose("showHistory");
+        openHistory();
         QCOMPARE(titles().mid(0, 4), (QStringList{u"Reset"_s, u"Gradient 1: Circle removed"_s,
                                                   u"Gradient 1: Circle removed"_s, u"Gradient 1 changed"_s}));
         QCOMPARE(titles().last(2), (QStringList{u"Gradient 1 added"_s, u"As it was opened"_s}));
@@ -2079,7 +2079,7 @@ private slots:
         editor()->settle();
         tool()->invert();
         tool()->remove();
-        choose("showHistory");
+        openHistory();
         QCOMPARE(titles(), (QStringList{u"Circle 1 removed"_s, u"Circle 1 changed"_s, u"Circle 1: Exposure +1"_s,
                                         u"Circle 1 added"_s, u"Mirrored"_s, u"As it was opened"_s}));
         QVERIFY(!part("maskFrame")->isVisible());
@@ -2130,7 +2130,7 @@ private slots:
         // A click beside the photo sets nothing.
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(100, 100) - QPoint(0, int(120 * spots()->scaling())));
         QVERIFY(!spots()->isSearching());
-        choose("showHistory");
+        openHistory();
         QCOMPARE(titles(), (QStringList{u"1 retouched spot(s) removed"_s, u"1 spot(s) retouched"_s, u"1 spot(s) retouched"_s, u"As it was opened"_s}));
         QVERIFY(!part("spotLayer")->isVisible());
     }
@@ -2344,7 +2344,7 @@ private slots:
         QCOMPARE(eyes()->chosen(), 1);
         click("removeSpot");
         QCOMPARE(eyes()->marks().size(), 1);
-        choose("showHistory");
+        openHistory();
         QCOMPARE(titles(), (QStringList{u"Correction of 1 red eye(s) removed"_s, u"1 red eye(s) corrected"_s,
                                         u"Correction of a red eye changed"_s, u"1 red eye(s) corrected"_s,
                                         u"As it was opened"_s}));
@@ -2553,9 +2553,8 @@ private slots:
     void statesOfTheHistoryAreNamed()
     {
         show(photo(300, 200));
-        choose("showHistory");
+        openHistory();
         auto *history = m_view->findChild<EditHistory *>(u"history"_s);
-        QTRY_VERIFY(!history->isLoading());
         history->setResult(twoEdits());
         const auto of = [&](int row, int role) { return history->data(history->index(row), role); };
         // Its server keeps no versions.
@@ -3669,13 +3668,19 @@ private:
         open(Part::Masks);
     }
 
+    // With what the photo was opened with, which the history leaves out until it knows what was saved.
+    void openHistory()
+    {
+        choose("showHistory");
+        QTRY_VERIFY(!m_view->findChild<EditHistory *>(u"history"_s)->isLoading());
+    }
+
     // The history with a state that has masks of a subject, the map of which is not there. A letter names a map.
     void openStates(const char *masks = R"([{"subject":{"map":"A"},"adjustments":{"exposure":1}}])",
                     const QString &title = u"Subject 1 added"_s)
     {
-        choose("showHistory");
+        openHistory();
         auto *history = m_view->findChild<EditHistory *>(u"history"_s);
-        QTRY_VERIFY(!history->isLoading());
         const QByteArray plain = R"({"mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1})";
         const QByteArray masked = plain + R"(,"masks":)"
             + QByteArray(masks).replace(R"("A")", '"' + QByteArray(64, 'a') + '"').replace(R"("C")", '"' + QByteArray(64, 'c') + '"')
