@@ -993,10 +993,14 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   it can be changed without the models, and further ones take their map. A mask of the subject takes no shape of the
   sky, nor the other way round, and a photo no third map; the entry in the menu says why. Where only the models for the
   sky are missing, admins see where to download them.
-- **Improvements of the sky** are masks at a touch: "Bluer" deepens its blue and leaves clouds alone, "Dramatic" brings
-  its clouds out and leaves alone what was lost in white, and "Evening light" has all but its blue glow and some of that
-  fall on the rest of the photo. `improvements.json` in `crates/editing` holds the one or two masks of each at full
-  strength.
+- **Improvements** are masks at a touch, one of the sky and beside it one of the persons or the subject.
+  `improvements.json` in `crates/editing` holds the one or two masks of each at full strength.
+  - **Of the sky:** "Bluer" deepens its blue and leaves clouds alone, "Dramatic" brings its clouds out and leaves alone
+    what was lost in white, and "Evening light" has all but its blue glow and some of that fall on the rest of the
+    photo.
+  - **Of persons or the subject:** "Brighter" gives them light, "Stand out" a little of it while what is around gets
+    darker and paler, and "Rest in grey" leaves colour to them alone. In a photo with several persons it is for all of
+    them or for one. That of all goes over to one and back, as a mask of its own would not fit beside that of the sky.
   - **An edit does not say that it has one.** It is told by its masks, which have exactly the values of a recipe at a
     strength from 1 to 100, in two decimals. So every app and server draws it as any other edit, and as soon as somebody
     changes one of its masks by hand they are masks like all others. What a recipe does never changes once it is
@@ -1011,6 +1015,15 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     "Dramatic" not without clouds, "Evening light" not where all is blue or would turn green. The paler a sky, the
     stronger "Bluer" begins, and the lighter, the stronger "Dramatic". The limits were set by looking at 178 skies, most
     of them from the research set ADE20K, whose photos are not part of the repository.
+  - **What suits somebody** goes only by how much darker they are than what is around them, in the median of both.
+    Nothing says how light skin should be, so the same rule holds for everybody: who is as light as the surroundings
+    gets the same light to begin with, 35 %, and who sits before a window up to 70 %. Without colour around them there
+    is no "Rest in grey", and without surroundings nothing but "Brighter". This was looked at in 90 photos with light
+    and dark skin and with groups of both, most of them from the research set COCO, which are not part of the repository
+    either.
+  - **What looks bad:** "Rest in grey" forgives nothing. What somebody holds loses its colour, and so may a tie in the
+    wind, fingers in front of something and persons the model is not sure of, such as those mirrored in a window or a
+    crowd far away. "Stand out" turns snow and white walls grey, with a light seam around hair.
   - `improvement-cases.json` holds examples of laying them on, telling them and choosing among them for the web app,
     which works out the same by itself.
 - **Improving the sky in the web app** has its place on the first page of the editor, where chips choose between the
@@ -1022,6 +1035,13 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     It is given up when the editor closes. What goes wrong is said only to those who choose the sky, which tries once
     more. Masks of the sky that a photo has tell where it is without a search, and what was found serves new ones.
   - Where the selection of subjects is off, admins see where to turn it on, and everyone else sees the looks alone.
+- **Improving persons in the web app** works as with the sky, beside which their chip has its place. The server is asked
+  for them once it is done with the sky, or right away when somebody chooses them. Cut-outs choose between all and one
+  of them, and what was made of one goes over to the next as one step to undo. A server that does not know masks of
+  everyone offers them one by one. Masks made by hand may take both places that a photo has for maps: then only who has
+  one can be improved, or nobody, and the editor says why.
+  - **Without anybody in the photo** the chip is called "Subject". As the server takes long to find that, it is looked
+    for only when somebody chooses it.
 - **Persons in the web app** are two further entries of that plus, one person or everything but one. The server is asked
   for all of them at once, and then one is to be chosen: each is tinted on the photo with a letter, from left to right
   as it lies there, and the panel has a cut-out of each, of somebody tall the head and shoulders. A tap on either takes
