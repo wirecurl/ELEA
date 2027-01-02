@@ -111,7 +111,7 @@ final class MaskSearch {
 
     /// Goes on with one of those to choose from.
     func choose(_ person: PersonChoice.Choosable) {
-        guard let choice, person.state.isFree else { return }
+        guard let choice, person.isFree else { return }
         self.choice = nil
         let map = person.state.map
         masking.add(choice.wanted.isAround ? .aroundPerson(map: map) : .person(map: map), joining: choice.wanted.joining)

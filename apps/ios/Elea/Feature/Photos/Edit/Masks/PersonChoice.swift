@@ -11,6 +11,7 @@ final class PersonChoice {
         let letter: String
 
         var id: String { state.map }
+        var isFree: Bool { state.limit == nil }
     }
 
     /// What a cut-out of somebody is: upright, as most people are.
@@ -34,8 +35,8 @@ final class PersonChoice {
     /// Another number once the photo may lie otherwise.
     var changes: Int { desk.changes }
 
-    /// Whether somebody cannot be chosen, as the masks are of others already.
-    var isFull: Bool { persons.contains { !$0.state.isFree } }
+    /// Why somebody cannot be chosen, which is the same for all of them.
+    var limit: MaskLimit? { persons.lazy.compactMap(\.state.limit).first }
 
     func at(_ place: CGPoint) -> Choosable? {
         let map = desk.person(at: place)

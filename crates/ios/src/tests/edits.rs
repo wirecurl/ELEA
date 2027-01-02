@@ -2039,8 +2039,8 @@ fn with_persons(count: usize) -> Server {
     server
 }
 
-fn who(editor: &PhotoEditor, index: Option<u32>) -> Vec<(String, bool, PersonSide)> {
-    editor.persons(index).into_iter().map(|person| (person.map, person.is_free, person.side)).collect()
+fn who(editor: &PhotoEditor, index: Option<u32>) -> Vec<(String, Option<MaskLimit>, PersonSide)> {
+    editor.persons(index).into_iter().map(|person| (person.map, person.limit, person.side)).collect()
 }
 
 #[test]
@@ -2053,7 +2053,7 @@ fn one_of_several_persons_is_chosen_for_a_mask() {
 
     assert_eq!(editor.find(Sought::Person, &SubjectSearch::new()), Finding::Found);
     assert!(editor.knows(Sought::Person, None) && !editor.state().can_undo);
-    assert_eq!(who(&editor, None), [(LEFT.into(), true, PersonSide::Left), (RIGHT.into(), true, PersonSide::Right)]);
+    assert_eq!(who(&editor, None), [(LEFT.into(), None, PersonSide::Left), (RIGHT.into(), None, PersonSide::Right)]);
     assert_eq!((editor.add_mask(one()), editor.add_mask(other())), (Some(0), Some(1)));
     let names: Vec<_> = editor.masks().masks.into_iter().map(|mask| (mask.kind, mask.number)).collect();
     assert_eq!(names, [(MaskKind::Person, 1), (MaskKind::AroundPerson, 2)]);
@@ -2072,11 +2072,12 @@ fn only_persons_there_is_room_for_can_be_chosen() {
     for sought in [Sought::Person, Sought::Sky] {
         assert_eq!(editor.find(sought, &SubjectSearch::new()), Finding::Found);
     }
-    let free = |index| who(&editor, index).into_iter().map(|(_, is_free, _)| is_free).collect::<Vec<_>>();
+    let limits = |index| who(&editor, index).into_iter().map(|(_, limit, _)| limit).collect::<Vec<_>>();
+    let (other, most) = (Some(MaskLimit::OtherSubject), Some(MaskLimit::Subjects { most: 2 }));
     assert_eq!(editor.add_mask(NewMask::Sky), Some(0));
-    assert_eq!((free(None), free(Some(0))), (vec![true, true], vec![false, false]), "that one is of the sky");
+    assert_eq!((limits(None), limits(Some(0))), (vec![None, None], vec![other, other]), "that one is of the sky");
     assert_eq!(editor.add_mask(NewMask::Person { map: RIGHT.into() }), Some(1));
-    assert_eq!((free(None), free(Some(1))), (vec![false, true], vec![false, true]));
+    assert_eq!((limits(None), limits(Some(1))), (vec![most, None], vec![other, None]));
     assert_eq!(editor.limit_for(Sought::Person, None), None, "there is still one to choose");
     assert_eq!(editor.add_mask(NewMask::Person { map: LEFT.into() }), None);
     assert_eq!(editor.add_shape(1, NewMask::AroundPerson { map: LEFT.into() }, MaskJoining::Add), None);
@@ -2105,7 +2106,7 @@ fn persons_are_shown_where_the_photo_lies() {
 
     editor.mirror();
     editor.let_go();
-    assert_eq!(who(&editor, None), [(RIGHT.into(), true, PersonSide::Left), (LEFT.into(), true, PersonSide::Right)]);
+    assert_eq!(who(&editor, None), [(RIGHT.into(), None, PersonSide::Left), (LEFT.into(), None, PersonSide::Right)]);
     assert_eq!(editor.person_at(0.1, 0.5).as_deref(), Some(RIGHT));
 
     editor.grab_crop();

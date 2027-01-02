@@ -15,7 +15,7 @@ struct PersonStage: View {
             for person in choice.persons {
                 guard let area = choice.areas[person.id] else { continue }
                 var image = context.resolve(Image(decorative: area, scale: 1).renderingMode(.template))
-                image.shading = .color(Palette.masked.opacity(person.state.isFree ? 1 : Self.faint))
+                image.shading = .color(Palette.masked.opacity(person.isFree ? 1 : Self.faint))
                 context.draw(image, in: place)
             }
         }
@@ -65,7 +65,7 @@ struct PersonControls: View {
                 heading
                 ScrollView(.horizontal) { HStack(spacing: 0) { cuts }.padding(.horizontal, Metrics.titleMargin - 4) }
                     .scrollIndicators(.hidden)
-                if choice.isFull || (place == .below && !textSize.isAccessibilitySize) { limit }
+                if choice.limit != nil || (place == .below && !textSize.isAccessibilitySize) { limit }
             }
             .padding(.vertical, 4)
             // The photo needs room as well, as one can choose there.
@@ -109,19 +109,31 @@ struct PersonControls: View {
                 CutOut(picture: choice.pictures[person.id], letter: person.letter)
             }
             .buttonStyle(PressedTileStyle())
-            .disabled(!person.state.isFree)
-            .opacity(person.state.isFree ? 1 : 0.4)
+            .disabled(!person.isFree)
+            .opacity(person.isFree ? 1 : 0.4)
             .accessibilityLabel(Text(.editPersonsName(person.letter, String(localized: person.state.side.name))))
         }
     }
 
     private var limit: some View {
-        Text(choice.isFull ? .editPersonsFull : .editPersonsLimit)
+        Text(choice.told)
             .type(.bodySmall)
             .foregroundStyle(Palette.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Metrics.titleMargin)
+    }
+}
+
+extension PersonChoice {
+    /// What to know before one is chosen.
+    var told: LocalizedStringResource {
+        switch limit {
+        case nil: .editPersonsLimit
+        // Who has a mask can still have another.
+        case .subjects: .editPersonsFull
+        case .some(let limit): limit.told
+        }
     }
 }
 

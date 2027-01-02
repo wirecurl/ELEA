@@ -20,8 +20,8 @@ struct PersonChoiceTests {
         editor.change { $0.persons = [Self.person("one", .left), Self.person("other", .right)] }
     }
 
-    private static func person(_ map: String, _ side: PersonSide, isFree: Bool = true) -> PersonState {
-        PersonState(map: map, isFree: isFree, side: side, middle: MaskPoint(x: 0.5, y: 0.5))
+    private static func person(_ map: String, _ side: PersonSide, limit: MaskLimit? = nil) -> PersonState {
+        PersonState(map: map, limit: limit, side: side, middle: MaskPoint(x: 0.5, y: 0.5))
     }
 
     private func until(_ isSo: () -> Bool) async throws {
@@ -52,7 +52,7 @@ struct PersonChoiceTests {
 
     @Test func `who was found is to be chosen before there is a mask`() async throws {
         let choice = try await choice()
-        #expect(choice.persons.map(\.letter) == ["A", "B"] && !choice.isFull)
+        #expect(choice.persons.map(\.letter) == ["A", "B"] && choice.told == .editPersonsLimit)
         #expect(search.wanted == nil && search.isOpen && masking.all.isEmpty && !desk.state.canUndo)
         search.choose(choice.persons[1])
         #expect(masking.mask?.kind == .person && masking.showsArea && !search.isOpen)
@@ -76,11 +76,16 @@ struct PersonChoiceTests {
         #expect(choice.persons.map(\.id) == ["other", "one"] && choice.persons.map(\.letter) == ["A", "B"])
     }
 
-    @Test func `who there is no room for is not chosen`() async throws {
-        editor.change { $0.persons = [Self.person("one", .left, isFree: false), Self.person("other", .right)] }
+    @Test(arguments: [
+        (MaskLimit.subjects(most: 2), LocalizedStringResource.editPersonsFull),
+        // The mask is of somebody already, and the photo may have room for others.
+        (.otherSubject, .editSubjectOther),
+    ])
+    func `who cannot be chosen is left alone, and it says why`(_ limit: MaskLimit, _ told: LocalizedStringResource) async throws {
+        editor.change { $0.persons = [Self.person("one", .left), Self.person("other", .right, limit: limit)] }
         let choice = try await choice()
-        #expect(choice.isFull)
-        search.choose(choice.persons[0])
+        #expect(choice.told == told)
+        search.choose(choice.persons[1])
         #expect(search.choice != nil && masking.all.isEmpty)
     }
 

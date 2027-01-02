@@ -8,7 +8,7 @@ use elea_library::{Editor, FoundPerson, FoundPersons, Mask, Rect, cut_out, perso
 use elea_protocol::{CropArea, MaskSubject, PhotoEdit};
 
 use super::editor::{PhotoEditor, lock};
-use super::masking::{MaskArea, MaskPoint, View};
+use super::masking::{MaskArea, MaskLimit, MaskPoint, View, limit_of};
 use crate::Picture;
 
 /// Where in the photo as it lies somebody is.
@@ -23,8 +23,8 @@ pub enum PersonSide {
 pub struct PersonState {
     /// Names them for a new mask.
     pub map: String,
-    /// Whether the masks of the photo can be of them, too.
-    pub is_free: bool,
+    /// Why the masks of the photo, or that mask, cannot be of them, too.
+    pub limit: Option<MaskLimit>,
     pub side: PersonSide,
     /// On them, in what the crop leaves of the photo; `None` where that is beside it.
     pub middle: Option<MaskPoint>,
@@ -101,7 +101,7 @@ fn state_of(person: &FoundPerson, editor: &Editor, mask: Option<&Mask>) -> (f64,
     let shown = person.middle_in(editor).map(|middle| View::of(editor).seen(middle));
     let state = PersonState {
         map: subject.map.clone(),
-        is_free: full_for_person(editor.masks(), subject, mask).is_none(),
+        limit: full_for_person(editor.masks(), subject, mask).map(limit_of),
         side,
         middle: shown.filter(|at| [at.x, at.y].iter().all(|part| (0.0..=1.0).contains(part))),
     };
