@@ -29,5 +29,31 @@ DEVELOPMENT_TEAM = ABCDE12345
 ELEA_BUNDLE_ID = com.example.elea
 ```
 
+## TestFlight
+
+On a Mac, in a git checkout with the team in `Config/Local.xcconfig`:
+
+- `scripts/testflight.sh archive`: build the app; needs no key.
+- `scripts/testflight.sh export`: sign it for TestFlight and have Apple validate it; sends nothing.
+- `scripts/testflight.sh upload`: send that build, which internal testers get at once. It takes only a validated build of
+  the commit that is checked out.
+
+The last two want an App Store Connect API key in the environment, kept outside the repository: `ASC_KEY_ID`,
+`ASC_ISSUER_ID` and `ASC_KEY_PATH`, the file `AuthKey_<ASC_KEY_ID>.p8`. With it Xcode registers the id of the extension
+and signs with the certificate Apple keeps for the team, so this works over SSH as well. The app itself has to exist in
+App Store Connect, where the API cannot create one.
+
+The build number is the minute of the build in UTC. An app with the same id and team that was installed from Xcode is
+updated in place.
+
+What is stated to Apple has to stay true:
+
+- `Shared/PrivacyInfo.xcprivacy` says that nothing is collected, and why settings, dates of files and free space are
+  read.
+- Encryption is asked for with each build, because the app does not answer in its `Info.plist`. It brings its own TLS
+  (rustls with AWS-LC) for HTTPS and hashes files with SHA-256: standard algorithms in addition to those of the system,
+  none of its own. That is not the exemption for apps that use only the encryption of iOS. Apple wants the French
+  declaration for it once the app is in the App Store in France.
+
 `node scripts/lucide-icons.mjs` writes the icons of Lucide that its list names into the asset catalog; it reads them
 from the web app's packages (`pnpm install` in `apps/web`).
