@@ -24,7 +24,7 @@ Item {
     // For what the run is for.
     function choose() {
         if (laying.count === 0) {
-            root.told(laying.later > 0 ? Library.describe(Library.Problem.LaterEdit) : qsTr("A look can only be laid over photos."))
+            root.told(laying.later > 0 ? Library.describeRefused(Library.Problem.LaterEdit) : qsTr("A look can only be laid over photos."))
             return
         }
         dialog.active = true;

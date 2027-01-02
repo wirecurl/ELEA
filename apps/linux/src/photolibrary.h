@@ -447,6 +447,8 @@ public:
     Q_INVOKABLE QString mapTiles(qreal devicePixelRatio) const;
     // A sentence for the user explaining the problem.
     Q_INVOKABLE static QString describe(Problem problem);
+    // The same for a change that was not made because of it.
+    Q_INVOKABLE static QString describeRefused(Problem problem);
     // The same for what is not kept until the server is back, unlike a change to the photos.
     Q_INVOKABLE static QString describeLive(Problem problem);
     // The same for an edit that was saved, but not kept as a version.

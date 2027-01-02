@@ -112,7 +112,7 @@ private slots:
         QCOMPARE(told.count(), 1);
         m_run->setPhotos(stylable(0, 0, 2));
         QVERIFY(QMetaObject::invokeMethod(m_actions, "choose"));
-        QCOMPARE(told[1][0].toString(), PhotoLibrary::describe(PhotoLibrary::Problem::LaterEdit));
+        QCOMPARE(told[1][0].toString(), PhotoLibrary::describeRefused(PhotoLibrary::Problem::LaterEdit));
         QVERIFY(!dialog());
     }
 

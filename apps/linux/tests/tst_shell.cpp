@@ -503,6 +503,9 @@ private slots:
 
         emit library.changeFailed(PhotoLibrary::Problem::VersionsUnsupported, u"409"_s);
         QCOMPARE(text(), PhotoLibrary::describe(PhotoLibrary::Problem::VersionsUnsupported));
+        emit library.changeFailed(PhotoLibrary::Problem::LaterEdit, {});
+        QCOMPARE(text(), PhotoLibrary::describeRefused(PhotoLibrary::Problem::LaterEdit));
+        QVERIFY(text() != PhotoLibrary::describe(PhotoLibrary::Problem::LaterEdit));
         QVERIFY(message->property("details").toString().isEmpty());
         emit library.changeFailed(PhotoLibrary::Problem::VersionGone, {});
         QCOMPARE(text(), u"The change was not saved. "_s + PhotoLibrary::describe(PhotoLibrary::Problem::VersionGone));

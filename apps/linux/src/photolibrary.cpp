@@ -1793,6 +1793,13 @@ QString PhotoLibrary::describeLive(Problem problem)
     return describe(problem);
 }
 
+QString PhotoLibrary::describeRefused(Problem problem)
+{
+    if (problem == Problem::LaterEdit)
+        return tr("Not changed: this photo was edited with a newer version, whose settings would be lost.");
+    return describe(problem);
+}
+
 QString PhotoLibrary::describe(Problem problem)
 {
     switch (problem) {

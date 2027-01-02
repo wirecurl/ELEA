@@ -559,8 +559,8 @@ FocusScope {
                 message.show(qsTr("You won’t be told when %1 stops backing up.").arg(name), "")
             }
             function onChangeFailed(problem, details) {
-                if (problem === Library.Problem.EditOutdated || problem === Library.Problem.VersionsUnsupported)
-                    message.show(Library.describe(problem), "")
+                if ([Library.Problem.EditOutdated, Library.Problem.VersionsUnsupported, Library.Problem.LaterEdit].includes(problem))
+                    message.show(Library.describeRefused(problem), "")
                 else
                     message.fail(qsTr("The change was not saved."), problem, details)
                 message.waiting = !root.Window.active

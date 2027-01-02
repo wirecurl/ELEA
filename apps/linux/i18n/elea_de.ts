@@ -5556,6 +5556,10 @@
         <translation>Dafür braucht es den Server, der gerade nicht erreichbar ist.</translation>
     </message>
     <message>
+        <source>Not changed: this photo was edited with a newer version, whose settings would be lost.</source>
+        <translation>Nicht geändert: Dieses Foto wurde mit einer neueren Version bearbeitet, deren Einstellungen verloren gingen.</translation>
+    </message>
+    <message>
         <source>The server can’t be reached right now. The library shows what was saved last time.</source>
         <translation>Der Server ist gerade nicht erreichbar. Die Mediathek zeigt den zuletzt gesicherten Stand.</translation>
     </message>
