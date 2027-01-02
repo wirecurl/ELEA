@@ -53,7 +53,7 @@ extension Sought {
         }
     }
 
-    fileprivate var searching: LocalizedStringResource {
+    var searching: LocalizedStringResource {
         switch self {
         case .subject: .editSubjectSearching
         case .sky: .editSkySearching
@@ -69,7 +69,7 @@ extension Sought {
         }
     }
 
-    fileprivate var none: LocalizedStringResource {
+    var none: LocalizedStringResource {
         switch self {
         case .subject: .editSubjectNone
         case .sky: .editSkyNone
@@ -77,7 +77,7 @@ extension Sought {
         }
     }
 
-    fileprivate func told(_ problem: SearchProblem) -> LocalizedStringResource {
+    func told(_ problem: SearchProblem) -> LocalizedStringResource {
         switch problem {
         case .turnedOff: either(.editSubjectDisabled, .editSkyDisabled, .editPersonsDisabled)
         case .noModel: either(.editSubjectNoModel, .editSkyNoModel, .editPersonsNoModel)
@@ -102,12 +102,17 @@ extension Sought {
     }
 }
 
+extension SearchProblem {
+    /// Whether asking again may change it.
+    var canPass: Bool { self != .turnedOff && self != .noMemory }
+}
+
 extension MaskSearch.Notice {
     /// Whether asking again may change it.
     var canPass: Bool {
         switch self {
-        case .none, .alone, .full, .failed(.turnedOff, _), .failed(.noMemory, _): false
-        case .failed: true
+        case .none, .alone, .full: false
+        case .failed(let problem, _): problem.canPass
         }
     }
 

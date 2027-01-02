@@ -67,6 +67,15 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         /// Who is found, and who of them is at any place.
         var persons: [PersonState] = []
         var tapped: String?
+        /// What suits what is found, by its map, which is called as what was sought.
+        var starts: [String: [ImprovementStart]] = [:]
+        var skyIsFull = false
+        /// What is in the way of any improvement.
+        var improvingLimit: MaskLimit?
+        var laidImprovements: [Improved: LaidImprovement] = [:]
+        /// What was made of the photo, and of what pictures were made.
+        var improved: [String] = []
+        var tiles: [String] = []
         var takesStroke = true
         var strokes: [String] = []
         var saves = 0
@@ -400,6 +409,30 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     override func personAt(x: Double, y: Double) -> String? { now.tapped }
     override func personArea(map: String) -> MaskArea? { MaskArea(width: 2, height: 1, bytes: Data([0, 200])) }
     override func personPicture(map: String, aspect: Double, height: UInt32) -> Picture? { .scene }
+    override func improvable(improved: Improved) -> Improvable {
+        let now = now
+        let map = now.known.contains(.sky) && !now.skyIsFull ? "sky" : nil
+        return Improvable(map: map, isOfPersons: false, isFull: now.skyIsFull, laid: now.laidImprovements[improved], choices: [])
+    }
+    override func improvementStarts(map: String) -> [ImprovementStart]? { now.starts[map] }
+    override func improving(map: String, improvement: Improvement?, strength: UInt8) -> Improving? {
+        if let limit = now.improvingLimit, improvement != nil { return .full(limit: limit) }
+        return .stage(stage: FakeStage("\(told(improvement)) \(strength)", on: now.ground))
+    }
+    override func improvedTile(stage: ImprovedStage, side: UInt32) throws -> Picture {
+        if let stage = stage as? FakeStage { change { $0.tiles.append(stage.name) } }
+        return .scene
+    }
+    override func improve(map: String, improvement: Improvement?, strength: UInt8) {
+        change {
+            $0.improved.append(improvement.map { "\($0) \(strength)" } ?? "none")
+            $0.laidImprovements[.sky] = improvement.map { LaidImprovement(improvement: $0, strength: strength, mask: 0) }
+        }
+    }
+    override func setImprovementStrength(improved: Improved, strength: UInt8) {
+        change { $0.laidImprovements[improved]?.strength = strength }
+    }
+    private func told(_ improvement: Improvement?) -> String { improvement.map { "\($0)" } ?? "none" }
     override func drawsTints() -> Bool { now.drawsTints }
     override func setMaskRange(index: UInt32, low: Double, high: Double) {
         change {
@@ -484,6 +517,22 @@ nonisolated private final class FakeLook: FittedLook, @unchecked Sendable {
     }
 
     required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
+}
+
+nonisolated private final class FakeStage: ImprovedStage, @unchecked Sendable {
+    let name: String
+    private let ground: Int
+
+    init(_ name: String, on ground: Int) {
+        (self.name, self.ground) = (name, ground)
+        super.init(noHandle: NoHandle())
+    }
+
+    required init(unsafeFromHandle handle: UInt64) { fatalError("there is nothing behind it") }
+
+    override func isSame(other: ImprovedStage) -> Bool {
+        (other as? FakeStage).map { $0.name == name && $0.ground == ground } ?? false
+    }
 }
 
 nonisolated final class FakeLight: Light, @unchecked Sendable {

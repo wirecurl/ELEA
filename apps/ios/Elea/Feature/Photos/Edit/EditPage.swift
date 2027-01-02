@@ -14,6 +14,7 @@ struct EditPage: View {
     @State private var sections: SectionTables
     @State private var masking: Masking
     @State private var search: MaskSearch
+    @State private var improvements: Improvements
     @State private var saving: EditSaving
     @State private var zoom: StageZoom
     @State private var isFull = false
@@ -37,6 +38,7 @@ struct EditPage: View {
         _masking = State(initialValue: masking)
         let search = MaskSearch(desk, for: masking)
         _search = State(initialValue: search)
+        _improvements = State(initialValue: Improvements(desk))
         _saving = State(initialValue: EditSaving(desk, once: search))
         _zoom = State(initialValue: StageZoom(desk))
         _isAcross = State(initialValue: desk.crop.crop.width > desk.crop.crop.height)
@@ -91,7 +93,10 @@ struct EditPage: View {
         .task {
             desk.session.refreshPresets()
             await desk.preview.widen()
+            // Its tiles are drawn from more colours, too.
+            improvements.follow()
         }
+        .onAppear(perform: improvements.appear)
         .task { await desk.followLight() }
         .gesture(TouchWatch { desk.isTouched = $0 })
         .task(id: desk.session.presetChanges) { await desk.looks.read() }
@@ -106,18 +111,24 @@ struct EditPage: View {
         .onChange(of: desk.changes) {
             search.follow()
             search.hush()
+            improvements.follow()
         }
         .onChange(of: masking.index, search.follow)
         .onChange(of: scenePhase) {
             switch scenePhase {
-            case .active: search.appear()
-            case .background: search.disappear()
+            case .active:
+                search.appear()
+                improvements.appear()
+            case .background:
+                search.disappear()
+                improvements.disappear()
             default: break
             }
         }
         .onDisappear {
             saving.giveUp()
             search.drop()
+            improvements.disappear()
         }
         .onChange(of: chosen) { sections.tools.stop() }
         .accessibilityAction(.escape) { if search.choice != nil { search.drop() } else if isFull { isFull = false } else { close() } }
@@ -163,7 +174,13 @@ struct EditPage: View {
     @ViewBuilder
     private func controls(_ place: ControlPlace) -> some View {
         switch part {
-        case .looks: LookControls(desk: desk, isGrid: place.isBeside) { isKeeping = true }
+        case .looks:
+            LookPage(desk: desk, improvements: improvements, isGrid: place.isBeside) {
+                isKeeping = true
+            } onAdjust: { mask in
+                masking.choose(mask)
+                withAnimation(motion) { part = .masks }
+            }
         case .crop: CropControls(desk: desk, table: table, isList: place.isBeside)
         case .light, .colour, .detail: AmountControls(desk: desk, part: part, tables: sections, place: place, chosen: $chosen[part])
         case .masks: MaskControls(desk: desk, masking: masking, search: search, place: place)
@@ -173,7 +190,12 @@ struct EditPage: View {
     /// What a swipe over the photo turns.
     private var turned: DialGrip? {
         switch part {
-        case .looks: desk.looks.laid?.isMixable == true ? desk.strength : nil
+        case .looks:
+            if improvements.part == .photo {
+                desk.looks.laid?.isMixable == true ? desk.strength : nil
+            } else {
+                improvements.laid == nil ? nil : improvements.strength
+            }
         case .crop: nil
         case .masks: search.choice == nil ? masking.grip : nil
         case .light, .colour, .detail: if case .amount(let amount) = chosen[part] ?? part.first { desk.grip(of: amount) } else { nil }

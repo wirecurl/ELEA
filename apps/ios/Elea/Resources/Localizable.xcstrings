@@ -3273,6 +3273,380 @@
         }
       }
     },
+    "edit_improve" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was soll besser werden?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What should look better?"
+          }
+        }
+      }
+    },
+    "edit_improve_adjust" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anpassen: als Masken weiter bearbeiten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust: go on with it as masks"
+          }
+        }
+      }
+    },
+    "edit_improve_alone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Hervorheben“ und „Rest schwarz-weiß“ fehlen, weil rundherum kaum etwas vom Foto übrig ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Stand out” and “Rest in grey” are missing because there is hardly anything of the photo around."
+          }
+        }
+      }
+    },
+    "edit_improve_bluer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blauer"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluer"
+          }
+        }
+      }
+    },
+    "edit_improve_brighter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufhellen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brighter"
+          }
+        }
+      }
+    },
+    "edit_improve_colourless" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Rest schwarz-weiß“ fehlt, weil der Rest schon fast keine Farbe hat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Rest in grey” is missing because the rest has hardly any colour already."
+          }
+        }
+      }
+    },
+    "edit_improve_dark" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für einen dunklen Nachthimmel gibt es hier nichts Passendes."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is nothing here that suits a dark night sky."
+          }
+        }
+      }
+    },
+    "edit_improve_dramatic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dramatisch"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dramatic"
+          }
+        }
+      }
+    },
+    "edit_improve_evening" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abendlicht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evening light"
+          }
+        }
+      }
+    },
+    "edit_improve_glowing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Himmel leuchtet schon von selbst und wird davon nicht schöner."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This sky glows already and would not get any nicer."
+          }
+        }
+      }
+    },
+    "edit_improve_greenish" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Abendlicht“ fehlt, weil dieser Himmel davon grünlich würde."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Evening light” is missing because it would turn this sky greenish."
+          }
+        }
+      }
+    },
+    "edit_improve_grey_around" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rest schwarz-weiß"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rest in grey"
+          }
+        }
+      }
+    },
+    "edit_improve_no_blue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Blauer“ fehlt, weil dieser Himmel kaum Blau enthält."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Bluer” is missing because there is hardly any blue in this sky."
+          }
+        }
+      }
+    },
+    "edit_improve_no_clouds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Dramatisch“ fehlt, weil kaum Wolken zu sehen sind."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Dramatic” is missing because there are hardly any clouds."
+          }
+        }
+      }
+    },
+    "edit_improve_not_ready" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch der Himmel oder Personen allein lassen sich verbessern. Was dafür noch fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sky or people can be improved on their own, too. In the browser, the administration says what is still missing for that under “Subject selection”."
+          }
+        }
+      }
+    },
+    "edit_improve_off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch der Himmel oder Personen allein lassen sich verbessern. Dafür muss im Browser in der Verwaltung die „Motivauswahl“ eingeschaltet sein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sky or people can be improved on their own, too. “Subject selection” has to be on for that, in the browser in the administration."
+          }
+        }
+      }
+    },
+    "edit_improve_only_blue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Abendlicht“ fehlt, weil dieser Himmel ganz blau ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Evening light” is missing because this sky is all blue."
+          }
+        }
+      }
+    },
+    "edit_improve_photo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganzes Foto"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole photo"
+          }
+        }
+      }
+    },
+    "edit_improve_removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ entfernt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ removed"
+          }
+        }
+      }
+    },
+    "edit_improve_sky" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Himmel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sky"
+          }
+        }
+      }
+    },
+    "edit_improve_stand_out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hervorheben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stand out"
+          }
+        }
+      }
+    },
+    "edit_improve_white" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Himmel ist fast nur weiß. Darin gibt es nichts, was sich hervorholen lässt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This sky is almost only white. There is nothing in it to bring out."
+          }
+        }
+      }
+    },
     "edit_level" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -110,10 +110,13 @@ final class EditDesk {
 
     @ObservationIgnored let session: Session
     @ObservationIgnored private let editor: PhotoEditor
+    /// Pixels along each side of a tile.
+    @ObservationIgnored private let side: UInt32
 
     init(_ editor: PhotoEditor, session: Session, developer: Developer, side: UInt32) {
         self.editor = editor
         self.session = session
+        self.side = side
         (state, crop, curves, masks) = (editor.state(), editor.crop(), ToneCurves(of: editor), editor.masks())
         let drawsMasks = editor.drawsMasks()
         (drawsShapes, drawsTints) = (editor.drawsShapes(), editor.drawsTints())
@@ -364,6 +367,27 @@ final class EditDesk {
     func area(with painting: Painting) async -> MaskArea? {
         let editor = editor
         return (try? await blocking { editor.paintedArea(painting: painting) }) ?? nil
+    }
+
+    /// What an admin has yet to turn on before more can be made of a part of the photo.
+    var improvementLack: ImprovementLack? { editor.improvementLack() }
+
+    func improvable(_ improved: Improved) -> Improvable { editor.improvable(improved: improved) }
+
+    /// What suits something that was found; empty where next to nothing of it is there.
+    func starts(of map: String) async -> [ImprovementStart] {
+        let editor = editor
+        return (try? await blocking { editor.improvementStarts(map: map) }) ?? []
+    }
+
+    /// What the photo would be with so much of one, or without any.
+    func improving(_ map: String, _ improvement: Improvement?, _ strength: UInt8) -> Improving? {
+        editor.improving(map: map, improvement: improvement, strength: strength)
+    }
+
+    func picture(of stage: ImprovedStage) async -> UIImage? {
+        let (editor, side) = (editor, side)
+        return (try? await blocking { LoadedPicture(try editor.improvedTile(stage: stage, side: side)) })??.image
     }
 
     func reset(_ section: EditSection) { step { $0.resetSection(section: section) } }

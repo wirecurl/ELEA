@@ -6,8 +6,10 @@ struct LookControls: View {
     let desk: EditDesk
     /// Tiles below each other, for a place beside the photo.
     let isGrid: Bool
+    /// What an admin is to know where nothing can be made of a part of the photo.
+    let lack: ImprovementLack?
+    @Binding var opened: LookShelf.ID?
     let onKeep: () -> Void
-    @State private var opened: LookShelf.ID?
 
     private var looks: Looks { desk.looks }
 
@@ -33,7 +35,7 @@ struct LookControls: View {
                     hints(shelves)
                 }
             } else {
-                LookStrip(shelf: shelf.id, chosen: looks.laid?.offer) { tiles(offers) }
+                TileStrip(name: .looks, place: shelf.id, chosen: looks.laid?.offer) { tiles(offers) }
                 strength
                 hints(shelves)
             }
@@ -85,26 +87,15 @@ struct LookControls: View {
     }
 
     /// Without a look it is there as well, so that the photo stays put.
-    private var strength: some View {
-        let grip = desk.strength
-        return HStack(spacing: 12) {
-            Text(grip.dial.name).type(.labelLarge).foregroundStyle(Palette.text).accessibilityHidden(true)
-            DialSlider(grip: grip)
-            DialNumber(grip: grip)
-        }
-        .disabled(looks.laid?.isMixable != true)
-        .lineLimit(1)
-        .padding(.horizontal, Metrics.titleMargin)
-        .frame(minHeight: 44)
-        // The words leave the slider room beside the photo too.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    }
+    private var strength: some View { StrengthRow(grip: desk.strength).disabled(looks.laid?.isMixable != true) }
 
     private func hints(_ shelves: [LookShelf]) -> some View {
         let gone = looks.chosen == nil && !looks.offers.isEmpty ? looks.laid?.name.map { String(localized: .lookGone($0)) } : nil
         let later = looks.later > 0 ? String(localized: .looksLater(looks.later)) : nil
         let imports = shelves.count == 1 && looks.later == 0 && !looks.offers.isEmpty ? String(localized: .looksImportHint) : nil
-        let all = [gone].compactMap(\.self) + (looks.chosen?.remarks ?? []) + [later, imports].compactMap(\.self)
+        let all =
+            [gone].compactMap(\.self) + (looks.chosen?.remarks ?? [])
+            + [later, imports, lack.map { String(localized: $0.told) }].compactMap(\.self)
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(all, id: \.self) {
                 Text(verbatim: $0).type(.bodySmall).foregroundStyle(Palette.secondaryText).fixedSize(horizontal: false, vertical: true)
@@ -112,6 +103,33 @@ struct LookControls: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Metrics.titleMargin)
+    }
+}
+
+/// A slider for how strong something is.
+struct StrengthRow: View {
+    let grip: DialGrip
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(grip.dial.name).type(.labelLarge).foregroundStyle(Palette.text).accessibilityHidden(true)
+            DialSlider(grip: grip)
+            DialNumber(grip: grip)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, Metrics.titleMargin)
+        .frame(minHeight: 44)
+        // The words leave the slider room beside the photo too.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}
+
+private extension ImprovementLack {
+    var told: LocalizedStringResource {
+        switch self {
+        case .turnedOff: .editImproveOff
+        case .noModel: .editImproveNotReady
+        }
     }
 }
 
@@ -158,10 +176,11 @@ private struct ShelfMenu: View {
     }
 }
 
-/// The tiles side by side, at first with the chosen one in sight.
-private struct LookStrip<Content: View>: View {
-    let shelf: LookShelf.ID
-    let chosen: String?
+/// The tiles of a place side by side, at first with the chosen one in sight.
+struct TileStrip<Place: Hashable, ID: Hashable, Content: View>: View {
+    let name: LocalizedStringResource
+    let place: Place
+    let chosen: ID?
     @ViewBuilder let content: Content
     @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 80
 
@@ -175,11 +194,11 @@ private struct LookStrip<Content: View>: View {
             }
             .scrollIndicators(.hidden)
             .fixedSize(horizontal: false, vertical: true)
-            .onChange(of: shelf, initial: true) { if let chosen { strip.scrollTo(chosen, anchor: .center) } }
+            .onChange(of: place, initial: true) { if let chosen { strip.scrollTo(chosen, anchor: .center) } }
             .onChange(of: chosen) { if let chosen { withAnimation { strip.scrollTo(chosen) } } }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(.looks))
+        .accessibilityLabel(Text(name))
     }
 }
 
@@ -195,6 +214,8 @@ struct LookTile: View {
     var isAwaited = false
     /// It cannot be laid on now.
     var isAway = false
+    /// How many its name may take.
+    var lines = 1
     let action: () -> Void
 
     var body: some View {
@@ -214,7 +235,8 @@ struct LookTile: View {
                 Text(verbatim: name)
                     .type(.bodySmall)
                     .foregroundStyle(isChosen ? Palette.text : Palette.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(lines)
+                    .multilineTextAlignment(.center)
                     // A tile is no wider, and hardly anything of a name would be left.
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }

@@ -2130,6 +2130,8 @@ around these. Retouching and red eyes, versions and the history are still to com
   came of it. Undo gives it up as well.
 - **A person is chosen** in full screen and beside the photo as well, where the cut-outs stand below each other. The
   escape gesture of VoiceOver ends the choice first.
+- **The sky is improved** from the page of the looks, persons and the subject not yet. Its tiles are drawn anew once the
+  edit has rested for a moment, and only those that would show something else.
 - **Close up** what shows is read from the file with some of what is around it, in no more detail than the screen has.
   It takes at most 32 MB, less on a device with less memory, and is let go of ten seconds after all of the photo shows or
   when iOS wants memory back. While the sharpness or the noise changes only what is in sight is drawn anew.
