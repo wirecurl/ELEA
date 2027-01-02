@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -154,21 +155,22 @@ internal fun PersonStage(
 
 /** As on the photo and below it. A screen reader has it from the name of the cut-out. */
 @Composable
-private fun PersonLetter(
+internal fun PersonLetter(
     index: Int,
     modifier: Modifier = Modifier,
+    size: Dp = LetterSize,
 ) = Box(
-    modifier.size(LetterSize).background(EleaTheme.colors.markEdge, CircleShape).clearAndSetSemantics {},
+    modifier.size(size).background(EleaTheme.colors.markEdge, CircleShape).clearAndSetSemantics {},
     Alignment.Center,
 ) {
-    val size = with(LocalDensity.current) { (LetterSize * 0.55f).toSp() }
+    val height = with(LocalDensity.current) { (size * 0.55f).toSp() }
     Text(
         letterOf(index),
         color = EleaTheme.colors.mark,
-        fontSize = size,
+        fontSize = height,
         fontWeight = FontWeight.Medium,
         // That of the theme grows with the size of text the user set, out of the circle.
-        lineHeight = size,
+        lineHeight = height,
         maxLines = 1,
     )
 }
@@ -216,7 +218,7 @@ internal fun PersonCuts(
 
 /** In which third of the photo of a [draft] it is. */
 @StringRes
-private fun CropBox.sideOf(draft: PhotoDraft): Int {
+internal fun CropBox.sideOf(draft: PhotoDraft): Int {
     val part = centreX / draft.frame.width
     return when {
         part < 1 / 3.0 -> R.string.edit_persons_left
@@ -227,16 +229,17 @@ private fun CropBox.sideOf(draft: PhotoDraft): Int {
 
 /** What is in a [frame] of the [photo] as a [draft] turns it, without its light and colour. */
 @Composable
-private fun CutOut(
+internal fun CutOut(
     photo: Bitmap,
     frame: CropBox,
     draft: PhotoDraft,
+    size: DpSize = CutSize,
 ) {
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val beside = MaterialTheme.colorScheme.surfaceContainerHighest
-    Canvas(Modifier.size(CutSize).clip(MaterialTheme.shapes.small).background(beside)) {
-        val cut = frame.cutOut((size.width / size.height).toDouble())
-        val placement = Placement.of(cut, Rect(Offset.Zero, size))
+    Canvas(Modifier.size(size).clip(MaterialTheme.shapes.small).background(beside)) {
+        val cut = frame.cutOut((this.size.width / this.size.height).toDouble())
+        val placement = Placement.of(cut, Rect(Offset.Zero, this.size))
         val lie = Lie.whole(photo.width, photo.height).placed(matrixOf(draft.edit, draft, placement), draft.size)
         drawContext.canvas.nativeCanvas.drawBitmap(photo, lie, paint)
     }

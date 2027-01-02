@@ -1,6 +1,8 @@
 package elea.android.ui.photos.edit
 
 import elea.core.ApiException
+import elea.core.PhotoPerson
+import elea.core.PhotoPersons
 import elea.core.SubjectKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -22,7 +24,8 @@ import java.io.IOException
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhotoFinderTest {
     private var answer = CompletableDeferred<String?>()
-    private var persons = CompletableDeferred<List<FoundPerson>>()
+    private var persons = CompletableDeferred<PhotoPersons>()
+    private val placed = mutableListOf<List<PhotoPerson>>()
     private val sought = mutableListOf<SubjectKind>()
     private var givenUp = 0
 
@@ -35,6 +38,10 @@ class PhotoFinderTest {
             findPersons = {
                 sought += SubjectKind.PERSON
                 orGivenUp(persons)
+            },
+            place = {
+                placed += it
+                emptyList()
             },
             work = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()),
         )
@@ -68,12 +75,24 @@ class PhotoFinderTest {
         runTest {
             val finder = finder()
             answer.complete(null)
-            persons.complete(emptyList())
+            persons.complete(PhotoPersons(emptyList()))
             repeat(2) {
                 assertEquals(null, finder.find(SubjectKind.SUBJECT))
-                assertEquals(emptyList<FoundPerson>(), finder.findPersons())
+                assertEquals(PhotoPersons(emptyList()), finder.findPersons())
             }
             assertEquals(listOf(SubjectKind.SUBJECT, SubjectKind.PERSON), sought)
+        }
+
+    @Test
+    fun `where persons are is told once, and only to who wants it`() =
+        runTest {
+            val finder = finder()
+            val person = PhotoPerson("0a", 0.0, 0.0, 1.0, 1.0)
+            persons.complete(PhotoPersons(listOf(person)))
+            finder.findPersons()
+            assertEquals(emptyList<List<PhotoPerson>>(), placed)
+            repeat(2) { finder.placePersons() }
+            assertEquals(listOf(listOf(person)) to listOf(SubjectKind.PERSON), placed to sought)
         }
 
     @Test

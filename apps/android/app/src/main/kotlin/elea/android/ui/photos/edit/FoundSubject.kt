@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import elea.android.ui.photos.decoding
 import elea.core.ApiException
+import elea.core.PhotoPerson
 import elea.engine.Cells
 import elea.store.Library
 import kotlinx.coroutines.async
@@ -74,16 +75,16 @@ internal suspend fun cellsOf(
 }
 
 /**
- * The persons in the photo with this [key], each with their map, without which no mask of them could be drawn. Fails
+ * These [persons] in the photo with this [key], each with their map, without which no mask of them could be drawn. Fails
  * with an [ApiException], also when one of the maps cannot be read.
  */
-internal suspend fun personsOf(
+internal suspend fun foundOf(
     library: Library,
     key: Long,
+    persons: List<PhotoPerson>,
 ): List<FoundPerson> =
     coroutineScope {
-        library.subjectMaps
-            .findPersons(key)
+        persons
             .map { person ->
                 async {
                     val cells = cellsOf(library, key, person.map)

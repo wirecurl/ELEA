@@ -49,6 +49,7 @@ class SkySearchTest {
                     answer.await()
                 },
                 findPersons = { error("nobody asked for them") },
+                place = { error("nobody asked where they are") },
                 work,
             )
         return SkySearch(

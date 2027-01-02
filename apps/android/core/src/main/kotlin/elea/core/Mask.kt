@@ -225,6 +225,14 @@ public data class PhotoPerson(
     val height: Double,
 )
 
+/** Those the server told apart in a photo, in its order. */
+@Serializable
+public data class PhotoPersons(
+    val persons: List<PhotoPerson>,
+    /** The map of all of them together; null with fewer than two, and from a server that draws no masks of it. */
+    val everyone: String? = null,
+)
+
 @Serializable
 public data class BrushStroke(
     val radius: Double,

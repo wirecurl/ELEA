@@ -245,6 +245,10 @@
     <string name="edit_improve">What should look better?</string>
     <string name="edit_improve_photo">Whole photo</string>
     <string name="edit_improve_sky">Sky</string>
+    <string name="edit_improve_persons">People</string>
+    <string name="edit_improve_subject">Subject</string>
+    <string name="edit_improve_everyone">All</string>
+    <string name="edit_improve_whom">For whom?</string>
     <string name="edit_improve_bluer">Bluer</string>
     <string name="edit_improve_dramatic">Dramatic</string>
     <string name="edit_improve_evening">Evening light</string>
@@ -261,6 +265,8 @@
     <string name="edit_improve_greenish">“Evening light” is missing because it would turn this sky greenish.</string>
     <string name="edit_improve_alone">“Stand out” and “Rest in grey” are missing because there is hardly anything of the photo around.</string>
     <string name="edit_improve_colourless">“Rest in grey” is missing because the rest has hardly any colour already.</string>
+    <string name="edit_improve_off">The sky or people can be improved on their own, too. “Subject selection” has to be on for that, in the browser in the administration.</string>
+    <string name="edit_improve_not_ready">The sky or people can be improved on their own, too. In the browser, the administration says what is still missing for that under “Subject selection”.</string>
     <string name="edit_percent">%1$s %%</string>
     <string name="edit_side_left">Left side of the crop</string>
     <string name="edit_side_top">Top side of the crop</string>

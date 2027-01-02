@@ -105,13 +105,16 @@ import elea.engine.RangePart
 import elea.engine.Setting
 import elea.engine.Unpicked
 import elea.store.Asset
+import elea.store.EVERYONE_SINCE
 import elea.store.EYES_SINCE
 import elea.store.EditState
+import elea.store.FINDS_PERSONS
 import elea.store.FINDS_SKY
 import elea.store.Library
 import elea.store.MASKS_SINCE
 import elea.store.MASK_COLOURS_SINCE
 import elea.store.MASK_SHAPES_SINCE
+import elea.store.PERSONS_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.RETOUCH_SINCE
 import elea.store.Resource
@@ -193,7 +196,13 @@ internal fun PhotoEditor(
                 val search = rememberSubjectSearch(library, finder, state, masks) { state.isTouched || isHeld() }
                 val offered = offeredBy(editing, finding, state.masks, LocalIsAdmin.current)
                 val findsSky = editing >= SKY_SINCE && finding >= FINDS_SKY
-                val improvements = rememberImprovements(library, asset.key, photo, state, finder, history, findsSky)
+                val persons =
+                    PersonLevel(
+                        isFound = editing >= PERSONS_SINCE && finding >= FINDS_PERSONS,
+                        hasEveryone = editing >= EVERYONE_SINCE,
+                    )
+                val improvements =
+                    rememberImprovements(library, asset.key, photo, state, finder, history, findsSky, persons)
                 val choice by remember(search, masks, state) { derivedStateOf { choiceOf(search, masks, state) } }
                 val desk =
                     Desk(
@@ -216,6 +225,7 @@ internal fun PhotoEditor(
                         darkroom,
                         looks,
                         improvements,
+                        lackOf(editing, finding, LocalIsAdmin.current),
                         history,
                         presets,
                         KeptVersions(asset, edits).takeIf { editing >= VERSIONS_SINCE },
@@ -406,6 +416,8 @@ internal class Desk(
     val darkroom: Darkroom,
     val looks: Looks,
     val improvements: Improvements,
+    /** As [lackOf] has it. */
+    @get:StringRes val lack: Int?,
     val history: EditHistory,
     val presets: NewPresets,
     /** Null where the server keeps none. */
@@ -752,7 +764,7 @@ private fun Tools(
                 val whole = if (isHigh) Modifier.fillMaxSize().then(low) else room
                 val onKeep = { if (state.colour.isAllKnown) desk.presets.open() else onTell(R.string.preset_later) }
                 val improving =
-                    Improving(desk.improvements) {
+                    Improving(desk.improvements, desk.photo.image, desk.lack) {
                         desk.improvements.laid?.let { desk.masks.choose(it.masks.first()) }
                         onMasks()
                     }

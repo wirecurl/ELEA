@@ -12,6 +12,9 @@ import kotlinx.coroutines.launch
 
 /** What is known of a part of a photo that is to be improved. */
 internal sealed interface Sought {
+    /** It takes long and nobody wanted it yet. */
+    data object Unasked : Sought
+
     data object Searching : Sought
 
     /** The photo has no clear one. */

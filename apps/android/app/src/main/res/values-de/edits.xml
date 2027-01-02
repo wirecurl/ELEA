@@ -245,6 +245,10 @@
     <string name="edit_improve">Was soll besser werden?</string>
     <string name="edit_improve_photo">Ganzes Foto</string>
     <string name="edit_improve_sky">Himmel</string>
+    <string name="edit_improve_persons">Personen</string>
+    <string name="edit_improve_subject">Motiv</string>
+    <string name="edit_improve_everyone">Alle</string>
+    <string name="edit_improve_whom">Für wen?</string>
     <string name="edit_improve_bluer">Blauer</string>
     <string name="edit_improve_dramatic">Dramatisch</string>
     <string name="edit_improve_evening">Abendlicht</string>
@@ -261,6 +265,8 @@
     <string name="edit_improve_greenish">„Abendlicht“ fehlt, weil dieser Himmel davon grünlich würde.</string>
     <string name="edit_improve_alone">„Hervorheben“ und „Rest schwarz-weiß“ fehlen, weil rundherum kaum etwas vom Foto übrig ist.</string>
     <string name="edit_improve_colourless">„Rest schwarz-weiß“ fehlt, weil der Rest schon fast keine Farbe hat.</string>
+    <string name="edit_improve_off">Auch der Himmel oder Personen allein lassen sich verbessern. Dafür muss im Browser in der Verwaltung die „Motivauswahl“ eingeschaltet sein.</string>
+    <string name="edit_improve_not_ready">Auch der Himmel oder Personen allein lassen sich verbessern. Was dafür noch fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“.</string>
     <string name="edit_percent">%1$s %%</string>
     <string name="edit_side_left">Linke Seite des Zuschnitts</string>
     <string name="edit_side_top">Obere Seite des Zuschnitts</string>

@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -27,7 +25,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -280,9 +277,7 @@ private fun Icons(
 ) = tabs.forEachIndexed { index, tab ->
     val isSelected = index == selected
     val (ground, content) = colorsOfTab(isSelected)
-    val place = remember { BringIntoViewRequester() }
-    LaunchedEffect(isSelected) { if (isSelected) place.bringIntoView() }
-    Named(tab.label, Modifier.bringIntoViewRequester(place)) {
+    Named(tab.label, Modifier.inSightWhen(isSelected)) {
         Box(
             Modifier
                 .size(TabSide)

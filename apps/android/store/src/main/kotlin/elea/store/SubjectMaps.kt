@@ -3,7 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import elea.core.ApiClient
 import elea.core.ApiException
-import elea.core.PhotoPerson
+import elea.core.PhotoPersons
 import elea.core.SubjectKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,9 +40,9 @@ public class SubjectMaps internal constructor(
     }
 
     /** Has the server tell the persons in the photo with this [key] apart, as [find] does with its subject. */
-    public suspend fun findPersons(key: Long): List<PhotoPerson> {
+    public suspend fun findPersons(key: Long): PhotoPersons {
         val path = "api/assets/${idOf(key)}/persons"
-        return requests.answered { api.ask<FoundPersons>("POST", path, LONGEST_SEARCH) }.persons
+        return requests.answered { api.ask("POST", path, LONGEST_SEARCH) }
     }
 
     private suspend fun idOf(key: Long) =
@@ -70,11 +70,6 @@ public class SubjectMaps internal constructor(
     @Serializable
     private class Found(
         val map: String? = null,
-    )
-
-    @Serializable
-    private class FoundPersons(
-        val persons: List<PhotoPerson>,
     )
 }
 

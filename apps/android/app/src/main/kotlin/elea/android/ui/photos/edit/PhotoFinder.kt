@@ -6,6 +6,8 @@ import androidx.compose.runtime.retain.RetainObserver
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.snapshotFlow
 import elea.core.Mask
+import elea.core.PhotoPerson
+import elea.core.PhotoPersons
 import elea.core.Subject
 import elea.core.SubjectKind
 import elea.core.subjectOf
@@ -24,18 +26,24 @@ import kotlinx.coroutines.cancel
 internal class PhotoFinder(
     /** Names the map of what is of this kind; null when the photo has no clear one. */
     private val find: suspend (SubjectKind) -> String?,
-    findPersons: suspend () -> List<FoundPerson>,
+    findPersons: suspend () -> PhotoPersons,
+    /** Says where each of these is. */
+    place: suspend (List<PhotoPerson>) -> List<FoundPerson>,
     private val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : RetainObserver {
     private val maps = mutableMapOf<SubjectKind, Shared<String?>>()
     private val known = mutableStateMapOf<SubjectKind, String>()
     private val persons = Shared(findPersons)
+    private val places = Shared { place(persons.get().persons) }
 
     /** Names the map of what is of this [kind], which is none of persons; null when the photo has no clear one. */
     suspend fun find(kind: SubjectKind): String? =
         known[kind] ?: maps.getOrPut(kind) { Shared { find.invoke(kind) } }.get()?.also { known.putIfAbsent(kind, it) }
 
-    suspend fun findPersons(): List<FoundPerson> = persons.get()
+    suspend fun findPersons(): PhotoPersons = persons.get()
+
+    /** The same with where each of them is, which is much more to keep. */
+    suspend fun placePersons(): List<FoundPerson> = places.get()
 
     /**
      * Learns from [masks] where what is of this [kind] is, which nobody has to look for again once they are gone, until it
@@ -95,6 +103,7 @@ internal fun rememberPhotoFinder(
         PhotoFinder(
             // The map comes first: a mask without it could not be drawn.
             find = { kind -> library.subjectMaps.find(key, kind)?.also { library.subjectMaps.map(key, it) } },
-            findPersons = { personsOf(library, key) },
+            findPersons = { library.subjectMaps.findPersons(key) },
+            place = { foundOf(library, key, it) },
         )
     }

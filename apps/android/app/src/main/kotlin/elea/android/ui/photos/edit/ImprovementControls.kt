@@ -1,5 +1,7 @@
 package elea.android.ui.photos.edit
 
+import android.graphics.Bitmap
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +44,7 @@ import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.announced
+import elea.android.ui.components.inSightWhen
 import elea.android.ui.photos.Labels
 import elea.core.Full
 import elea.core.SubjectKind
@@ -53,6 +56,10 @@ import kotlinx.coroutines.delay
 @Immutable
 internal class Improving(
     val improvements: Improvements,
+    /** As it is before its edit, to cut persons out of. */
+    val photo: Bitmap,
+    /** What an admin is to know where there is nothing for the sky. */
+    @get:StringRes val lack: Int?,
     val onAdjust: () -> Unit,
 )
 
@@ -61,7 +68,7 @@ internal class Improving(
 internal fun PartChips(
     improving: Improving,
     hasActions: Boolean,
-) = Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+) = Row(verticalAlignment = Alignment.CenterVertically) {
     val improvements = improving.improvements
     val label = stringResource(R.string.edit_improve)
     Row(
@@ -71,23 +78,24 @@ internal fun PartChips(
             .padding(start = 12.dp)
             .selectableGroup()
             .semantics { contentDescription = label },
-        Arrangement.spacedBy(8.dp),
+        // So close that all three are in sight on a small phone.
+        Arrangement.spacedBy(6.dp),
     ) {
-        val searching = stringResource(R.string.edit_sky_searching)
         improvements.parts.forEach { part ->
             val isChosen = part == improvements.part
+            val searching = stringResource(improvements.kindOf(part).searching)
             FilterChip(
                 selected = isChosen,
                 onClick = { improvements.open(part) },
-                label = { Text(stringResource(part.label), maxLines = 1) },
+                label = { Text(stringResource(improvements.labelOf(part)), maxLines = 1) },
                 modifier =
-                    Modifier.semantics {
+                    Modifier.inSightWhen(isChosen).semantics {
                         role = Role.RadioButton
-                        if (part == Part.SKY && !isChosen && improvements.sought == Sought.Searching) {
+                        if (!isChosen && improvements.soughtOf(part) == Sought.Searching) {
                             stateDescription = searching
                         }
                     },
-                leadingIcon = { EleaIcon(part.icon, null, size = 18.dp) },
+                leadingIcon = { EleaIcon(improvements.iconOf(part), null, size = 16.dp) },
                 colors =
                     FilterChipDefaults.filterChipColors(
                         iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -96,18 +104,39 @@ internal fun PartChips(
             )
         }
     }
-    if (hasActions && improvements.part != Part.PHOTO) Adjust(improving)
+    if (hasActions && improvements.part != Part.PHOTO) Adjust(improving, Modifier.padding(end = 8.dp))
 }
+
+@StringRes
+private fun Improvements.labelOf(part: Part): Int =
+    when {
+        part == Part.PHOTO -> R.string.edit_improve_photo
+        part == Part.SKY -> R.string.edit_improve_sky
+        kindOf(part) == SubjectKind.SUBJECT -> R.string.edit_improve_subject
+        else -> R.string.edit_improve_persons
+    }
+
+@DrawableRes
+private fun Improvements.iconOf(part: Part): Int =
+    when {
+        part == Part.PHOTO -> R.drawable.lucide_image
+        part == Part.SKY -> R.drawable.lucide_cloud
+        kindOf(part) == SubjectKind.SUBJECT -> R.drawable.lucide_square_user
+        else -> R.drawable.lucide_users
+    }
 
 /** Goes on with the masks that the improvement is. */
 @Composable
-private fun Adjust(improving: Improving) =
-    IconAction(
-        R.drawable.lucide_sliders_horizontal,
-        stringResource(R.string.edit_improve_adjust),
-        enabled = improving.improvements.laid != null,
-        onClick = improving.onAdjust,
-    )
+private fun Adjust(
+    improving: Improving,
+    modifier: Modifier = Modifier,
+) = IconAction(
+    R.drawable.lucide_sliders_horizontal,
+    stringResource(R.string.edit_improve_adjust),
+    enabled = improving.improvements.laid != null,
+    modifier = modifier,
+    onClick = improving.onAdjust,
+)
 
 /** What can be made of the chosen part of the photo, and how strong that is. */
 @Composable
@@ -120,13 +149,22 @@ internal fun ImprovementControls(
     val improvements = improving.improvements
     val offers = improvements.offers
     val isLow = space == LookSpace.BESIDE
+    val hasChoice = improvements.choices.isNotEmpty()
     Row(
-        Modifier.heightIn(min = if (isLow) 0.dp else 48.dp).padding(start = 24.dp, end = 8.dp),
+        Modifier
+            .heightIn(min = if (isLow) 0.dp else 48.dp)
+            .padding(start = if (hasChoice) 0.dp else 24.dp, end = 8.dp),
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
-        if (improvements.sought == Sought.Searching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Told(improvements, labels, Modifier.weight(1f), isShown = offers.isNotEmpty())
+        if (hasChoice) {
+            SomebodyChoice(improvements, improving.photo, state.draft, Modifier.weight(1f))
+        } else {
+            if (improvements.sought == Sought.Searching) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+            Told(improvements, labels, Modifier.weight(1f), isShown = offers.isNotEmpty())
+        }
         if (!isLow) Adjust(improving)
     }
     if (offers.isEmpty()) {
@@ -143,6 +181,9 @@ internal fun ImprovementControls(
         isInLine = space != LookSpace.BELOW && fitsInLine(),
         enabled = dial != null,
     )
+    if (hasChoice) {
+        Told(improvements, labels, Modifier.fillMaxWidth().padding(horizontal = 24.dp), isShown = offers.isNotEmpty())
+    }
 }
 
 /** Says what there is to say of the part, to those who do not see it also what was taken away. */
@@ -177,12 +218,16 @@ private fun Told(
 @Composable
 private fun Improvements.told(labels: Labels): String? =
     when (val sought = sought) {
+        Sought.Unasked -> {
+            null
+        }
+
         Sought.Searching -> {
-            stringResource(R.string.edit_sky_searching)
+            stringResource(kindOf(part).searching)
         }
 
         Sought.None -> {
-            stringResource(R.string.edit_sky_none)
+            stringResource(SubjectProblem.NONE.textOf(kindOf(part)))
         }
 
         Sought.Full -> {
@@ -190,12 +235,14 @@ private fun Improvements.told(labels: Labels): String? =
         }
 
         is Sought.Failed -> {
-            stringResource(sought.problem.textOf(SubjectKind.SKY))
+            stringResource(sought.problem.textOf(kindOf(part)))
         }
 
         is Sought.Found -> {
             val full = offers.firstNotNullOfOrNull { it.full }?.told(labels)
-            (listOfNotNull(full) + unsuited.map { stringResource(it.text) }).joinToString(" ").ifEmpty { null }
+            val blocked = R.string.edit_persons_full.takeIf { choices.any { !it.isFree } }
+            val reasons = listOfNotNull(blocked) + unsuited.map { it.text }
+            (listOfNotNull(full) + reasons.map { stringResource(it) }).joinToString(" ").ifEmpty { null }
         }
     }
 
@@ -241,7 +288,7 @@ private fun Tiles(
     offers: List<Improvements.Offer>,
     ratio: Float,
 ) {
-    val label = stringResource(improvements.part.label)
+    val label = stringResource(improvements.labelOf(improvements.part))
     val laid = improvements.laid?.improvement
     Row(
         Modifier
@@ -261,7 +308,7 @@ private fun Tiles(
                 Modifier.width(tileWidth()),
                 ratio,
                 enabled = offer.step != null,
-                lines = 2,
+                lines = 3,
             ) { improvements.choose(offer) }
         }
     }

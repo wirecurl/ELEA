@@ -1,6 +1,7 @@
 package elea.android.ui.photos.edit
 
 import android.graphics.Bitmap
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -128,7 +129,8 @@ internal fun LookControls(
     Column(whole, Arrangement.spacedBy(4.dp)) {
         if (improvements != null) PartChips(improving, hasActions = space == LookSpace.BESIDE)
         if (improvements == null || improvements.part == Part.PHOTO) {
-            WholePhoto(state, looks, labels, opened, { opened = it }, onKeep, onTell, space)
+            val lack = improving?.run { lack.takeUnless { Part.SKY in this.improvements.parts } }
+            WholePhoto(state, looks, labels, opened, { opened = it }, onKeep, onTell, space, lack)
         } else {
             ImprovementControls(state, improving, labels, space)
         }
@@ -159,6 +161,8 @@ private fun ColumnScope.WholePhoto(
     onKeep: (() -> Unit)?,
     onTell: (Int) -> Unit,
     space: LookSpace,
+    /** What else there is to know. */
+    @StringRes more: Int?,
 ) {
     val resources = LocalResources.current
     val shelves = remember(looks.offers, labels) { looks.offers.shelves(labels.sorting()) }
@@ -209,6 +213,7 @@ private fun ColumnScope.WholePhoto(
                 stringResource(R.string.looks_import_hint).takeIf {
                     onKeep != null && shelves.size == 1 && looks.later == 0
                 },
+                more?.let { stringResource(it) },
             )
     hints.forEach { Hint(it) }
 }
@@ -383,12 +388,13 @@ internal fun Tile(
             .selectable(isChosen, enabled, Role.RadioButton, onClick = onClick)
             .semantics { if (isAwaited) stateDescription = waiting }
             .alpha(if (enabled) 1f else 0.4f)
-            .padding(4.dp),
+            .padding(vertical = 4.dp),
         Arrangement.spacedBy(4.dp),
         Alignment.CenterHorizontally,
     ) {
         Box(
             Modifier
+                .padding(horizontal = 4.dp)
                 .fillMaxWidth()
                 .aspectRatio(ratio)
                 .then(if (isChosen) Modifier.border(2.dp, colours.primary, shape).padding(4.dp) else Modifier)

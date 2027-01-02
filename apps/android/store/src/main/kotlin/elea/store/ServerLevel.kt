@@ -47,6 +47,9 @@ public const val SKY_SINCE: Int = 15
 /** From which on it draws masks of single persons. */
 public const val PERSONS_SINCE: Int = 16
 
+/** From which on it draws masks of all persons together. */
+public const val EVERYONE_SINCE: Int = 17
+
 /** From which level of [Library.serverFinding] on a server finds the subjects of photos. */
 public const val FINDS_SUBJECTS: Int = 1
 

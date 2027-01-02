@@ -6,6 +6,7 @@ import elea.core.Area
 import elea.core.Mask
 import elea.core.PhotoEdit
 import elea.core.PhotoPerson
+import elea.core.PhotoPersons
 import elea.core.Subject
 import elea.core.SubjectKind
 import kotlinx.coroutines.delay
@@ -167,11 +168,15 @@ class SubjectMapsTest {
             val asks = "POST /api/assets/${id(1)}/persons"
             val frame = """"left":0.5,"top":0.25,"width":0.25,"height":0.75"""
             answers[asks] = 200 to """{"persons":[{"map":"$name",$frame},{"map":"${"0a".repeat(32)}",$frame}]}"""
-            val (first, second) = library.subjectMaps.findPersons(library.key())
-            assertEquals(PhotoPerson(name, 0.5, 0.25, 0.25, 0.75), first)
-            assertEquals("0a".repeat(32), second.map)
-            answers[asks] = 200 to """{"persons":[]}"""
-            assertEquals(emptyList<PhotoPerson>(), library.subjectMaps.findPersons(library.key()))
+            val (first, second) = listOf(name, "0a".repeat(32)).map { PhotoPerson(it, 0.5, 0.25, 0.25, 0.75) }
+            val several = PhotoPersons(listOf(first, second))
+            assertEquals("an older server", several, library.subjectMaps.findPersons(library.key()))
+            val everyone = "0b".repeat(32)
+            answers[asks] =
+                200 to """{"persons":[{"map":"$name",$frame},{"map":"${second.map}",$frame}],"everyone":"$everyone"}"""
+            assertEquals(several.copy(everyone = everyone), library.subjectMaps.findPersons(library.key()))
+            answers[asks] = 200 to """{"persons":[],"everyone":null}"""
+            assertEquals(PhotoPersons(emptyList()), library.subjectMaps.findPersons(library.key()))
             answers[asks] = 409 to """{"error":"subjects_disabled","message":""}"""
             assertThrows(ApiException.Refused::class.java) {
                 runBlocking { library.subjectMaps.findPersons(library.key()) }

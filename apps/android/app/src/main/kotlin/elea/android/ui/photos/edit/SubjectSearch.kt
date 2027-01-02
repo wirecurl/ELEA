@@ -436,7 +436,7 @@ internal fun rememberSubjectSearch(
         retain(library, finder) {
             SubjectSearch(
                 finder::find,
-                finder::findPersons,
+                finder::placePersons,
                 onGone = { unlessRefused { library.serverFinding.refresh() } },
             )
         }

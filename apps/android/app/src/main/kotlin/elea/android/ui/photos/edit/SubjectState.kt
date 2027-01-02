@@ -37,7 +37,7 @@ import kotlin.time.Duration.Companion.seconds
 /** Long enough to be read out, and gone before it may no longer be true. */
 internal val READ_OUT = 5.seconds
 
-private val SubjectKind.searching: Int
+internal val SubjectKind.searching: Int
     @StringRes
     get() =
         when (this) {
