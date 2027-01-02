@@ -2303,7 +2303,7 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     let key = key_of(&library, &Scope::Library, asset);
     let mut editor = library.editor(key).expect("the editor");
     editor.set_amount(Setting::Shadows, 12.0);
-    library.create_preset(editor.base(), editor.adjustments(), " Lifted ", Some("Mine"), false).expect("a preset");
+    library.create_preset(editor.colour(), " Lifted ", Some("Mine"), false).expect("a preset");
     let offers = library.offers().expect("offers");
     let ids: Vec<String> = offers.iter().map(crate::Offer::id).collect();
     let lifted = ids.iter().rfind(|id| **id != swap.to_string()).expect("the new preset").clone();
@@ -2343,7 +2343,7 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     let auto = library.fitting(&offline, "auto").expect("offers").expect("the correction");
     assert_eq!(auto.style.expect("a style").fitted, there.correction, "the thumbnail was kept");
     assert_eq!(
-        library.create_preset(editor.base(), editor.adjustments(), "Two", None, true).expect_err("offline").kind(),
+        library.create_preset(editor.colour(), "Two", None, true).expect_err("offline").kind(),
         ErrorKind::Offline
     );
 

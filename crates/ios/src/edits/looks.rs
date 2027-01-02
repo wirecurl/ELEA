@@ -209,10 +209,10 @@ impl PhotoEditor {
     /// Keeps light and colour as a preset of the user, with exposure and white balance only if `is_whole`: they are right for
     /// this one photo.
     pub fn create_preset(&self, name: String, group: Option<String>, is_whole: bool) -> Result<(), Problem> {
-        let editor = lock(&self.editor).clone();
+        let colour = lock(&self.editor).colour().clone();
         let server = self.library.account().map(|account| account.server).unwrap_or_default();
         self.library
-            .create_preset(editor.base(), editor.adjustments(), &name, group.as_deref(), is_whole)
+            .create_preset(&colour, &name, group.as_deref(), is_whole)
             .map_err(|error| Problem::of(&error, &server))
     }
 }

@@ -4032,6 +4032,10 @@
         <translation>An dieses Foto angepasst</translation>
     </message>
     <message>
+        <source>Not saved: a newer version of %1 edited this photo, and the preset would lack what this one does not know.</source>
+        <translation>Nicht gespeichert: Eine neuere Version von %1 hat dieses Foto bearbeitet, und im Preset würde fehlen, was diese nicht kennt.</translation>
+    </message>
+    <message>
         <source>The preview is not fitted, because this photo cannot be fitted right now. Every photo is fitted when you apply it.</source>
         <translation>Die Vorschau ist nicht angepasst, weil sich dieses Foto gerade nicht anpassen lässt. Beim Anwenden wird jedes Foto angepasst.</translation>
     </message>

@@ -5,8 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use elea_color::Base;
-use elea_editing::{Darkroom, Fitting, FittingProblem, Ground, Image, Offer, Presets, Sitting, without_exposure};
-use elea_protocol::{Adjustments, EditStyle, PresetCreate};
+use elea_editing::{
+    Colour, Darkroom, Fitting, FittingProblem, Ground, Image, Offer, Presets, Sitting, without_exposure,
+};
+use elea_protocol::{EditStyle, PresetCreate};
 use serde_json::Value;
 
 use super::Source;
@@ -43,19 +45,16 @@ impl Library {
         });
     }
 
-    /// Keeps light and colour of a photo, which start from `base`, as a preset, with its exposure and white balance only if
-    /// `whole`: they are right for that one photo. Blocks; call it from a worker thread.
-    pub fn create_preset(
-        &self,
-        base: Base,
-        settings: &Adjustments,
-        name: &str,
-        group: Option<&str>,
-        whole: bool,
-    ) -> Result<()> {
-        let mut adjustments = if whole { settings.clone() } else { without_exposure(settings) };
+    /// Keeps light and colour of a photo as a preset, with its exposure and white balance only if `whole`: they are right for
+    /// that one photo. Refused with [`Error::LaterEdit`] where only a later version knows all of them, which would be
+    /// missing in the preset. Blocks; call it from a worker thread.
+    pub fn create_preset(&self, colour: &Colour, name: &str, group: Option<&str>, whole: bool) -> Result<()> {
+        if !colour.is_all_known() {
+            return Err(Error::LaterEdit);
+        }
+        let mut adjustments = if whole { colour.adjustments.clone() } else { without_exposure(&colour.adjustments) };
         // That of a preset is always the one of a picture.
-        base.carry(Base::Picture, &mut adjustments, None, &mut []);
+        colour.base.carry(Base::Picture, &mut adjustments, None, &mut []);
         let preset = PresetCreate {
             name: name.trim().to_owned(),
             group: group.map(|group| group.trim().to_owned()),
@@ -152,7 +151,7 @@ pub(super) fn problem_of(error: &Error) -> FittingProblem {
 mod tests {
     use elea_color::built_in_look_keys;
     use elea_editing::Editor;
-    use elea_protocol::Look;
+    use elea_protocol::{Adjustments, Look};
     use serde_json::json;
 
     use super::*;
@@ -199,6 +198,19 @@ mod tests {
         assert_eq!(library.offers().expect("offers").last().map(Offer::id).as_deref(), Some("a"));
         library.inner.keep_presets(library.inner.ask_presets(), &[]).expect("keep");
         assert_eq!(library.offers().expect("offers").len(), 1 + built_in_look_keys().len(), "a later one counts");
+    }
+
+    #[test]
+    fn what_only_a_later_version_knows_is_not_left_out_of_a_preset_in_silence() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, _events) = open(&paths(&directory), &MemorySecrets::default());
+        let refused = |adjustments: Value| {
+            let colour = Colour::of_json([adjustments, Value::Null]);
+            [true, false]
+                .map(|whole| library.create_preset(&colour, "Mine", None, whole).expect_err("no server").kind())
+        };
+        assert_eq!(refused(json!({ "contrast": 5.0, "haze": 3 })), [ErrorKind::LaterEdit; 2]);
+        assert_eq!(refused(json!({ "contrast": 5.0 })), [ErrorKind::Other; 2], "nobody is signed in");
     }
 
     #[test]

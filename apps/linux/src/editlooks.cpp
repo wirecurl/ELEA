@@ -334,7 +334,7 @@ void EditLooks::readStyle()
     m_style = m_library && (m_picked || !m_forMany) ? m_library->bridge().laid_style(m_editor->settings())
                                                     : elea::bridge::LaidStyle{};
     m_hasMoreThanExposure = m_editor && m_editor->settings().has_more_than_exposure();
-    m_savable = m_editor && !m_editor->settings().light()->is_neutral();
+    m_savable = m_editor && (!m_editor->settings().light()->is_neutral() || !m_editor->isColourKnown());
     emit styleChanged();
     // Whether it can be fitted depends on which one it is.
     emit fitted();
@@ -560,11 +560,11 @@ void EditLooks::save(const QString &name, const QString &group, bool whole)
     emit savingChanged();
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
-    const auto light = std::make_shared<const rust::Box<elea::bridge::Light>>(m_editor->settings().light());
-    library->workers().start([bridge, library, self = QPointer<EditLooks>(this), light, name, group, whole] {
+    const auto colour = std::make_shared<const rust::Box<elea::bridge::Colour>>(m_editor->settings().colour());
+    library->workers().start([bridge, library, self = QPointer<EditLooks>(this), colour, name, group, whole] {
         const QByteArray nameUtf8 = name.toUtf8();
         const QByteArray groupUtf8 = group.toUtf8();
-        const auto outcome = bridge->create_preset(**light, toRust(nameUtf8), toRust(groupUtf8), whole);
+        const auto outcome = bridge->create_preset(**colour, toRust(nameUtf8), toRust(groupUtf8), whole);
         QMetaObject::invokeMethod(
             library, [self, name, problem = toProblem(outcome.error)] {
                 if (!self)

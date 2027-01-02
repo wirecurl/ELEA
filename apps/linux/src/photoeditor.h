@@ -54,6 +54,8 @@ class PhotoEditor : public QObject
     Q_PROPERTY(bool curved READ isCurved NOTIFY changed)
     Q_PROPERTY(bool ranged READ isRanged NOTIFY changed)
     Q_PROPERTY(bool graded READ isGraded NOTIFY changed)
+    // Whether this version knows all that light and colour do.
+    Q_PROPERTY(bool colourKnown READ isColourKnown NOTIFY changed)
     // How much of the photo is how bright, for red, green and blue: as DevelopedPhoto has it.
     Q_PROPERTY(QList<QList<QPointF>> histogram READ histogram NOTIFY developed)
     // Whether the photo shows as its file is.
@@ -111,6 +113,7 @@ public:
     bool isCurved() const;
     bool isRanged() const;
     bool isGraded() const;
+    bool isColourKnown() const;
     QList<QList<QPointF>> histogram() const;
     bool isPlain() const;
     bool isUnsaved() const;

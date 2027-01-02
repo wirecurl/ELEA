@@ -103,7 +103,12 @@ ColumnLayout {
             enabled: looks.savable
             iconName: "bookmark-plus"
             tip: qsTr("Save as preset…")
-            onClicked: saveDialog.open()
+            onClicked: {
+                if (root.editor.colourKnown)
+                    saveDialog.open()
+                else
+                    root.said(qsTr("Not saved: a newer version of %1 edited this photo, and the preset would lack what this one does not know.").arg(Application.displayName))
+            }
         }
     }
     Note {

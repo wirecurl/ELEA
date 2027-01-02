@@ -293,7 +293,7 @@ fn a_preset_is_on_the_scale_of_a_picture() {
     editor.start_from_light();
     for temperature in [40.0, 100.0] {
         editor.set_amount(Setting::Temperature, temperature);
-        let made = home.library.create_preset(editor.base(), editor.adjustments(), "Warm", None, true);
+        let made = home.library.create_preset(editor.colour(), "Warm", None, true);
         assert!(made.is_err());
     }
     let requests = home.runtime.block_on(home.server.received_requests()).expect("recorded");

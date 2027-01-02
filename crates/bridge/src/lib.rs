@@ -2342,6 +2342,8 @@ mod ffi {
         type Editor;
         /// The light and colour an editor has at a moment.
         type Light;
+        /// The same with what only a later version knows of them.
+        type Colour;
         /// What an editor leaves of a photo at a moment, with the vignette and the grain over it.
         type Finish;
         /// The pattern of grain for one size of a picture, in any strength.
@@ -2660,6 +2662,9 @@ mod ffi {
         /// Whether something was copied.
         fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
         fn light(self: &Editor) -> Box<Light>;
+        fn colour(self: &Editor) -> Box<Colour>;
+        /// Whether this version knows all they do.
+        fn is_all_known(self: &Colour) -> bool;
         /// Once the light behind the photo is there. Takes a step where that changes what was done. Nothing may be held.
         fn start_from_light(self: &mut Editor);
         /// Once there is none any more.
@@ -3041,7 +3046,7 @@ mod ffi {
         fn refresh_presets(self: &Library);
         /// Keeps light and colour as a preset, exposure and white balance only if `whole`; no group for an empty one.
         /// Blocks on the network.
-        fn create_preset(self: &Library, light: &Light, name: &str, group: &str, whole: bool) -> Outcome;
+        fn create_preset(self: &Library, colour: &Colour, name: &str, group: &str, whole: bool) -> Outcome;
         /// Whether light and colour are more than exposure and white balance.
         fn has_more_than_exposure(self: &Editor) -> bool;
         fn laid_style(self: &Library, editor: &Editor) -> LaidStyle;
@@ -3312,6 +3317,7 @@ pub struct Light {
     retouching: Retouching,
 }
 
+pub struct Colour(elea_library::Colour);
 pub struct Finish(elea_library::Finish);
 pub struct Grain {
     pattern: Option<elea_library::GrainPattern>,
@@ -4075,8 +4081,8 @@ impl Library {
         self.0.refresh_presets();
     }
 
-    fn create_preset(&self, light: &Light, name: &str, group: &str, whole: bool) -> ffi::Outcome {
-        outcome(self.0.create_preset(light.base, &light.adjustments, name, named(group), whole))
+    fn create_preset(&self, colour: &Colour, name: &str, group: &str, whole: bool) -> ffi::Outcome {
+        outcome(self.0.create_preset(&colour.0, name, named(group), whole))
     }
 
     fn laid_style(&self, editor: &Editor) -> ffi::LaidStyle {
@@ -4993,6 +4999,10 @@ impl Editor {
         Box::new(Light { base: self.0.base(), adjustments, masks, retouching })
     }
 
+    fn colour(&self) -> Box<Colour> {
+        Box::new(Colour(self.0.colour().clone()))
+    }
+
     fn start_from_light(&mut self) {
         self.0.start_from_light();
     }
@@ -5581,6 +5591,12 @@ fn new_excerpt(
     let ffi::PhotoPart { left, top, right, bottom } = part;
     let part = elea_library::Area { left, top, right, bottom };
     Box::new(Excerpt(elea_library::Excerpt::new(pixels, (width, height), &light.retouching, part, space(wide))))
+}
+
+impl Colour {
+    fn is_all_known(&self) -> bool {
+        self.0.is_all_known()
+    }
 }
 
 impl Light {

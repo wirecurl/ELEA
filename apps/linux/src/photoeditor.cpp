@@ -364,6 +364,11 @@ bool PhotoEditor::isGraded() const
     return m_editor->has_section(elea::bridge::LightSection::Grading);
 }
 
+bool PhotoEditor::isColourKnown() const
+{
+    return m_editor->colour()->is_all_known();
+}
+
 QList<QList<QPointF>> PhotoEditor::histogram() const
 {
     const auto photo = m_darkroom.photo();
