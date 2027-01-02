@@ -47,9 +47,10 @@ final class DialStroke: Stroke {
         place = min(max(place + part * (range.upperBound - range.lowerBound), range.lowerBound), range.upperBound)
         let next = dial.step(at: place)
         if next == value { return }
-        if isSure, let tick = dial.marks.tick(from: value, to: next) { onTick(tick) }
         grip.onChange(next)
-        value = grip.value()
+        let now = grip.value()
+        if isSure, let tick = dial.marks.tick(from: value, to: now) { onTick(tick) }
+        value = now
     }
 
     func end() { grip.onLetGo() }

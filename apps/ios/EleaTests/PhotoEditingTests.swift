@@ -1,3 +1,4 @@
+import CoreGraphics
 import EleaEngine
 import Foundation
 import Testing
@@ -50,6 +51,50 @@ struct PhotoEditingTests {
         #expect(editor.now.saves == 1 && session.notices.current?.text == String(localized: .editSaved))
         await session.notices.undo()
         #expect(engine.now.undone == ["the edit"])
+    }
+
+    @Test func `nothing changes while it is saved, also not by a finger that is on the photo`() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let editor = FakeEditor(gate: gate)
+        editor.change {
+            $0.laid = LaidLook(offer: "golden", name: nil, strength: 80, isMixable: true, isExact: false)
+            $0.problem = .InTrash
+        }
+        let (desk, _, _) = try await desk(editor)
+        var ticks = 0
+        let swipe = DialStroke(desk.grip(of: .contrast), across: 400) { _ in ticks += 1 }
+        swipe.begin(at: .zero)
+        swipe.move(to: CGPoint(x: 20, y: 0), isSure: true)
+        #expect(desk.grip(of: .contrast).value() == 10 && ticks == 1)
+
+        let saving = Task { await desk.save() }
+        for _ in 0..<500 where !desk.isSaving { try await Task.sleep(for: .milliseconds(10)) }
+        swipe.move(to: CGPoint(x: 120, y: 0), isSure: true)
+        swipe.cancel()
+        desk.strength.onChange(20)
+        desk.looks.lay(nil)
+        desk.looks.setFitted(false)
+        desk.undo()
+        #expect(editor.now.amounts == [.contrast: 10] && editor.now.ground == 1 && ticks == 1)
+        #expect(editor.now.laid?.strength == 80 && editor.now.laid?.isExact == false)
+
+        gate.signal()
+        #expect(await !saving.value)
+        swipe.move(to: CGPoint(x: 140, y: 0), isSure: true)
+        #expect(desk.grip(of: .contrast).value() > 10, "it goes on when that failed")
+    }
+
+    @Test func `saves only once the chosen look is on the photo`() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let editor = FakeEditor(gate: gate)
+        editor.change { $0.state.isWorthSaving = true }
+        let (desk, _, _) = try await desk(editor)
+        #expect(desk.canSave)
+        desk.looks.lay(LookOffer(id: "golden", kind: .builtIn(key: "golden")))
+        #expect(!desk.canSave)
+        gate.signal()
+        for _ in 0..<500 where !desk.canSave { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(desk.canSave && editor.now.laid?.offer == "golden")
     }
 
     @Test func `compares only what has light and colour`() async throws {

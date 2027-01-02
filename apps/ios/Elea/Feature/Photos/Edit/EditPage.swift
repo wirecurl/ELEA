@@ -129,7 +129,7 @@ struct EditBar: View {
                 MenuAction(icon: .lucideRotateCcw, name: .editReset, action: desk.reset).disabled(desk.state.isPlain)
             }
             Spacer(minLength: 0)
-            SaveButton(isBusy: desk.isSaving, action: onSave).disabled(!desk.state.isWorthSaving)
+            SaveButton(isBusy: desk.isSaving, action: onSave).disabled(!desk.canSave)
         }
         .padding(.horizontal, Self.margin)
         .padding(.vertical, 4)

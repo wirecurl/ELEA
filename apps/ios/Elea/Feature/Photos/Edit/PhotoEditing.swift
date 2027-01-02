@@ -55,7 +55,8 @@ final class EditDesk {
     let looks: Looks
     private(set) var state: EditState
     private var amounts: [Amount: Double] = [:]
-    private(set) var isSaving = false
+    /// Nothing changes meanwhile, as it would not be saved with the rest.
+    private(set) var isSaving = false { didSet { looks.isHeld = isSaving } }
     /// Why the edit was not saved.
     private(set) var problem: Problem?
 
@@ -77,6 +78,7 @@ final class EditDesk {
             dial: amount.dial(at: value(of: amount)),
             value: { self.value(of: amount) },
             onChange: {
+                guard !self.isSaving else { return }
                 self.editor.setAmount(amount: amount, value: $0)
                 self.changed()
             },
@@ -120,6 +122,7 @@ final class EditDesk {
     func reset() { step { $0.reset() } }
 
     private func step(_ act: (PhotoEditor) -> Void) {
+        guard !isSaving else { return }
         act(editor)
         changed()
         looks.followEdit()
@@ -133,6 +136,9 @@ final class EditDesk {
         if !state.hasColour { preview.isPlain = false }
         preview.changed()
     }
+
+    /// Not before the look that was chosen last is on the photo.
+    var canSave: Bool { state.isWorthSaving && looks.awaited == nil }
 
     /// Returns whether it is saved.
     func save() async -> Bool {

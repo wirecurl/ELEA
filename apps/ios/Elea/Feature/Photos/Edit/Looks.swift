@@ -28,6 +28,8 @@ final class Looks {
 
     /// Told of each change of the edit that is made here.
     @ObservationIgnored var onChange: () -> Void = {}
+    /// Whether the edit is to stay as it is for now.
+    @ObservationIgnored var isHeld = false
 
     @ObservationIgnored private let editor: PhotoEditor
     @ObservationIgnored private let session: Session
@@ -88,6 +90,7 @@ final class Looks {
     /// Lays so many percent of an offer on the photo in place of what it has, as soon as it is fitted, unless another is
     /// chosen before. None for nil.
     func lay(_ offer: LookOffer?, strength: Double = 100) {
+        guard !isHeld else { return }
         awaited = nil
         guard let offer else {
             editor.removeLook()
@@ -105,7 +108,7 @@ final class Looks {
 
     /// Whether the look is fitted to the photo or has its values as they are.
     func setFitted(_ isFitted: Bool) {
-        guard let chosen, let laid else { return }
+        guard !isHeld, let chosen, let laid else { return }
         if isFitted { return lay(chosen, strength: laid.strength) }
         editor.layExactly()
         changed()
@@ -114,7 +117,7 @@ final class Looks {
 
     /// In percent. All until `letGo` is undone at once.
     func setStrength(_ strength: Double) {
-        guard laid?.isMixable == true, laid?.strength != strength else { return }
+        guard !isHeld, laid?.isMixable == true, laid?.strength != strength else { return }
         editor.setStrength(strength: strength)
         // The rest of it stays as it is.
         laid?.strength = strength

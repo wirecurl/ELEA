@@ -32,7 +32,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var presets: [String] = []
     }
 
-    /// Holds up each fitting until it is signalled.
+    /// Holds up each fitting and each saving until it is signalled.
     let gate: DispatchSemaphore?
 
     private let answers: Mutex<Answers>
@@ -132,6 +132,7 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     }
 
     override func save() throws -> Edited {
+        gate?.wait()
         if let problem = now.problem { throw problem }
         change { $0.saves += 1 }
         return Edited(count: 1, undo: "the edit")
