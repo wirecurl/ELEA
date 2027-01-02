@@ -71,6 +71,11 @@ nonisolated extension Developer {
     /// What a scene shows, pixel by pixel.
     func picture(of scene: DevelopScene) throws -> Picture {
         let (width, height) = (Int(scene.framing.width), Int(scene.framing.height))
+        return try picture(of: scene, at: scene.filling(CGRect(x: 0, y: 0, width: width, height: height)), width, height)
+    }
+
+    /// What of it is on a target of this size when it lies at a place.
+    func picture(of scene: DevelopScene, at place: DevelopPlace, _ width: Int, _ height: Int) throws -> Picture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: Self.format,
             width: width,
@@ -81,7 +86,7 @@ nonisolated extension Developer {
         guard let target = device.makeTexture(descriptor: descriptor), let commands = queue.makeCommandBuffer() else {
             throw DrawingProblem.noChip
         }
-        draw(scene, in: CGRect(x: 0, y: 0, width: width, height: height), of: target, with: commands)
+        draw(scene, at: place, of: target, with: commands)
         commands.commit()
         commands.waitUntilCompleted()
         var pixels = Data(count: width * height * 4)

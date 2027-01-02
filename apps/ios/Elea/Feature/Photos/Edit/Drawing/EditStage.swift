@@ -3,13 +3,16 @@ import Metal
 import QuartzCore
 import SwiftUI
 
-/// Shows the picture of an edit.
+/// Shows the picture of an edit, or the whole photo below its crop.
 struct EditStage: UIViewRepresentable {
     let preview: EditPreview
+    var spread: SpreadPhoto?
 
     func makeUIView(context: Context) -> EditStageView { EditStageView(preview: preview) }
 
-    func updateUIView(_ view: EditStageView, context: Context) { view.scene = preview.scene }
+    func updateUIView(_ view: EditStageView, context: Context) {
+        (view.scene, view.spread) = (preview.scene, spread)
+    }
 
     static func dismantleUIView(_ view: EditStageView, coordinator: ()) { view.stop() }
 }
@@ -20,6 +23,10 @@ final class EditStageView: UIView {
 
     var scene: DevelopScene? {
         didSet { needsPicture() }
+    }
+
+    var spread: SpreadPhoto? {
+        didSet { if spread != oldValue { needsPicture() } }
     }
 
     private let preview: EditPreview
@@ -78,9 +85,14 @@ final class EditStageView: UIView {
             let commands = preview.developer.queue.makeCommandBuffer()
         else { return }
         beat.isPaused = true
-        let place = scene.place(on: preview.stage)
-        let rectangle = CGRect(x: place.left, y: place.top, width: place.size.width, height: place.size.height)
-        preview.developer.draw(scene, in: rectangle, of: drawable.texture, with: commands)
+        if let spread {
+            let place = spread.place(on: bounds.size, density: traitCollection.displayScale)
+            preview.developer.draw(spread.scene(of: scene), at: place, of: drawable.texture, with: commands)
+        } else {
+            let place = scene.place(on: preview.stage)
+            let rectangle = CGRect(x: place.left, y: place.top, width: place.size.width, height: place.size.height)
+            preview.developer.draw(scene, at: scene.filling(rectangle), of: drawable.texture, with: commands)
+        }
         commands.addCompletedHandler { [weak self] _ in
             Task { @MainActor in self?.underway -= 1 }
         }

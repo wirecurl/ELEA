@@ -27,8 +27,10 @@ constant float HAZED = 0.3;
 
 // As `DevelopNumbers` in Swift.
 struct Numbers {
-    // From a place in what is shown to the one in the photo.
+    // From a pixel of the target to the place in the photo.
     float3x3 framing;
+    // And to the one in what the edit leaves of it.
+    float3x3 placing;
     float3x3 toSrgb;
     // Of the space the photo and the table are in, and of sRGB.
     float3 luminance;
@@ -40,9 +42,6 @@ struct Numbers {
     // Across, down, power and depth of the corners, and where they start and are whole.
     float4 corners;
     float2 edge;
-    // Where what is shown lies on the target, in pixels.
-    float2 origin;
-    float2 size;
     float2 grainSize;
     float evenLight;
     float grain;
@@ -50,6 +49,8 @@ struct Numbers {
     uint samples;
     uint shapes;
     bool isWide;
+    // Whether the photo shows up to its edges, and nothing beside it.
+    bool isOpen;
 };
 
 constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -199,8 +200,9 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
                                 texture2d<float> areas [[texture(3)]], texture2d<float> fine [[texture(4)]],
                                 texture2d<float> pattern [[texture(5)]])
 {
-    float2 place = (in.position.xy - numbers.origin) / numbers.size;
-    float3 there = numbers.framing * float3(place, 1.0);
+    float3 spot = float3(in.position.xy, 1.0);
+    float2 place = (numbers.placing * spot).xy;
+    float3 there = numbers.framing * spot;
     float2 at = there.xy / there.z;
     float3 pixel = photo.sample(shrunk, at).rgb;
     float3 detail = numbers.amounts.xyz;
@@ -224,5 +226,11 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
     if (numbers.isWide)
         color = saturate(encode(saturate(numbers.toSrgb * decode(round(color * 255.0) / 255.0))));
     color = cornered(color, place, numbers);
-    return float4(grained(color, place, pattern, numbers), 1.0);
+    color = grained(color, place, pattern, numbers);
+    if (!numbers.isOpen)
+        return float4(color, 1.0);
+    float2 inside = min(at, 1.0 - at) / fwidth(at);
+    // Behind the horizon of a tilted photo there is none.
+    float shown = there.z > 0.0 ? saturate(min(inside.x, inside.y) + 0.5) : 0.0;
+    return float4(color, 1.0) * shown;
 }

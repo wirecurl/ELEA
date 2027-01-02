@@ -3,6 +3,7 @@ import simd
 /// As `Numbers` in Develop.metal, field by field.
 nonisolated struct DevelopNumbers {
     var framing = matrix_identity_float3x3
+    var placing = matrix_identity_float3x3
     var toSrgb = matrix_identity_float3x3
     var luminance = SIMD3<Float>()
     var shownLuminance = ColourSpace.srgb.luminance
@@ -10,14 +11,13 @@ nonisolated struct DevelopNumbers {
     var amounts = SIMD4<Float>()
     var corners = SIMD4<Float>()
     var edge = SIMD2<Float>()
-    var origin = SIMD2<Float>()
-    var size = SIMD2<Float>()
     var grainSize = SIMD2<Float>()
     var evenLight: Float = 0
     var grain: Float = 0
     var samples: UInt32 = 0
     var shapes: UInt32 = 0
     var isWide = false
+    var isOpen = false
 }
 
 /// What the numbers of a photo mean.

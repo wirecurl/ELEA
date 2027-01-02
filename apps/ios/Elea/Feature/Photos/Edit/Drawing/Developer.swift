@@ -38,31 +38,29 @@ nonisolated final class Developer: Sendable {
         self.pipeline = made
     }
 
-    /// Draws into a part of the target, in pixels; beside it stays what `background` says.
+    /// Draws to a place on the target. Beside it stays nothing.
     func draw(
         _ scene: DevelopScene,
-        in place: CGRect,
+        at place: DevelopPlace,
         of target: any MTLTexture,
-        background: MTLClearColor = MTLClearColor(),
         with commands: any MTLCommandBuffer
     ) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].clearColor = background
+        // Black and opaque if not said.
+        pass.colorAttachments[0].clearColor = MTLClearColor()
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         defer { encoder.endEncoding() }
         let whole = CGRect(x: 0, y: 0, width: target.width, height: target.height)
-        let seen = place.integral.intersection(whole)
+        let seen = place.seen.integral.intersection(whole)
         guard !seen.isEmpty else { return }
         encoder.setRenderPipelineState(pipeline)
         encoder.setScissorRect(
             MTLScissorRect(x: Int(seen.minX), y: Int(seen.minY), width: Int(seen.width), height: Int(seen.height))
         )
-        var numbers = scene.numbers
-        numbers.origin = SIMD2(Float(place.minX), Float(place.minY))
-        numbers.size = SIMD2(Float(place.width), Float(place.height))
+        var numbers = scene.numbers(at: place)
         encoder.setFragmentBytes(&numbers, length: MemoryLayout<DevelopNumbers>.stride, index: 0)
         scene.look.development.shaper.withUnsafeBytes { shaper in
             if let start = shaper.baseAddress { encoder.setFragmentBytes(start, length: shaper.count, index: 1) }
@@ -116,11 +114,11 @@ nonisolated struct DevelopScene: Sendable {
     /// 0 to 1.
     var grainAmount: Float = 0
 
-    var numbers: DevelopNumbers {
+    func numbers(at place: DevelopPlace) -> DevelopNumbers {
         var numbers = DevelopNumbers()
-        let rows = framing.rows
-        numbers.framing = simd_float3x3(
-            rows: [SIMD3(rows[0], rows[1], rows[2]), SIMD3(rows[3], rows[4], rows[5]), SIMD3(rows[6], rows[7], rows[8])])
+        numbers.framing = place.toPhoto.inFloats
+        numbers.placing = place.toShown.inFloats
+        numbers.isOpen = place.isOpen
         numbers.toSrgb = photo.space.toSrgb
         numbers.isWide = photo.space == .displayP3
         numbers.luminance = photo.space.luminance
