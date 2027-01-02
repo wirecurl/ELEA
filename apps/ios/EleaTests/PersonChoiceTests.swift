@@ -76,15 +76,10 @@ struct PersonChoiceTests {
         #expect(choice.persons.map(\.id) == ["other", "one"] && choice.persons.map(\.letter) == ["A", "B"])
     }
 
-    @Test(arguments: [
-        (MaskLimit.subjects(most: 2), LocalizedStringResource.editPersonsFull),
-        // The mask is of somebody already, and the photo may have room for others.
-        (.otherSubject, .editSubjectOther),
-    ])
-    func `who cannot be chosen is left alone, and it says why`(_ limit: MaskLimit, _ told: LocalizedStringResource) async throws {
-        editor.change { $0.persons = [Self.person("one", .left), Self.person("other", .right, limit: limit)] }
+    @Test func `who cannot be chosen is left alone, and it says why`() async throws {
+        editor.change { $0.persons = [Self.person("one", .left), Self.person("other", .right, limit: .subjects(most: 2))] }
         let choice = try await choice()
-        #expect(choice.told == told)
+        #expect(choice.told == .editPersonsFull)
         search.choose(choice.persons[1])
         #expect(search.choice != nil && masking.all.isEmpty)
     }

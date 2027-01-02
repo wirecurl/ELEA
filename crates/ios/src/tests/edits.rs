@@ -2093,6 +2093,13 @@ fn only_persons_there_is_room_for_can_be_chosen() {
     assert_eq!(editor.add_mask(NewMask::Person { map: RIGHT.into() }), Some(1));
     assert_eq!((limits(None), limits(Some(1))), (vec![most, None], vec![other, None]));
     assert_eq!(editor.limit_for(Sought::Person, None), None, "there is still one to choose");
+    assert_eq!(
+        [0, 1].map(|mask| editor.limit_for(Sought::Person, Some(mask))),
+        [other, other],
+        "nobody is left for these"
+    );
+    assert_eq!(editor.add_mask(NewMask::Circle), Some(2));
+    assert_eq!(editor.limit_for(Sought::Person, Some(2)), None, "it is of nobody yet");
     assert_eq!(editor.add_mask(NewMask::Person { map: LEFT.into() }), None);
     assert_eq!(editor.add_shape(1, NewMask::AroundPerson { map: LEFT.into() }, MaskJoining::Add), None);
     assert_eq!(editor.add_shape(1, NewMask::AroundPerson { map: RIGHT.into() }, MaskJoining::Add), Some(1));

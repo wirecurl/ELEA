@@ -129,12 +129,8 @@ struct PersonControls: View {
 extension PersonChoice {
     /// What to know before one is chosen.
     var told: LocalizedStringResource {
-        switch limit {
-        case nil: .editPersonsLimit
         // Who has a mask can still have another.
-        case .subjects: .editPersonsFull
-        case .some(let limit): limit.told
-        }
+        limit == nil ? .editPersonsLimit : .editPersonsFull
     }
 }
 

@@ -125,6 +125,10 @@ impl PhotoEditor {
     pub fn limit_for(&self, sought: Sought, index: Option<u32>) -> Option<MaskLimit> {
         let editor = lock(&self.editor);
         let mask = index.and_then(|index| editor.masks().get(index as usize));
+        // Of several persons only the one it is of already would be left to choose.
+        if sought == Sought::Person && mask.and_then(Mask::subject).is_some() {
+            return Some(MaskLimit::OtherSubject);
+        }
         masks::full_for_subject(editor.masks(), sought.into(), mask).map(limit_of)
     }
 
